@@ -1,569 +1,343 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+/// <summary>
+/// BarCrawl PlayerController (third person)
+///
+/// Clean locomotion with drunkenness layered on top via <see cref="DrunkPhysics"/>.
+/// The player always has agency; alcohol makes that agency carry momentum and wobble.
+///
+///   • Movement      — WASD is relative to the <see cref="ThirdPersonCamera"/>. Drives a
+///                     "control velocity"; drunk = lower acceleration/braking, so you carry momentum.
+///   • Facing        — the body turns toward where you're steering. Drunk turns lag and overshoot,
+///                     and your path partly follows the way you're facing, so overshoot = you swerve.
+///   • Lean drift    — you stumble toward wherever your balance is leaning. Moving WITH your lean
+///                     is faster; against it is slower.
+///   • Stagger       — balance goes critical → hard lurch with reduced control. Steer into the
+///                     lean to save it, or fall (ragdoll + get-up).
+///   • Visible body  — the body pivots at the feet to show lean. In third person this is the
+///                     main drunk read, so it's exaggerated.
+/// </summary>
+[RequireComponent(typeof(Rigidbody), typeof(CapsuleCollider), typeof(DrunkPhysics))]
 public class PlayerController : MonoBehaviour
 {
-    [Header("Lean Settings")]
-    [SerializeField] private float leanSpeed = 2f;
-    [SerializeField] private float leanRecovery = 0.8f;
-    [SerializeField] private float maxLeanAngle = 35f;
-    [SerializeField] private float leanInertia = 0.96f;
+    // ─────────────────────────────────────────────
+    //  INSPECTOR SETTINGS
+    // ─────────────────────────────────────────────
+
+    [Header("Camera")]
+    [Tooltip("Follow camera. If empty, the first ThirdPersonCamera in the scene is bound to this player.")]
+    [SerializeField] private ThirdPersonCamera cameraRig;
 
     [Header("Movement")]
-    [SerializeField] private float maxSpeed = 8f;
-    [SerializeField] private float turnLeanMultiplier = 1.2f;
-    [SerializeField] private float lookLeanMultiplier = 1.5f;
+    [SerializeField] private float walkSpeed = 5f;
+    [SerializeField] private float sprintSpeed = 9f;
+    [SerializeField] private float sprintTransitionSpeed = 10f;
+    [Tooltip("m/s² when steering, sober / wasted. Lower = more momentum.")]
+    [SerializeField] private float soberAcceleration = 30f;
+    [SerializeField] private float wastedAcceleration = 14f;
+    [Tooltip("m/s² when braking with no input, sober / wasted. Low wasted braking = you slide " +
+             "and pitch forward when you stop.")]
+    [SerializeField] private float soberDeceleration = 30f;
+    [SerializeField] private float wastedDeceleration = 8f;
+    [SerializeField, Range(0f, 1f)] private float airControl = 0.3f;
+    [Tooltip("Drunk input smearing (0 = crisp).")]
+    [SerializeField, Range(0f, 1f)] private float inputSlop = 0.35f;
 
-    [Header("Mouse Look")]
-    [SerializeField] private float mouseSensitivity = 2f;
+    [Header("Facing")]
+    [Tooltip("Body turn spring stiffness, sober / wasted. Lower = slower turns.")]
+    [SerializeField] private float soberTurnResponse = 22f;
+    [SerializeField] private float wastedTurnResponse = 9f;
+    [Tooltip("Turn damping ratio when wasted. <1 overshoots.")]
+    [SerializeField, Range(0.1f, 1f)] private float wastedTurnDampingRatio = 0.45f;
+    [Tooltip("At full drunk, how much you move the way you FACE rather than the way you steer.")]
+    [SerializeField, Range(0f, 1f)] private float facingCommitment = 0.5f;
 
-    [Header("Head Bob")]
-    [SerializeField] private float bobFrequency = 3.2f;
-    [SerializeField] private float bobVerticalAmount = 0.04f;
-    [SerializeField] private float bobHorizontalAmount = 0.02f;
-    [SerializeField] private float bobSpeedScale = 0.2f;
+    [Header("Drunk Steering")]
+    [Tooltip("Speed bonus/penalty for moving with/against your lean (at full lean & full drunk).")]
+    [SerializeField] private float leanSpeedInfluence = 0.6f;
+    [Tooltip("How fast you stumble toward your lean (m/s per unit lean, full drunk).")]
+    [SerializeField] private float leanDriftSpeed = 4f;
+    [SerializeField] private float driftResponse = 10f;
+    [Tooltip("Lurch multiplier while staggering.")]
+    [SerializeField] private float staggerDriftMultiplier = 2.2f;
+    [Tooltip("How much steering you keep while staggering.")]
+    [SerializeField, Range(0f, 1f)] private float staggerControl = 0.35f;
 
-    [Header("Jump")]
-    [SerializeField] private float jumpForce = 7f;
+    [Header("Jump & Landing")]
+    [SerializeField] private float jumpForce = 6f;
     [SerializeField] private float groundCheckDistance = 0.15f;
     [SerializeField] private float fallGravityMultiplier = 2.5f;
     [SerializeField] private float lowJumpGravityMultiplier = 2f;
+    [Tooltip("Downward speed above which landing kicks your balance.")]
+    [SerializeField] private float hardLandingSpeed = 6f;
+    [SerializeField] private float landingImpulse = 0.5f;
 
-    [Header("Sprint")]
-    [SerializeField] private float sprintSpeedMultiplier = 1.8f;
-    [SerializeField] private float sprintLeanMultiplier = 1.5f;
-    [SerializeField] private float sprintRecoveryPenalty = 0.5f;
-    [SerializeField] private float sprintTransitionSpeed = 3f;
+    [Header("Collisions")]
+    [Tooltip("Impact speed below which bumping into things doesn't affect balance.")]
+    [SerializeField] private float collisionSpeedThreshold = 2f;
+    [SerializeField] private float collisionImpulse = 0.4f;
 
-    [Header("Acceleration")]
-    [SerializeField] private float accelerationRate = 2f;
-
-    [Header("Camera Roll")]
-    [SerializeField] private float maxCameraRoll = 8f;
-    [SerializeField] private float cameraRollSmoothing = 5f;
-
-    [Header("Fall Over / Ragdoll")]
-    [SerializeField] private float fallAngle = 55f;
-    [SerializeField] private float fallTorqueForce = 30f;
+    [Header("Fall / Ragdoll")]
+    [Tooltip("ON: the whole capsule tumbles over (no character animation). OFF: the capsule stays " +
+             "upright and slides to a stop while an animated character plays fall / get-up clips.")]
+    [SerializeField] private bool tumbleOnFall = true;
+    [Tooltip("How quickly you slide to a stop after falling (animated falls).")]
+    [SerializeField] private float fallSlideDrag = 3f;
+    [SerializeField] private float fallTorqueForce = 25f;
     [SerializeField] private float fallPushForce = 4f;
     [SerializeField] private float ragdollAngularDrag = 2f;
     [SerializeField] private float ragdollSettleTime = 2.5f;
     [SerializeField] private float getUpDuration = 1.2f;
+    [Tooltip("Camera shake per m/s of impact while ragdolled.")]
     [SerializeField] private float cameraShakeIntensity = 0.06f;
-    [SerializeField] private float thirdPersonDistance = 3f;
-    [SerializeField] private float thirdPersonHeight = 2f;
-    [SerializeField] private float thirdPersonTransitionSpeed = 4f;
-    [SerializeField] private float thirdPersonWallOffset = 0.2f;
 
-    [Header("Sobriety (0=wasted, 1=sober)")]
-    [SerializeField][Range(0f, 1f)] private float sobriety = 0f;
+    // ─────────────────────────────────────────────
+    //  PRIVATE STATE
+    // ─────────────────────────────────────────────
 
     private Rigidbody _rb;
-    private Camera _cam;
-    private Vector3 _camDefaultLocalPos;
-
-    private Vector2 _leanAngle;
-    private Vector2 _leanVelocity;
-
-    private float _xRotation;
-    private float _bobTimer;
-    private float _currentCameraRoll;
-
-    private Transform _visualBody;
     private CapsuleCollider _capsule;
-    private bool _isGrounded;
-    private Vector3 _collisionNormal;
+    private DrunkPhysics _drunk;
 
-    // Ragdoll fall state
+    private bool _isGrounded;
+    private bool _wasGrounded;
+    private float _lastVerticalSpeed;
+    private Vector3 _collisionNormal;
+    private bool _jumpQueued;
+
+    // Movement
+    private Vector2 _smoothedInput;
+    private float _currentSpeed;
+    private Vector3 _controlVel;      // input-driven horizontal velocity
+    private Vector3 _driftVel;        // lean-driven stumble velocity
+    private Vector3 _lastControlVel;
+
+    // Facing spring
+    private float _facingYaw, _facingTarget, _facingVel;
+
+    // Fall/ragdoll
     private bool _isFallen;
     private bool _isGettingUp;
     private float _fallTimer;
     private float _savedAngularDrag;
     private float _savedDrag;
     private Quaternion _getUpStartRot;
-    private Vector3 _getUpStartCamPos;
-    private Quaternion _getUpStartCamRot;
-    private float _lastImpactTime;
-    private float _cameraShakeAmount;
-    private Transform _camParent;
-    private Vector3 _fallDirection; // world-space direction the player fell toward
-    private Renderer _bodyRenderer;
-    private int _playerLayer;
     private BoxCollider _ragdollBox;
 
-    private Vector2 _externalLeanForce; // from collisions/whips, bypasses the normal clamp
-    private bool _isSprinting;
-    private float _currentSprintFactor = 1f;
-    private float _currentSpeed; // smoothed speed for gradual acceleration
+    // ─────────────────────────────────────────────
+    //  INIT
+    // ─────────────────────────────────────────────
 
-    // Debug
-    private float _debugLogTimer;
-
-    void Start()
+    void Awake()
     {
         _rb = GetComponent<Rigidbody>();
         _rb.freezeRotation = true;
-        _cam = GetComponentInChildren<Camera>();
-
+        _rb.interpolation = RigidbodyInterpolation.Interpolate; // smooth follow-cam
         _capsule = GetComponent<CapsuleCollider>();
-        // Zero-friction material so the player slides along walls instead of sticking
-        var frictionless = new PhysicsMaterial("PlayerFrictionless")
+        _drunk = GetComponent<DrunkPhysics>();
+        if (_drunk == null) _drunk = gameObject.AddComponent<DrunkPhysics>();
+
+        _capsule.material = new PhysicsMaterial("PlayerFrictionless")
         {
             dynamicFriction = 0f,
             staticFriction = 0f,
             frictionCombine = PhysicsMaterialCombine.Minimum
         };
-        _capsule.material = frictionless;
 
-        _visualBody = transform.Find("Capsule");
-        _camDefaultLocalPos = _cam.transform.localPosition;
-        _playerLayer = gameObject.layer;
+        // Visuals (body, limbs, head) are handled by DrunkBodyAnimator.
 
-        // Cache the body renderer and hide it for first-person view
-        if (_visualBody != null)
-        {
-            _bodyRenderer = _visualBody.GetComponent<Renderer>();
-            if (_bodyRenderer != null)
-                _bodyRenderer.enabled = false;
-        }
+        // Multiplayer: only the local player should do this (gate on ownership later).
+        if (cameraRig == null) cameraRig = FindFirstObjectByType<ThirdPersonCamera>();
+        if (cameraRig != null) cameraRig.SetTarget(transform);
+        else Debug.LogWarning("PlayerController: no ThirdPersonCamera in the scene.");
 
+        _currentSpeed = walkSpeed;
+    }
+
+    void Start()
+    {
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
     }
 
+    void OnEnable()
+    {
+        // NightManager teleports + re-enables us at run start: resync everything.
+        _facingYaw = _facingTarget = transform.eulerAngles.y;
+        _facingVel = 0f;
+        _controlVel = _driftVel = _lastControlVel = Vector3.zero;
+        _drunk.ResetBalance();
+        _drunk.OnFall += TriggerFall;
+        if (cameraRig != null) cameraRig.Snap();
+    }
+
+    void OnDisable()
+    {
+        _drunk.OnFall -= TriggerFall;
+    }
+
+    // ─────────────────────────────────────────────
+    //  UPDATE / FIXED UPDATE
+    // ─────────────────────────────────────────────
+
     void Update()
     {
-        if (_isFallen)
-        {
-            UpdateFallen();
-            return;
-        }
-
-        HandleMouseLook();
-        HandleLean();
-        CheckFallOver();
-        HandleHeadBob();
-        ApplyCameraEffects();
-        ApplyVisualLean();
+        if (_isFallen) return;
+        if (Keyboard.current.spaceKey.wasPressedThisFrame) _jumpQueued = true;
     }
 
     void FixedUpdate()
     {
+        CheckGrounded();
         if (_isFallen)
         {
-            CheckGrounded();
+            FixedUpdateFallen();
             return;
         }
 
-        CheckGrounded();
-        ApplyMovementFromLean();
+        HandleLanding();
+        ApplyMovement();
         HandleJump();
     }
 
-    void HandleMouseLook()
+    float Drunk => _drunk.Drunk;
+
+    // ─────────────────────────────────────────────
+    //  MOVEMENT
+    // ─────────────────────────────────────────────
+
+    void ApplyMovement()
     {
-        Vector2 mouseDelta = Mouse.current.delta.ReadValue();
+        float dt = Time.fixedDeltaTime;
+        float d = Drunk;
+        bool staggering = _drunk.IsStaggering;
 
-        float mouseX = mouseDelta.x * mouseSensitivity * Time.deltaTime * 100f;
-        float mouseY = mouseDelta.y * mouseSensitivity * Time.deltaTime * 100f;
+        // --- Input (camera-relative) ---
+        Vector2 raw = Vector2.zero;
+        if (Keyboard.current.wKey.isPressed) raw.y += 1f;
+        if (Keyboard.current.sKey.isPressed) raw.y -= 1f;
+        if (Keyboard.current.aKey.isPressed) raw.x -= 1f;
+        if (Keyboard.current.dKey.isPressed) raw.x += 1f;
+        if (raw.sqrMagnitude > 1f) raw.Normalize();
+        bool hasInput = raw.sqrMagnitude > 0.01f;
 
-        _xRotation -= mouseY;
-        _xRotation = Mathf.Clamp(_xRotation, -80f, 80f);
+        float slopRate = Mathf.Lerp(25f, 5f, d * inputSlop);
+        _smoothedInput = Vector2.Lerp(_smoothedInput, raw, 1f - Mathf.Exp(-slopRate * dt));
 
-        transform.Rotate(Vector3.up * mouseX);
+        Quaternion basis = cameraRig != null ? cameraRig.YawRotation : Quaternion.Euler(0f, _facingYaw, 0f);
+        Vector3 intent   = basis * new Vector3(raw.x, 0f, raw.y);
+        Vector3 inputDir = basis * new Vector3(_smoothedInput.x, 0f, _smoothedInput.y);
 
-        // Camera pitch continuously pushes lean — looking down = lean forward, looking up = lean back
-        float pitchInfluence = (_xRotation / 80f) * lookLeanMultiplier * (1f - sobriety * 0.5f);
-        _leanVelocity.y += pitchInfluence * Time.deltaTime;
+        // --- Facing: turn toward steering direction (drunk = lag + overshoot) ---
+        if (hasInput) _facingTarget = Mathf.Atan2(intent.x, intent.z) * Mathf.Rad2Deg;
+        float w = Mathf.Lerp(soberTurnResponse, wastedTurnResponse, d);
+        float z = Mathf.Lerp(1f, wastedTurnDampingRatio, d);
+        _facingVel += (w * w * Mathf.DeltaAngle(_facingYaw, _facingTarget) - 2f * z * w * _facingVel) * dt;
+        _facingYaw += _facingVel * dt;
+        Quaternion facingRot = Quaternion.Euler(0f, _facingYaw, 0f);
+        _rb.MoveRotation(facingRot);
+        Vector3 facing = facingRot * Vector3.forward;
 
-        // Yaw rotation pushes lateral lean — turning right = lean right, turning left = lean left
-        // Scales quadratically with mouse speed so fast whips hit much harder than gentle turns
-        float yawInfluence = mouseX * turnLeanMultiplier * (1f - sobriety * 0.7f);
-        _leanVelocity.x += yawInfluence * Time.deltaTime;
+        // Drunk: your path partly follows where your body faces, so turn overshoot = swerve.
+        Vector3 moveDir = inputDir;
+        float inputMag = inputDir.magnitude;
+        if (inputMag > 0.001f)
+            moveDir = Vector3.Slerp(inputDir / inputMag, facing, facingCommitment * d) * inputMag;
 
-        // Extreme mouse whips push directly into the fall danger zone
-        if (Mathf.Abs(mouseX) > 15f)
+        bool sprinting = Keyboard.current.leftShiftKey.isPressed && hasInput;
+        _currentSpeed = Mathf.MoveTowards(_currentSpeed, sprinting ? sprintSpeed : walkSpeed, sprintTransitionSpeed * dt);
+
+        // --- Recover the control velocity physics left us with (removes last frame's drift) ---
+        Vector3 rbHoriz = new Vector3(_rb.linearVelocity.x, 0f, _rb.linearVelocity.z);
+        _controlVel = rbHoriz - _driftVel;
+
+        // --- Lean shapes speed: with the lean = faster, against = slower ---
+        Vector3 lean = _drunk.LeanWorld;
+        float leanMag = lean.magnitude;
+        float speedMul = 1f;
+        if (moveDir.sqrMagnitude > 0.0001f && leanMag > 0.001f)
         {
-            float whipForce = Mathf.Sign(mouseX) * (Mathf.Abs(mouseX) - 15f) * 0.15f * (1f + (1f - sobriety));
-            Debug.Log($"[Whip] mouseX={mouseX:F1} whipForce={whipForce:F2}");
-            _externalLeanForce.x += whipForce;
-        }
-    }
-
-    void HandleLean()
-    {
-        float inputX = 0f;
-        float inputY = 0f;
-
-        if (Keyboard.current.dKey.isPressed) inputX += 1f;
-        if (Keyboard.current.aKey.isPressed) inputX -= 1f;
-        if (Keyboard.current.wKey.isPressed) inputY += 1f;
-        if (Keyboard.current.sKey.isPressed) inputY -= 1f;
-
-        _isSprinting = Keyboard.current.leftShiftKey.isPressed && (inputX != 0f || inputY != 0f);
-
-        float drunkMultiplier = 1f + (1f - sobriety) * 1.5f;
-        float sprintBlend = Mathf.InverseLerp(1f, sprintSpeedMultiplier, _currentSprintFactor);
-        float sprintLean = Mathf.Lerp(1f, sprintLeanMultiplier, sprintBlend);
-
-        _leanVelocity.x += inputX * leanSpeed * drunkMultiplier * sprintLean * Time.deltaTime;
-        _leanVelocity.y += inputY * leanSpeed * drunkMultiplier * sprintLean * Time.deltaTime;
-
-        _leanVelocity *= Mathf.Pow(leanInertia, Time.deltaTime * 60f);
-
-        _leanAngle += _leanVelocity * Time.deltaTime * 60f;
-
-        // Normal input is hard-clamped at maxLeanAngle — regular walking can never cause a fall.
-        _leanAngle = Vector2.ClampMagnitude(_leanAngle, maxLeanAngle);
-
-        // Apply external forces (collisions, whips) — these CAN push past maxLeanAngle toward fallAngle
-        bool hasExternalForce = _externalLeanForce.sqrMagnitude > 0.01f;
-        if (hasExternalForce)
-        {
-            _leanAngle += _externalLeanForce;
-            _externalLeanForce = Vector2.zero;
+            float along = Vector3.Dot(moveDir.normalized, lean / leanMag) * leanMag;
+            speedMul = Mathf.Clamp(1f + along * leanSpeedInfluence * d, 0.5f, 1.6f);
         }
 
-        // Clamp at the absolute max (fall triggers at 95% of this)
-        _leanAngle = Vector2.ClampMagnitude(_leanAngle, fallAngle);
+        // Steady walking pace the animation keys its stride tempo off (no lean/drift wobble).
+        IntendedSpeed = _currentSpeed * Mathf.Clamp01(inputMag) * (staggering ? staggerControl : 1f);
 
-        float leanMag = _leanAngle.magnitude;
-        float recovery = leanRecovery * (0.5f + sobriety * 0.5f);
-        if (_isSprinting) recovery *= sprintRecoveryPenalty;
+        Vector3 targetControl = moveDir * (_currentSpeed * speedMul * StridePaceMultiplier * (staggering ? staggerControl : 1f));
 
-        // Skip recovery on the frame you get hit — let the stumble actually register
-        if (!hasExternalForce)
-        {
-            // Gentle recovery when past the normal zone
-            if (leanMag > maxLeanAngle)
-            {
-                float overshoot = (leanMag - maxLeanAngle) / (fallAngle - maxLeanAngle);
-                recovery += overshoot * 1f;
-            }
+        float accel = hasInput
+            ? Mathf.Lerp(soberAcceleration, wastedAcceleration, d)
+            : Mathf.Lerp(soberDeceleration, wastedDeceleration, d);
+        if (!_isGrounded) accel *= airControl;
 
-            _leanAngle = Vector2.Lerp(_leanAngle, Vector2.zero, recovery * Time.deltaTime);
-        }
+        _controlVel = Vector3.MoveTowards(_controlVel, targetControl, accel * dt);
 
-        // Debug: log lean state periodically
-        _debugLogTimer -= Time.deltaTime;
-        if (_debugLogTimer <= 0f)
-        {
-            _debugLogTimer = 0.5f;
-            float pct = (_leanAngle.magnitude / fallAngle) * 100f;
-            string zone = _leanAngle.magnitude > maxLeanAngle ? "DANGER" : "normal";
-            Debug.Log($"[Lean] angle={_leanAngle.magnitude:F1}/{fallAngle} ({pct:F0}%) vel={_leanVelocity.magnitude:F2} recovery={recovery:F2} zone={zone}");
-        }
-    }
+        // --- Balance sim: feed it our controlled acceleration + steering intent ---
+        Vector3 controlAccel = (_controlVel - _lastControlVel) / dt;
+        _lastControlVel = _controlVel;
+        _drunk.Step(controlAccel, intent, _controlVel.magnitude, facingRot * Vector3.right, dt);
+        if (_isFallen) return; // Step may have triggered a fall
 
-    void CheckFallOver()
-    {
-        if (_leanAngle.magnitude >= fallAngle * 0.95f)
-        {
-            Debug.Log($"[FALL] Triggered! leanAngle={_leanAngle.magnitude:F1} threshold={fallAngle * 0.95f:F1}");
-            TriggerFall();
-        }
-    }
+        // --- Stumble toward the lean ---
+        Vector3 targetDrift = _drunk.LeanWorld * (leanDriftSpeed * d * (_drunk.IsStaggering ? staggerDriftMultiplier : 1f));
+        _driftVel = Vector3.Lerp(_driftVel, targetDrift, 1f - Mathf.Exp(-driftResponse * dt));
 
-    void TriggerFall()
-    {
-        _isFallen = true;
-        _isGettingUp = false;
-        _fallTimer = 0f;
-        _cameraShakeAmount = 0f;
-        _lastImpactTime = -1f;
+        Vector3 total = _controlVel + _driftVel;
 
-        // Save physics state
-        _savedAngularDrag = _rb.angularDamping;
-        _savedDrag = _rb.linearDamping;
-
-        // Unfreeze rotation so the body can physically topple
-        _rb.freezeRotation = false;
-        _rb.angularDamping = ragdollAngularDrag;
-        _rb.linearDamping = 1f;
-
-        // Swap capsule for a box collider — capsules have rounded bottoms that
-        // resist toppling (they just wobble/spin). A box has flat faces and
-        // can actually fall over and stay down.
-        _capsule.enabled = false;
-        _ragdollBox = gameObject.AddComponent<BoxCollider>();
-        _ragdollBox.center = _capsule.center;
-        _ragdollBox.size = new Vector3(_capsule.radius * 2f, _capsule.height, _capsule.radius * 2f);
-
-        // Raise center of mass so the body is top-heavy and gravity helps topple it
-        _rb.centerOfMass = new Vector3(0f, _capsule.height * 0.3f, 0f);
-
-        // Apply force at the top of the body in the lean direction — this creates
-        // a natural toppling moment instead of just spinning
-        Vector3 pushDir = (transform.forward * _leanAngle.y + transform.right * _leanAngle.x).normalized;
-        Vector3 topOfBody = transform.position + Vector3.up * _capsule.height * 0.8f;
-        _rb.AddForceAtPosition(pushDir * fallPushForce, topOfBody, ForceMode.Impulse);
-
-        // Also add some torque for extra rotational kick
-        Vector3 torqueDir = (transform.right * _leanAngle.y - transform.forward * _leanAngle.x).normalized;
-        _rb.AddTorque(torqueDir * fallTorqueForce, ForceMode.Impulse);
-
-        // Remember which direction we fell for camera placement
-        _fallDirection = pushDir;
-
-        // Show the player body for the third-person view
-        if (_bodyRenderer != null)
-            _bodyRenderer.enabled = true;
-
-        // Unparent camera so it doesn't tumble with the rigidbody
-        _camParent = _cam.transform.parent;
-        _cam.transform.SetParent(null, true);
-
-        Debug.Log($"[RAGDOLL] Triggered! torqueDir={torqueDir} pushDir={pushDir}");
-    }
-
-    void UpdateFallen()
-    {
-        _fallTimer += Time.deltaTime;
-
-        // Decay camera shake over time
-        _cameraShakeAmount = Mathf.Lerp(_cameraShakeAmount, 0f, 3f * Time.deltaTime);
-
-        if (!_isGettingUp)
-        {
-            // === RAGDOLL PHASE: third-person camera watches the body tumble ===
-            Vector3 bodyPos = transform.position + Vector3.up * 0.5f; // aim at body center, not feet
-
-            // Camera orbits behind the fall direction (opposite side of where they fell)
-            Vector3 camOffset = -_fallDirection * thirdPersonDistance + Vector3.up * thirdPersonHeight;
-            Vector3 targetCamPos = bodyPos + camOffset;
-
-            // Raycast to prevent clipping through walls — ignore the player's own layer
-            int layerMask = ~(1 << _playerLayer);
-            Vector3 rayDir = targetCamPos - bodyPos;
-            if (Physics.Raycast(bodyPos, rayDir.normalized, out RaycastHit hit,
-                rayDir.magnitude, layerMask, QueryTriggerInteraction.Ignore))
-            {
-                targetCamPos = hit.point + hit.normal * thirdPersonWallOffset;
-            }
-
-            // Add shake from impacts
-            Vector3 shake = Vector3.zero;
-            if (_cameraShakeAmount > 0.01f)
-            {
-                shake = new Vector3(
-                    Random.Range(-1f, 1f) * _cameraShakeAmount,
-                    Random.Range(-1f, 1f) * _cameraShakeAmount,
-                    0f
-                );
-            }
-
-            // Smoothly move camera to third-person position
-            _cam.transform.position = Vector3.Lerp(
-                _cam.transform.position,
-                targetCamPos + shake,
-                thirdPersonTransitionSpeed * Time.deltaTime
-            );
-
-            // Look at the body
-            Quaternion targetLook = Quaternion.LookRotation(bodyPos - _cam.transform.position);
-            _cam.transform.rotation = Quaternion.Slerp(
-                _cam.transform.rotation,
-                targetLook,
-                thirdPersonTransitionSpeed * Time.deltaTime
-            );
-
-            // Check if the body has settled (low angular velocity and enough time has passed)
-            bool hasSettled = _rb.angularVelocity.magnitude < 0.5f && _fallTimer > 1.0f;
-            bool timedOut = _fallTimer >= ragdollSettleTime;
-
-            if (hasSettled || timedOut)
-            {
-                BeginGetUp();
-            }
-        }
-        else
-        {
-            // === GET UP PHASE: lerp camera back to first-person ===
-            float getUpProgress = Mathf.Clamp01(_fallTimer / getUpDuration);
-            float smoothed = getUpProgress * getUpProgress * (3f - 2f * getUpProgress);
-
-            // Lerp the body rotation back to upright
-            transform.rotation = Quaternion.Slerp(
-                _getUpStartRot,
-                Quaternion.Euler(0f, _getUpStartRot.eulerAngles.y, 0f),
-                smoothed
-            );
-
-            // Target first-person position in world space (where the camera should end up)
-            Vector3 firstPersonWorldPos = transform.TransformPoint(_camDefaultLocalPos);
-            Quaternion firstPersonWorldRot = transform.rotation * Quaternion.Euler(_xRotation, 0f, 0f);
-
-            // Smoothly move from third-person back to first-person
-            _cam.transform.position = Vector3.Lerp(_getUpStartCamPos, firstPersonWorldPos, smoothed);
-            _cam.transform.rotation = Quaternion.Slerp(_getUpStartCamRot, firstPersonWorldRot, smoothed);
-
-            if (getUpProgress >= 1f)
-            {
-                FinishGetUp();
-            }
-        }
-    }
-
-    void BeginGetUp()
-    {
-        _isGettingUp = true;
-        _fallTimer = 0f;
-
-        // Freeze rotation again for the get-up animation
-        _rb.freezeRotation = true;
-        _rb.angularVelocity = Vector3.zero;
-        _rb.linearVelocity = new Vector3(0f, _rb.linearVelocity.y, 0f);
-
-        // Save current state as starting point for the lerp (world space since camera is unparented)
-        _getUpStartRot = transform.rotation;
-        _getUpStartCamPos = _cam.transform.position;
-        _getUpStartCamRot = _cam.transform.rotation;
-
-        Debug.Log("[RAGDOLL] Settling... beginning get-up");
-    }
-
-    void FinishGetUp()
-    {
-        _isFallen = false;
-        _isGettingUp = false;
-
-        // Reparent camera back to the player
-        _cam.transform.SetParent(_camParent, false);
-        _cam.transform.localPosition = _camDefaultLocalPos;
-        _cam.transform.localRotation = Quaternion.Euler(_xRotation, 0f, 0f);
-
-        // Hide the body again for first-person view
-        if (_bodyRenderer != null)
-            _bodyRenderer.enabled = false;
-
-        // Restore physics state
-        _rb.angularDamping = _savedAngularDrag;
-        _rb.linearDamping = _savedDrag;
-
-        // Swap back to capsule collider
-        if (_ragdollBox != null)
-        {
-            Destroy(_ragdollBox);
-            _ragdollBox = null;
-        }
-        _capsule.enabled = true;
-        _rb.ResetCenterOfMass();
-
-        // Snap to upright, preserving Y rotation
-        transform.rotation = Quaternion.Euler(0f, transform.rotation.eulerAngles.y, 0f);
-
-        // Reset lean and camera
-        _leanAngle = Vector2.zero;
-        _leanVelocity = Vector2.zero;
-        _currentCameraRoll = 0f;
-
-        Debug.Log("[RAGDOLL] Got back up!");
-    }
-
-    void HandleHeadBob()
-    {
-        float speed = new Vector3(_rb.linearVelocity.x, 0f, _rb.linearVelocity.z).magnitude;
-        float drunkFactor = 1f - sobriety;
-
-        if (speed > 0.2f)
-        {
-            // Step frequency scales with speed, drunk = slower lumbering steps
-            float freqMultiplier = 1f - drunkFactor * 0.3f;
-            _bobTimer += Time.deltaTime * (bobFrequency * freqMultiplier + speed * bobSpeedScale);
-        }
-        else
-        {
-            // Idle sway when drunk — slow, subtle drift so the camera is never perfectly still
-            _bobTimer += Time.deltaTime * bobFrequency * 0.3f * drunkFactor;
-        }
-
-        // Uneven gait: drunk characters have asymmetric left/right steps
-        // The second harmonic at 0.73x creates a limp-like rhythm that gets stronger when wasted
-        float unevenness = drunkFactor * 0.5f;
-        float verticalBob = Mathf.Sin(_bobTimer * 2f) + unevenness * Mathf.Sin(_bobTimer * 2f * 0.73f);
-        float horizontalBob = Mathf.Sin(_bobTimer) + unevenness * Mathf.Cos(_bobTimer * 0.73f);
-
-        // Scale amplitude: more drunk = bigger head movement
-        float ampScale = 1f + drunkFactor * 1.5f;
-        float speedAmp = Mathf.Clamp01(speed / maxSpeed);
-
-        // Blend between idle sway (small) and walking bob (full)
-        float movingBlend = Mathf.Clamp01(speed / 1f);
-        float idleAmp = drunkFactor * 0.4f;
-        float amp = Mathf.Lerp(idleAmp, ampScale * speedAmp, movingBlend);
-
-        Vector3 bobOffset = new Vector3(
-            horizontalBob * bobHorizontalAmount * amp,
-            verticalBob * bobVerticalAmount * amp,
-            0f
-        );
-
-        _cam.transform.localPosition = Vector3.Lerp(
-            _cam.transform.localPosition,
-            _camDefaultLocalPos + bobOffset,
-            10f * Time.deltaTime
-        );
-    }
-
-    void ApplyCameraEffects()
-    {
-        float drunkFactor = 1f - sobriety;
-
-        // Camera roll from lean — tilting left/right rolls the view
-        float leanRoll = (-_leanAngle.x / maxLeanAngle) * maxCameraRoll;
-
-        // Extra roll from velocity changes (stumble feel when you shift direction)
-        float velocityRoll = -_leanVelocity.x * 2f * drunkFactor;
-
-        float targetRoll = leanRoll + velocityRoll;
-        _currentCameraRoll = Mathf.Lerp(_currentCameraRoll, targetRoll, cameraRollSmoothing * Time.deltaTime);
-
-        _cam.transform.localRotation = Quaternion.Euler(_xRotation, 0f, _currentCameraRoll);
-    }
-
-    void ApplyMovementFromLean()
-    {
-        float forwardLeanNormalized = _leanAngle.y / maxLeanAngle;
-        float lateralLeanNormalized = _leanAngle.x / maxLeanAngle;
-
-        float leanMagnitude = Mathf.Clamp01(_leanAngle.magnitude / maxLeanAngle);
-
-        // Camera pitch directly scales speed:
-        // pitchFactor: -1 (looking full up) to +1 (looking full down)
-        float pitchFactor = _xRotation / 80f;
-
-        // Speed multiplier: looking straight = 1x, looking down = up to 3x, looking up = down to 0.5x (and can reverse)
-        float pitchSpeedMultiplier = 1f + pitchFactor * 2f;
-
-        float targetSprintFactor = _isSprinting ? sprintSpeedMultiplier : 1f;
-        _currentSprintFactor = Mathf.MoveTowards(_currentSprintFactor, targetSprintFactor, sprintTransitionSpeed * Time.fixedDeltaTime);
-        float currentMaxSpeed = maxSpeed * leanMagnitude * pitchSpeedMultiplier * _currentSprintFactor;
-
-        Vector3 moveDirection = transform.forward * forwardLeanNormalized
-                              + transform.right * lateralLeanNormalized;
-
-        Vector3 targetVelocity = moveDirection * Mathf.Abs(currentMaxSpeed);
-
-        // If pitch multiplier went negative (looking way up), reverse the direction
-        if (currentMaxSpeed < 0f)
-            targetVelocity = -targetVelocity;
-
-        targetVelocity.y = _rb.linearVelocity.y;
-
-        // If touching a wall, remove velocity component pushing into it
+        // --- Don't push into walls (slide along them) ---
         if (_collisionNormal.sqrMagnitude > 0.01f)
         {
-            float dot = Vector3.Dot(targetVelocity, _collisionNormal);
-            if (dot < 0f)
-                targetVelocity -= _collisionNormal * dot;
+            Vector3 n = new Vector3(_collisionNormal.x, 0f, _collisionNormal.z).normalized;
+            float into = Vector3.Dot(total, n);
+            if (into < 0f) total -= n * into;
+            float driftInto = Vector3.Dot(_driftVel, n);
+            if (driftInto < 0f) _driftVel -= n * driftInto;
             _collisionNormal = Vector3.zero;
         }
 
-        float accel = accelerationRate * (0.5f + sobriety * 0.5f) * Time.fixedDeltaTime;
-        Vector3 currentHorizontal = new Vector3(_rb.linearVelocity.x, 0f, _rb.linearVelocity.z);
-        Vector3 targetHorizontal = new Vector3(targetVelocity.x, 0f, targetVelocity.z);
-        Vector3 newHorizontal = Vector3.MoveTowards(currentHorizontal, targetHorizontal, accel * Mathf.Max(targetHorizontal.magnitude, 1f));
-        _rb.linearVelocity = new Vector3(newHorizontal.x, targetVelocity.y, newHorizontal.z);
+        _rb.linearVelocity = new Vector3(total.x, _rb.linearVelocity.y, total.z);
+    }
+
+    // ─────────────────────────────────────────────
+    //  JUMP & LANDING
+    // ─────────────────────────────────────────────
+
+    void HandleJump()
+    {
+        if (_jumpQueued && _isGrounded)
+        {
+            Vector3 v = _rb.linearVelocity;
+            v.y = jumpForce;
+            _rb.linearVelocity = v;
+            // Drunk jump takeoff wobbles your balance a bit.
+            Vector2 rnd = Random.insideUnitCircle;
+            _drunk.ApplyImpulse(new Vector3(rnd.x, 0f, rnd.y) * Drunk);
+        }
+        _jumpQueued = false;
+
+        if (!_isGrounded)
+        {
+            float extraG = _rb.linearVelocity.y < 0f ? fallGravityMultiplier - 1f
+                         : !Keyboard.current.spaceKey.isPressed ? lowJumpGravityMultiplier - 1f
+                         : 0f;
+            if (extraG > 0f)
+                _rb.linearVelocity += Vector3.up * Physics.gravity.y * extraG * Time.fixedDeltaTime;
+        }
+    }
+
+    void HandleLanding()
+    {
+        if (_isGrounded && !_wasGrounded && -_lastVerticalSpeed > hardLandingSpeed)
+        {
+            float excess = -_lastVerticalSpeed - hardLandingSpeed;
+            Vector2 rnd = Random.insideUnitCircle.normalized;
+            Vector3 dir = (transform.forward + new Vector3(rnd.x, 0f, rnd.y)).normalized;
+            _drunk.ApplyImpulse(dir * (excess * landingImpulse));
+        }
+        _wasGrounded = _isGrounded;
+        _lastVerticalSpeed = _rb.linearVelocity.y;
     }
 
     void CheckGrounded()
@@ -571,94 +345,138 @@ public class PlayerController : MonoBehaviour
         float radius = _capsule.radius;
         float halfHeight = _capsule.height * 0.5f;
         Vector3 origin = transform.position + _capsule.center;
-        _isGrounded = Physics.SphereCast(origin, radius * 0.9f, Vector3.down, out _, halfHeight - radius + groundCheckDistance);
+        _isGrounded = Physics.SphereCast(origin, radius * 0.9f, Vector3.down, out _,
+                        halfHeight - radius + groundCheckDistance, Physics.DefaultRaycastLayers,
+                        QueryTriggerInteraction.Ignore);
     }
 
-    void HandleJump()
+    // ─────────────────────────────────────────────
+    //  FALL / RAGDOLL
+    // ─────────────────────────────────────────────
+
+    void TriggerFall(Vector3 direction)
     {
-        if (_isGrounded && Keyboard.current.spaceKey.isPressed)
+        if (_isFallen) return;
+
+        _isFallen = true;
+        _isGettingUp = false;
+        _fallTimer = 0f;
+        FallDirection = direction.sqrMagnitude > 0.01f ? direction.normalized : transform.forward;
+        if (cameraRig != null) cameraRig.AddShake(0.15f);
+
+        if (!tumbleOnFall)
         {
-            // Drunk jumping: slight random lateral impulse when wasted
-            float drunkFactor = 1f - sobriety;
-            Vector3 jumpVelocity = _rb.linearVelocity;
-            jumpVelocity.y = jumpForce;
-            jumpVelocity.x += Random.Range(-drunkFactor, drunkFactor) * 1.5f;
-            jumpVelocity.z += Random.Range(-drunkFactor, drunkFactor) * 1.5f;
-            _rb.linearVelocity = jumpVelocity;
-        }
-
-        // Apply extra gravity for snappier, less floaty jumps
-        if (!_isGrounded)
-        {
-            float extraGravity;
-            if (_rb.linearVelocity.y < 0f)
-            {
-                // Falling — pull down hard for a fast, weighty descent
-                extraGravity = (fallGravityMultiplier - 1f);
-            }
-            else if (!Keyboard.current.spaceKey.isPressed)
-            {
-                // Rising but released jump key — cut the arc short for tap-jump control
-                extraGravity = (lowJumpGravityMultiplier - 1f);
-            }
-            else
-            {
-                extraGravity = 0f;
-            }
-
-            if (extraGravity > 0f)
-            {
-                _rb.linearVelocity += Vector3.up * Physics.gravity.y * extraGravity * Time.fixedDeltaTime;
-            }
-        }
-    }
-
-    void ApplyVisualLean()
-    {
-        if (_visualBody == null) return;
-
-        if (_isFallen && !_isGettingUp)
-        {
-            // During ragdoll, the visual body just stays at identity — the parent
-            // rigidbody is physically rotating, so the capsule follows naturally
-            _visualBody.localRotation = Quaternion.identity;
+            // Animated fall: face the way we're falling so the fall clip goes the right way.
+            _facingYaw = _facingTarget = Mathf.Atan2(FallDirection.x, FallDirection.z) * Mathf.Rad2Deg;
+            _facingVel = 0f;
+            _rb.MoveRotation(Quaternion.Euler(0f, _facingYaw, 0f));
+            _controlVel = _driftVel = _lastControlVel = Vector3.zero;
             return;
         }
 
-        Quaternion targetTilt;
-        if (_isGettingUp)
-        {
-            // During get-up, lerp visual body back to identity
-            targetTilt = Quaternion.identity;
-        }
-        else
-        {
-            targetTilt = Quaternion.Euler(_leanAngle.y, 0f, -_leanAngle.x);
-        }
+        _savedAngularDrag = _rb.angularDamping;
+        _savedDrag = _rb.linearDamping;
+        _rb.freezeRotation = false;
+        _rb.angularDamping = ragdollAngularDrag;
+        _rb.linearDamping = 1f;
 
-        _visualBody.localRotation = Quaternion.Lerp(
-            _visualBody.localRotation,
-            targetTilt,
-            10f * Time.deltaTime
-        );
+        _capsule.enabled = false;
+        _ragdollBox = gameObject.AddComponent<BoxCollider>();
+        _ragdollBox.center = _capsule.center;
+        _ragdollBox.size = new Vector3(_capsule.radius * 2f, _capsule.height, _capsule.radius * 2f);
+        _ragdollBox.material = _capsule.material;
+
+        _rb.centerOfMass = _capsule.center + Vector3.up * (_capsule.height * 0.3f);
+
+        Vector3 pushDir = direction.sqrMagnitude > 0.01f ? direction.normalized : transform.forward;
+        Vector3 topOfBody = transform.position + Vector3.up * (_capsule.height * 0.4f);
+        _rb.AddForceAtPosition(pushDir * fallPushForce, topOfBody, ForceMode.Impulse);
+        _rb.AddTorque(Vector3.Cross(Vector3.up, pushDir) * fallTorqueForce, ForceMode.Impulse);
     }
 
-    public void SetSobriety(float value)
+    void FixedUpdateFallen()
     {
-        sobriety = Mathf.Clamp01(value);
+        _fallTimer += Time.fixedDeltaTime;
+
+        if (!tumbleOnFall)
+        {
+            // Slide to a stop on the ground while the fall / get-up clips play.
+            Vector3 v = _rb.linearVelocity;
+            Vector3 h = Vector3.Lerp(new Vector3(v.x, 0f, v.z), Vector3.zero, 1f - Mathf.Exp(-fallSlideDrag * Time.fixedDeltaTime));
+            _rb.linearVelocity = new Vector3(h.x, v.y, h.z);
+
+            if (!_isGettingUp)
+            {
+                if (_fallTimer >= ragdollSettleTime) { _isGettingUp = true; _fallTimer = 0f; }
+            }
+            else if (_fallTimer >= getUpDuration)
+            {
+                FinishGetUp();
+            }
+            return;
+        }
+
+        if (!_isGettingUp)
+        {
+            bool settled = _rb.angularVelocity.magnitude < 0.5f && _fallTimer > 1f;
+            if (settled || _fallTimer >= ragdollSettleTime)
+                BeginGetUp();
+            return;
+        }
+
+        float progress = Mathf.Clamp01(_fallTimer / getUpDuration);
+        float smooth = progress * progress * (3f - 2f * progress);
+        _rb.MoveRotation(Quaternion.Slerp(_getUpStartRot,
+            Quaternion.Euler(0f, _getUpStartRot.eulerAngles.y, 0f), smooth));
+
+        if (progress >= 1f) FinishGetUp();
     }
 
-    public void AddLeanForce(Vector2 force)
+    void BeginGetUp()
     {
-        _leanVelocity += force;
+        _isGettingUp = true;
+        _fallTimer = 0f;
+
+        _rb.freezeRotation = true;
+        _rb.angularVelocity = Vector3.zero;
+        _rb.linearVelocity = new Vector3(0f, _rb.linearVelocity.y, 0f);
+        _getUpStartRot = _rb.rotation;
+
+        // Swap back to the capsule now so the upright body doesn't clip into the floor.
+        if (_ragdollBox != null) { Destroy(_ragdollBox); _ragdollBox = null; }
+        _capsule.enabled = true;
     }
+
+    void FinishGetUp()
+    {
+        bool wasTumbling = tumbleOnFall;
+        _isFallen = false;
+        _isGettingUp = false;
+
+        if (wasTumbling)
+        {
+            _rb.angularDamping = _savedAngularDrag;
+            _rb.linearDamping = _savedDrag;
+            _rb.ResetCenterOfMass();
+        }
+
+        float yaw = _rb.rotation.eulerAngles.y;
+        _rb.MoveRotation(Quaternion.Euler(0f, yaw, 0f));
+        _facingYaw = _facingTarget = yaw;
+        _facingVel = 0f;
+
+        _controlVel = _driftVel = _lastControlVel = Vector3.zero;
+        _drunk.ResetBalance();
+    }
+
+    // ─────────────────────────────────────────────
+    //  COLLISIONS
+    // ─────────────────────────────────────────────
 
     void OnCollisionStay(Collision collision)
     {
-        // Track the wall normal so movement can avoid pushing into it
         foreach (ContactPoint contact in collision.contacts)
         {
-            // Only care about side collisions, not floor
             if (contact.normal.y < 0.5f)
             {
                 _collisionNormal = contact.normal;
@@ -669,53 +487,50 @@ public class PlayerController : MonoBehaviour
 
     void OnCollisionEnter(Collision collision)
     {
-        // Add camera shake when ragdolling and hitting something
-        if (_isFallen && !_isGettingUp)
+        if (_isFallen)
         {
-            float impactSpeed = collision.relativeVelocity.magnitude;
-            if (impactSpeed > 1f)
-            {
-                _cameraShakeAmount = Mathf.Min(_cameraShakeAmount + impactSpeed * cameraShakeIntensity, 0.3f);
-                Debug.Log($"[RAGDOLL] Impact! speed={impactSpeed:F1} shake={_cameraShakeAmount:F2}");
-            }
+            float speed = collision.relativeVelocity.magnitude;
+            if (!_isGettingUp && speed > 1f && cameraRig != null)
+                cameraRig.AddShake(speed * cameraShakeIntensity);
             return;
         }
 
-        if (_isFallen) return;
-
         foreach (ContactPoint contact in collision.contacts)
         {
-            if (contact.normal.y < 0.5f)
-            {
-                float impactSpeed = collision.relativeVelocity.magnitude;
+            if (contact.normal.y >= 0.5f) continue; // ground
+            float impact = collision.relativeVelocity.magnitude;
+            if (impact < collisionSpeedThreshold) return;
 
-                Debug.Log($"[Collision] impactSpeed={impactSpeed:F1} obj={collision.gameObject.name}");
-
-                // Ignore gentle bumps — only stumble from real impacts
-                if (impactSpeed < 3f) return;
-
-                float drunkFactor = 1f + (1f - sobriety);
-                float excessSpeed = impactSpeed - 3f;
-
-                // Stumble in the direction you're ALREADY leaning — hitting a wall
-                // while off-balance makes you lose it further, not recover
-                Vector2 stumbleDir;
-                if (_leanAngle.sqrMagnitude > 1f)
-                {
-                    stumbleDir = _leanAngle.normalized;
-                }
-                else
-                {
-                    // If barely leaning, stumble sideways randomly
-                    stumbleDir = Random.value > 0.5f ? Vector2.right : Vector2.left;
-                }
-
-                Vector2 angleForce = stumbleDir * excessSpeed * 3f * drunkFactor;
-                Debug.Log($"[Collision] STUMBLE! excess={excessSpeed:F1} angleAdded={angleForce.magnitude:F1} leanDir={stumbleDir}");
-                _externalLeanForce += angleForce;
-                _leanVelocity += stumbleDir * excessSpeed * 0.5f * drunkFactor;
-                return;
-            }
+            // Bonk: bounce your balance away from what you hit.
+            Vector3 n = new Vector3(contact.normal.x, 0f, contact.normal.z).normalized;
+            _drunk.ApplyImpulse(n * ((impact - collisionSpeedThreshold) * collisionImpulse));
+            return;
         }
     }
+
+    // ─────────────────────────────────────────────
+    //  PUBLIC API
+    // ─────────────────────────────────────────────
+
+    public void SetSobriety(float value) => _drunk.SetSobriety(value);
+    /// <summary>Kick balance in local space (x = right, y = forward).</summary>
+    public void AddStumble(Vector2 force) => _drunk.ApplyImpulse(transform.right * force.x + transform.forward * force.y);
+    /// <summary>Kick balance with a world-space force (punches, tackles, shoves).</summary>
+    public void ApplyHit(Vector3 worldForce) => _drunk.ApplyImpulse(worldForce);
+    public float GetDrunkFactor() => _drunk.Drunk;
+    public float GetDriftPhase() => _drunk.SwayPhase;
+    public bool IsFallen => _isFallen;
+    /// <summary>Walking pace from input + walk/sprint, without lean or drift surges (m/s).</summary>
+    public float IntendedSpeed { get; private set; }
+    /// <summary>Set by the character animator so the body speeds up / hesitates with the clip's steps.</summary>
+    public float StridePaceMultiplier { get; set; } = 1f;
+    public bool IsGettingUp => _isGettingUp;
+    public Vector3 FallDirection { get; private set; }
+    public float WalkSpeed => walkSpeed;
+    public float SprintSpeed => sprintSpeed;
+    public float GetUpDuration => getUpDuration;
+    public bool IsGrounded => _isGrounded;
+    public DrunkPhysics Drunkness => _drunk;
+    /// <summary>0 at walk speed, 1 at full sprint.</summary>
+    public float Sprint01(float speed) => Mathf.Clamp01((speed - walkSpeed) / Mathf.Max(0.01f, sprintSpeed - walkSpeed));
 }
