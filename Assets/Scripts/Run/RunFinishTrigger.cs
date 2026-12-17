@@ -1,7 +1,7 @@
 // Setup Instructions:
 // 1. Place this script on StreetEndFar in the Hierarchy or a new empty GameObject at the end of the street.
 // 2. A SphereCollider is auto-added via RequireComponent — check "Is Trigger" in the Inspector.
-// 3. Make sure the Player GameObject has the tag "Player" set in the Inspector.
+// 3. Players are detected by their NetworkPlayer component; the host counts who made it home.
 // 4. Adjust the SphereCollider radius in the Inspector to cover the desired trigger area.
 
 using UnityEngine;
@@ -41,17 +41,19 @@ public class RunFinishTrigger : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
-        if (!other.CompareTag("Player"))
-            return;
+        // Host decides; it sees every player's body (remote ones move as kinematic rigidbodies).
+        var nm = Unity.Netcode.NetworkManager.Singleton;
+        if (nm == null || !nm.IsServer) return;
+
+        var player = other.GetComponentInParent<NetworkPlayer>();
+        if (player == null || !player.IsSpawned) return;
 
         if (NightManager.Instance == null)
         {
-            Debug.LogWarning("RunFinishTrigger: NightManager.Instance is null. Cannot transition to Home phase.");
+            Debug.LogWarning("RunFinishTrigger: no NightManager in the scene.");
             return;
         }
-
-        Debug.Log("RunFinishTrigger: Player entered finish trigger. Transitioning to Home phase.");
-        NightManager.Instance.CompleteRun();
+        NightManager.Instance.ServerPlayerReachedHome(player.OwnerClientId);
     }
 
     private void OnDrawGizmos()

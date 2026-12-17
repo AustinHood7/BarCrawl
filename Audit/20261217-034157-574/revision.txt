@@ -1,0 +1,106 @@
+e4913b75139c40799feea2b2a3f5ca30ee1595ac
+ M Assets/Characters/Mixamo/PlayerCharacter.controller
+ M Assets/Docs/GDD.md
+ M Assets/Docs/ROADMAP.md
+ D Assets/Scenes/SampleScene.meta
+ D Assets/Scenes/SampleScene.unity
+ D Assets/Scenes/SampleScene.unity.meta
+ D Assets/Scenes/SampleScene/LightingData.asset
+ D Assets/Scenes/SampleScene/LightingData.asset.meta
+ D Assets/Scenes/SampleScene/ReflectionProbe-0.exr
+ D Assets/Scenes/SampleScene/ReflectionProbe-0.exr.meta
+ M Assets/Scripts/Core/NightManager.cs
+ M Assets/Scripts/Player/DrunkCharacterAnimator.cs
+ M Assets/Scripts/Player/DrunkPhysics.cs
+ M Assets/Scripts/Player/PlayerController.cs
+ M Assets/Scripts/Player/ThirdPersonCamera.cs
+ M Assets/Scripts/Run/RunFinishTrigger.cs
+ M Assets/Settings/PC_RPAsset.asset
+ M Assets/Settings/PC_Renderer.asset
+ D Assets/Settings/SampleSceneProfile.asset
+ D Assets/Settings/SampleSceneProfile.asset.meta
+ M Packages/manifest.json
+ M Packages/packages-lock.json
+ M ProjectSettings/EditorBuildSettings.asset
+ M ProjectSettings/ProjectSettings.asset
+ M ProjectSettings/QualitySettings.asset
+ M ProjectSettings/UnityConnectSettings.asset
+?? ArtSource/
+?? Assets/Characters/Lanky.meta
+?? Assets/Characters/Lanky/
+?? "Assets/Characters/Mixamo/Animations/Drunk Run Forward.fbx"
+?? "Assets/Characters/Mixamo/Animations/Drunk Run Forward.fbx.meta"
+?? "Assets/Characters/Mixamo/Animations/Fast Run.fbx"
+?? "Assets/Characters/Mixamo/Animations/Fast Run.fbx.meta"
+?? "Assets/Characters/Mixamo/Animations/Injured Run.fbx"
+?? "Assets/Characters/Mixamo/Animations/Injured Run.fbx.meta"
+?? Assets/Characters/Mixamo/Animations/Jump.fbx
+?? Assets/Characters/Mixamo/Animations/Jump.fbx.meta
+?? "Assets/Characters/Mixamo/Animations/Mutant Punch.fbx"
+?? "Assets/Characters/Mixamo/Animations/Mutant Punch.fbx.meta"
+?? "Assets/Characters/Mixamo/Animations/Punching Bag.fbx"
+?? "Assets/Characters/Mixamo/Animations/Punching Bag.fbx.meta"
+?? "Assets/Characters/Mixamo/Animations/Receive Uppercut To The Face.fbx"
+?? "Assets/Characters/Mixamo/Animations/Receive Uppercut To The Face.fbx.meta"
+?? "Assets/Characters/Mixamo/Animations/Standing Jump Running To Run Forward.fbx"
+?? "Assets/Characters/Mixamo/Animations/Standing Jump Running To Run Forward.fbx.meta"
+?? "Assets/Characters/Mixamo/Animations/Taking Punch.fbx"
+?? "Assets/Characters/Mixamo/Animations/Taking Punch.fbx.meta"
+?? Assets/Characters/Mixamo/UpperBody.mask
+?? Assets/Characters/Mixamo/UpperBody.mask.meta
+?? Assets/DefaultNetworkPrefabs.asset
+?? Assets/DefaultNetworkPrefabs.asset.meta
+?? Assets/Docs/Combat_Plan.md
+?? Assets/Docs/Combat_Plan.md.meta
+?? Assets/Docs/ReactivePedestrians_Plan.md
+?? Assets/Docs/ReactivePedestrians_Plan.md.meta
+?? Assets/Editor.meta
+?? Assets/Editor/
+?? Assets/Input.meta
+?? Assets/Input/
+?? Assets/Materials/Neighborhood.meta
+?? Assets/Materials/Neighborhood/
+?? Assets/Prefabs.meta
+?? Assets/Prefabs/
+?? Assets/Resources.meta
+?? Assets/Resources/
+?? Assets/Scenes/Night_Greybox.meta
+?? Assets/Scenes/Night_Greybox.unity
+?? Assets/Scenes/Night_Greybox.unity.meta
+?? Assets/Scenes/Night_Greybox/
+?? Assets/Scripts/Core/Drinks.cs
+?? Assets/Scripts/Core/Drinks.cs.meta
+?? Assets/Scripts/Core/MemoryWatch.cs
+?? Assets/Scripts/Core/MemoryWatch.cs.meta
+?? Assets/Scripts/Core/PlayerAppearance.cs
+?? Assets/Scripts/Core/PlayerAppearance.cs.meta
+?? Assets/Scripts/Network.meta
+?? Assets/Scripts/Network/
+?? Assets/Scripts/Player/CharacterOutfit.cs
+?? Assets/Scripts/Player/CharacterOutfit.cs.meta
+?? Assets/Scripts/Player/CharacterRagdoll.cs
+?? Assets/Scripts/Player/CharacterRagdoll.cs.meta
+?? Assets/Scripts/Player/CombatFX.cs
+?? Assets/Scripts/Player/CombatFX.cs.meta
+?? Assets/Scripts/Player/FirstPersonBody.cs
+?? Assets/Scripts/Player/FirstPersonBody.cs.meta
+?? Assets/Scripts/Player/FootPlacement.cs
+?? Assets/Scripts/Player/FootPlacement.cs.meta
+?? Assets/Scripts/Player/GrabHandIK.cs
+?? Assets/Scripts/Player/GrabHandIK.cs.meta
+?? Assets/Scripts/Player/PlayerCombat.cs
+?? Assets/Scripts/Player/PlayerCombat.cs.meta
+?? Assets/Scripts/Player/PlayerGrab.cs
+?? Assets/Scripts/Player/PlayerGrab.cs.meta
+?? Assets/Scripts/Player/PlayerInputReader.cs
+?? Assets/Scripts/Player/PlayerInputReader.cs.meta
+?? Assets/Scripts/UI.meta
+?? Assets/Scripts/UI/
+?? Assets/Scripts/World.meta
+?? Assets/Scripts/World/
+?? Assets/Settings/Night_GreyboxProfile.asset
+?? Assets/Settings/Night_GreyboxProfile.asset.meta
+?? Assets/_Recovery.meta
+?? Assets/_Recovery/
+?? ProjectSettings/Packages/
+?? ProjectSettings/VirtualProjectsConfig.json

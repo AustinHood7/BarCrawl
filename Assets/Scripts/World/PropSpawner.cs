@@ -1,0 +1,129 @@
+using System.Collections.Generic;
+using Unity.Netcode;
+using UnityEngine;
+
+/// <summary>
+/// Host only: scatters grabbable props (<see cref="GrabbableProp"/>) around each new city: a handful by the
+/// meeting bar's door (so the briefing has something to mess about with), a couple outside every crawl bar,
+/// crates / planks / pipes down alleys and odd bits along the sidewalks. Clears the last city's props first.
+/// Added to <c>Managers</c> by NightManager. Spawned props replicate to everyone (late joiners too).
+/// </summary>
+public class PropSpawner : MonoBehaviour
+{
+    [SerializeField] private int maxProps = 45;
+    [SerializeField] private int meetingBarProps = 6;
+    [SerializeField] private int propsPerBar = 2;
+    [SerializeField] private int propsPerAlley = 2;
+    [SerializeField] private int sidewalkProps = 14;
+
+    readonly List<NetworkObject> _spawned = new();
+    CityLayout _pending;
+    GameObject _prefab;
+
+    void OnEnable() => CityLayout.Built += OnCityBuilt;
+    void OnDisable() => CityLayout.Built -= OnCityBuilt;
+    void OnCityBuilt(CityLayout layout) => _pending = layout;   // spawn on the next Update, after the generator is done
+
+    void Update()
+    {
+        if (_pending == null) return;
+        var nm = NetworkManager.Singleton;
+        if (nm == null || !nm.IsListening) return;
+        var layout = _pending;
+        _pending = null;
+        if (!nm.IsServer || !Application.isPlaying || layout.root == null) return;
+        Clear();
+        Spawn(layout);
+    }
+
+    void Clear()
+    {
+        foreach (var no in _spawned) if (no != null && no.IsSpawned) no.Despawn(true);
+        _spawned.Clear();
+    }
+
+    GameObject Prefab()
+    {
+        if (_prefab != null) return _prefab;
+        var nm = NetworkManager.Singleton;
+        foreach (var p in nm.NetworkConfig.Prefabs.Prefabs)
+            if (p.Prefab != null && p.Prefab.GetComponent<GrabbableProp>() != null) return _prefab = p.Prefab;
+        Debug.LogWarning("PropSpawner: no GrabbableProp network prefab registered (BarCrawl → Combat → Build Grabbable Prefab).");
+        return null;
+    }
+
+    void Spawn(CityLayout L)
+    {
+        var prefab = Prefab();
+        if (prefab == null) return;
+        var rnd = new System.Random(L.seed ^ 0x6A8B);
+        float walk = L.sidewalkHeight;
+        var taken = new List<Vector3>(L.occupied);
+
+        PropKind Pick(params PropKind[] kinds) => kinds[rnd.Next(kinds.Length)];
+        float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+
+        bool Place(Vector3 local, PropKind kind, float yaw)
+        {
+            if (_spawned.Count >= maxProps) return false;
+            foreach (var t in taken)
+                if ((new Vector2(t.x - local.x, t.z - local.z)).sqrMagnitude < 0.8f * 0.8f) return false;
+            taken.Add(local);
+            var pos = L.root.TransformPoint(local + Vector3.up * 0.35f);
+            var rot = L.root.rotation * Quaternion.Euler(0f, yaw, 0f);
+            var go = Instantiate(prefab, pos, rot);
+            go.GetComponent<GrabbableProp>().Setup(kind);
+            var no = go.GetComponent<NetworkObject>();
+            no.Spawn(true);
+            _spawned.Add(no);
+            return true;
+        }
+
+        foreach (var f in L.frontages)
+        {
+            if (!f.usable) continue;
+            Vector3 along = Vector3.Cross(Vector3.up, f.normal);
+            float door = f.hasDoor ? f.doorOffset : 0f;
+            if (f.isMeeting)
+            {
+                // Something for everyone in the briefing, beside the door (not in the way of it).
+                for (int i = 0; i < meetingBarProps; i++)
+                {
+                    float side = (i % 2 == 0 ? 1f : -1f) * R(1.8f, Mathf.Max(2f, f.width * 0.45f));
+                    Vector3 p = f.front + f.normal * R(0.8f, L.sidewalkWidth - 0.8f) + along * (door + side) + Vector3.up * walk;
+                    Place(p, i == 0 ? PropKind.Plank : i == 1 ? PropKind.Pipe : Pick(PropKind.Bottle, PropKind.Bottle, PropKind.TrafficCone, PropKind.CafeChair, PropKind.Crate), R(0f, 360f));
+                }
+            }
+            else if (f.isBar)
+            {
+                for (int i = 0; i < propsPerBar; i++)
+                {
+                    float side = (i % 2 == 0 ? 1f : -1f) * R(1.6f, 3.5f);
+                    Vector3 p = f.front + f.normal * R(0.6f, 1.4f) + along * (door + side) + Vector3.up * walk;
+                    Place(p, Pick(PropKind.Bottle, PropKind.Bottle, PropKind.Stool, PropKind.CafeChair, PropKind.Crate), R(0f, 360f));
+                }
+            }
+        }
+
+        foreach (var b in L.blocks)
+        {
+            if (!b.hasAlley) continue;
+            float half = b.HalfAlong(Vector3.Cross(Vector3.up, b.alleyDir)) * 0.7f;
+            for (int i = 0; i < propsPerAlley; i++)
+            {
+                Vector3 p = b.center + b.alleyDir * R(-half, half) + Vector3.Cross(Vector3.up, b.alleyDir) * R(-0.8f, 0.8f);
+                Place(p, Pick(PropKind.Crate, PropKind.Plank, PropKind.Pipe, PropKind.Bottle), R(0f, 360f));
+            }
+        }
+
+        for (int i = 0, tries = 0; i < sidewalkProps && tries < sidewalkProps * 4 && L.frontages.Count > 0; tries++)
+        {
+            var f = L.frontages[rnd.Next(L.frontages.Count)];
+            if (!f.usable || f.isMeeting || f.isHome) continue;
+            Vector3 along = Vector3.Cross(Vector3.up, f.normal);
+            Vector3 p = f.front + f.normal * R(L.sidewalkWidth * 0.55f, L.sidewalkWidth - 0.5f) + along * R(-f.width * 0.4f, f.width * 0.4f) + Vector3.up * walk;
+            if (Place(p, Pick(PropKind.TrafficCone, PropKind.Plank, PropKind.Bottle, PropKind.Crate, PropKind.CafeChair, PropKind.Pipe), R(0f, 360f))) i++;
+        }
+        Debug.Log($"PropSpawner: {_spawned.Count} grabbable props");
+    }
+}

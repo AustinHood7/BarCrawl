@@ -1,0 +1,1061 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// Incoming side as seen by the defender. None preserves non-directional prop impacts.
+public enum GuardDirection : byte { None, Left, Right, High, Low }
+
+/// <summary>
+/// Drunken brawling, first pass (owner-side):
+/// Hold LMB for left, RMB for right. Swing across, up or down. F remains the preset heavy attack.
+/// Grabbing a prop takes priority over the right fist, and LMB throws a held prop.
+/// The fist is a weight on a spring held out along your view: it follows a swing path (wind-up, arc, strike,
+/// follow-through) in view space, so whipping the camera drags it round like a weapon you're holding close.
+/// Every frame of the live part of the swing, whatever the line from your eyes through the fist sweeps through is
+/// hit, harder the faster that reach point moves (plus running / leaning into it). Hits are detected on the
+/// attacker's machine and sent to the victim's owner (<see cref="NetworkPlayer.ReceiveHitRpc"/>), who applies the
+/// balance impulse to themselves. Remote copies just see the punch clip.
+/// Being drunk makes punches swingier: random power, and whiffing pulls you off balance.
+/// HP damage arrives with the Health system (M2).
+/// </summary>
+[RequireComponent(typeof(PlayerController), typeof(DrunkPhysics))]
+public class PlayerCombat : MonoBehaviour
+{
+    [System.Serializable]
+    public class Attack
+    {
+        public CharacterAction animation = CharacterAction.Jab;
+        [Tooltip("Seconds from the start of the clip to the moment the fist lands (measured by the setup tool).")]
+        public float impactTime = 0.25f;
+        [Tooltip("Seconds before you can attack again.")]
+        public float duration = 0.55f;
+        [Tooltip("Balance impulse on the victim.")]
+        public float knock = 3.5f;
+        [Tooltip("Reach in front of the chest (m).")]
+        public float reach = 0.9f;
+        public float radius = 0.55f;
+        [Tooltip("Movement speed multiplier while attacking.")]
+        public float moveSlow = 0.6f;
+        public bool heavy;
+    }
+
+    [SerializeField] private Attack jab = new Attack
+    {
+        animation = CharacterAction.Jab, impactTime = 0.25f, duration = 0.5f, knock = 3.5f, reach = 0.9f, moveSlow = 0.7f
+    };
+    [SerializeField] private Attack haymaker = new Attack
+    {
+        animation = CharacterAction.Haymaker, impactTime = 0.55f, duration = 1.1f, knock = 7f, reach = 1.0f,
+        radius = 0.6f, moveSlow = 0.35f, heavy = true
+    };
+
+    [Header("Drunk")]
+    [Tooltip("± power variation at full drunk.")]
+    [SerializeField, Range(0f, 1f)] private float drunkPowerVariance = 0.45f;
+    [Tooltip("Forward lurch on a whiff at full drunk (balance impulse).")]
+    [SerializeField] private float whiffLurch = 2.2f;
+    [Tooltip("A hit at least this strong (world force) always knocks you down limp (a plank or pipe swung hard; haymakers are 7).")]
+    [SerializeField] private float knockDownForce = 9f;
+    [Tooltip("Drunker punches hit harder: + this share at full drunk.")]
+    [SerializeField] private float drunkPowerBonus = 0.2f;
+
+    [Header("Momentum")]
+    [Tooltip("Extra power for a punch thrown while moving along it (at sprint speed).")]
+    [SerializeField] private float momentumSpeedBonus = 0.5f;
+    [Tooltip("Extra power for a punch thrown with your lean (at full lean along the punch).")]
+    [SerializeField] private float momentumLeanBonus = 0.4f;
+    [Tooltip("A staggering victim lurches with the hit: it lands this much softer (a stagger works as a dodge).")]
+    [SerializeField, Range(0f, 1f)] private float staggerDodge = 0.6f;
+
+    [Header("Swing: the fist is a weight on a spring, held out along your view (whip the camera to swing it)")]
+    [Tooltip("Path of the fist target in view space (eye origin; x right, y up, z forward; right hand, mirrored for the left).")]
+    [SerializeField] private SwingPath jabPath = new SwingPath
+    {
+        windup = new Vector3(0.3f, -0.2f, 0.2f), arc1 = new Vector3(0.33f, -0.11f, 0.38f), arc2 = new Vector3(0.15f, -0.09f, 0.5f),
+        strike = new Vector3(0.01f, -0.1f, 0.52f), follow = new Vector3(-0.08f, -0.14f, 0.46f), windupShare = 0.4f, turn = 0.6f, liveAfter = 0.12f,
+    };
+    [SerializeField] private SwingPath haymakerPath = new SwingPath
+    {
+        windup = new Vector3(0.44f, -0.16f, 0.1f), arc1 = new Vector3(0.5f, -0.09f, 0.38f), arc2 = new Vector3(0.28f, -0.07f, 0.52f),
+        strike = new Vector3(-0.02f, -0.1f, 0.52f), follow = new Vector3(-0.3f, -0.17f, 0.4f), windupShare = 0.45f, turn = 1f, liveAfter = 0.18f,
+    };
+    [Tooltip("Where the fist rests before / after a swing (view space, right hand).")]
+    [SerializeField] private Vector3 guardPoint = new Vector3(0.16f, -0.245f, 0.42f);
+    [SerializeField] private float eyeHeight = 0.6f;
+    [Tooltip("Spring pulling the fist to its target (1/s): lower = heavier, whippier fist that lags behind fast camera turns.")]
+    [SerializeField] private float fistStiffness = 22f;
+    [SerializeField, Range(0.2f, 1.5f)] private float fistDamping = 0.6f;
+    [Tooltip("The fist can't get further than this from the eyes (arm length).")]
+    [SerializeField] private float fistMaxReach = 0.8f;
+    [Tooltip("The hit is checked along the line from the eyes through the fist and this far beyond it (your reach into a body); it moves with the fist.")]
+    [SerializeField] private float reachBeyondFist = 0.55f;
+    [Tooltip("Fist speed (m/s, relative to you) that counts as a normal punch (×1). Whipping the camera into it goes faster.")]
+    [SerializeField] private float plainHitSpeed = 5f;
+    [Tooltip("Power = (speed / plain)^this: above 1, a whipped swing pays off more than a plain one.")]
+    [SerializeField] private float speedPowerCurve = 1.5f;
+    [SerializeField] private float minSpeedPower = 0.5f, maxSpeedPower = 2.4f;
+    [Tooltip("Below this speed (m/s) the fist doesn't hurt (it's just resting against them).")]
+    [SerializeField] private float minHitSpeed = 2.5f;
+    [Tooltip("A whipping fist past this speed (m/s) makes a second whoosh.")]
+    [SerializeField] private float whooshSpeed = 7f;
+    [Tooltip("A fast swing knocks the victim the way the fist was moving (share of the push at 2× plain speed).")]
+    [SerializeField] private float swingSideways = 0.7f;
+
+    [Header("Free hands (hold to guard, swing to attack with the same hand)")]
+    [SerializeField] private Vector3 fistHoldPoint = new Vector3(0.394f, -0.274f, 0.435f);
+    [Tooltip("Return time after the swing crosses the body. A held wind-up has no timeout.")]
+    [SerializeField, Min(0.05f)] private float shoulderReturnTime = 0.42f;
+    [Tooltip("Inward turn speed (degrees/sec) that starts unwinding a held fist.")]
+    [SerializeField, Min(1f)] private float unwindSpeed = 155f;
+    [Tooltip("Extra shoulder travel at the end of a broad inward swing, in degrees.")]
+    [SerializeField, Range(60f, 125f)] private float maxCrossBodyAngle = 112f;
+    [Tooltip("Additional shoulder reach in metres during free swings.")]
+    [SerializeField, Min(0f)] float freeHandExtension = 0.18f;
+    [Tooltip("Pull toward the moving grip, in inverse seconds squared.")]
+    [SerializeField] private float handSpring = 100f;
+    [Tooltip("Drag on hand velocity relative to the player, in inverse seconds.")]
+    [SerializeField] private float handDrag = 4.6f;
+    [Tooltip("Acceleration limit keeps the fist from snapping to a new aim direction.")]
+    [SerializeField] private float maxHandAcceleration = 66f;
+    [Tooltip("Minimum wrist speed for a held hand to connect, in metres/sec.")]
+    [SerializeField] private float contactSpeed = 1.45f;
+    [Tooltip("Balance knock of a held-fist hit at plain speed (jab 3.5, haymaker 7); ×(speed / plain)^curve.")]
+    [SerializeField] private float fistsKnock = 5f;
+    [Tooltip("Held-fist speed (m/s) that counts as a normal hit (×1); flicks go well past it.")]
+    [SerializeField] private float fistsPlainSpeed = 4.7f;
+    [Tooltip("Hits this strong play the heavy reaction.")]
+    [SerializeField] private float fistsHeavyPower = 7f;
+    [SerializeField] private float fistsRadius = 0.32f;
+    [Tooltip("After connecting, the fist can't hit again for this long (s), and the same target not for fistsTargetCooldown.")]
+    [SerializeField] private float fistsRecover = 0.2f, fistsTargetCooldown = 0.45f;
+    [Tooltip("Movement speed while your fists are up.")]
+    [SerializeField] private float fistsMoveSlow = 0.85f;
+
+    [Header("Blocking (fists up): hits from the front land softer; raising your fists just before a hit parries it")]
+    [Tooltip("A hit counts as from the front within this angle (°) of where you look.")]
+    [SerializeField] private float blockAngle = 75f;
+    [Tooltip("Share of a blocked hit that still gets through (light / heavy). A block pushes you but never floors you.")]
+    [SerializeField, Range(0f, 1f)] private float blockTake = 0.3f, blockTakeHeavy = 0.5f;
+    [Tooltip("Maximum wrist speed (m/s) for two-arm high or low cover.")]
+    [SerializeField] private float blockMaxFistSpeed = 3f;
+    [Tooltip("Guard is 1 when full. Each block costs this (× hit power / 5, light / heavy); a block that costs more than is left breaks your guard.")]
+    [SerializeField] private float blockCost = 0.22f, blockCostHeavy = 0.45f;
+    [Tooltip("Guard regained per second while open, starting this long after the last block.")]
+    [SerializeField] private float guardRegen = 0.5f, guardRegenDelay = 0.8f;
+    [Tooltip("A broken guard drops your fists for this long (s), and the hit that broke it lands in full.")]
+    [SerializeField] private float guardBreakTime = 1.2f;
+    [Tooltip("Fists raised within this long (s) before a hit parry it: nothing gets through and the attacker reels.")]
+    [SerializeField] private float parryWindow = 0.2f;
+    [Tooltip("A parried attacker: balance push (never floors), and no attacks for this long (s). Only within parryRange (m).")]
+    [SerializeField] private float parryRecoil = 2.5f, parryLockout = 0.6f, parryRange = 2.5f;
+
+    [System.Serializable]
+    public struct SwingPath
+    {
+        [Tooltip("Wind-up, two arc controls, strike (reached at the attack's impact time), follow-through.")]
+        public Vector3 windup, arc1, arc2, strike, follow;
+        [Tooltip("Share of the time to impact spent winding up (the fist can hurt from its end).")]
+        public float windupShare;
+        [Tooltip("How much the shoulder turns into the swing (first-person arms).")]
+        public float turn;
+        [Tooltip("Seconds after the impact time that the fist can still hit (follow-through).")]
+        public float liveAfter;
+    }
+
+    [Header("Feel")]
+    [SerializeField] private float hitStopLight = 0.05f;
+    [SerializeField] private float hitStopHeavy = 0.1f;
+    [Tooltip("Extra seconds the body keeps facing the aim after the swing.")]
+    [SerializeField] private float aimHoldAfter = 0.2f;
+
+    private PlayerController _pc;
+    private DrunkPhysics _drunk;
+    private PlayerInputReader _input;
+    private DrunkCharacterAnimator _anim;
+    private NetworkPlayer _net;
+    private PlayerGrab _grab;
+
+    private Attack _current;
+    private float _timer;
+    private readonly Collider[] _overlap = new Collider[16];
+    private readonly HashSet<NetworkPlayer> _hitThisSwing = new();
+    private readonly HashSet<PedestrianBody> _pedsThisSwing = new();
+    private readonly HashSet<Rigidbody> _propsThisSwing = new();
+
+    public bool IsAttacking => _current != null;
+    /// <summary>Direction the current / last punch is aimed (where the camera looked), flat.</summary>
+    public Vector3 AimDirection => Quaternion.Euler(0f, _aimYaw, 0f) * Vector3.forward;
+    /// <summary>Power of the last hit landed, after drunk + momentum (tests, tuning).</summary>
+    public float LastHitPower { get; private set; }
+    /// <summary>Power multiplier of the last swing (movement × lean × fist speed), at the hit or at its fastest.</summary>
+    public float LastMomentum { get; private set; } = 1f;
+    /// <summary>What the last swing connected with (tests, debugging).</summary>
+    public string LastHitName { get; private set; } = "";
+    /// <summary>Fist speed of the last swing (relative to you), at the hit or its fastest (m/s).</summary>
+    public float LastFistSpeed { get; private set; }
+
+    // ── the fist (owner only; FirstPersonBody draws the hand on it) ──
+    /// <summary>A swing is in progress and the fist is simulated.</summary>
+    public bool FistActive => _current != null || _fistsUp;
+    /// <summary>At least one hand is raised.</summary>
+    public bool FistsUp => _fistsUp;
+    /// <summary>The hand currently driving the sweep.</summary>
+    public bool FistRight => _current != null ? _current.heavy : _right;
+    public bool BothUp => _current == null && _fistsUp && (_cover || (_leftFree && _rightFree));
+    public Vector3 OtherFistWorld => Origin() + _otherRel;
+    public Vector3 HeldGuard => fistHoldPoint;
+    /// <summary>World position of the swinging fist.</summary>
+    public Vector3 FistWorld => Origin() + _fistRel;
+    /// <summary>How far the shoulder is turned into the swing (−: wound up, 1: through).</summary>
+    public float FistTurn { get; private set; }
+    /// <summary>The fist's resting point, view space, right hand (FirstPersonBody's guard matches it).</summary>
+    public Vector3 GuardPoint => guardPoint;
+
+    // ── blocking ──
+    public enum BlockResult { None, Blocked, Parried, GuardBroken }
+    bool _cover;
+    float _committedUntil;
+    static Vector3 SideCover(float side) => new Vector3(side * 0.265f, -0.065f, 0.435f);
+    public bool OpenStance => BothUp && !_cover;
+    public float ShoulderLoad(bool right) => !_fistsUp || _cover ? 0f :
+        Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(12f, 55f, right ? _rightDraw : _leftDraw));
+    public bool Guarding
+    {
+        get
+        {
+            if (!_fistsUp || _current != null || OpenStance || Swinging || Reeling ||
+                Time.time < _guardBrokenUntil || Time.time < _committedUntil ||
+                Time.time < _fistRecoverUntil || _fistSpeed >= blockMaxFistSpeed) return false;
+            if (_cover) return true;
+            // An arm out of position can't defend, even at the still point of a wind-up.
+            if (Overhead || ShoulderLoad(_right) > 0.18f) return false;
+            Vector3 shield = Frame() * SideCover(_right ? 1f : -1f);
+            return (_fistRel - shield).sqrMagnitude < 0.20f * 0.20f;
+        }
+    }
+    /// <summary>Guard left, 0–1 (blocks drain it; empty = the next block breaks it).</summary>
+    public float Guard => _guard;
+    /// <summary>What happened to the last hit you took (tests, HUD).</summary>
+    public BlockResult LastBlock { get; private set; }
+    /// <summary>Balance impulse the last hit you took actually applied (after blocking).</summary>
+    public float LastTakenImpulse { get; private set; }
+    /// <summary>Your attacks are locked out (you were parried).</summary>
+    public bool Reeling => Time.time < _stunUntil;
+    private float _guard = 1f, _guardDelayUntil, _guardBrokenUntil, _fistsUpAt = -10f, _stunUntil;
+
+    private float _aimYaw;
+    private Vector3 _swingVel;   // your speed when the swing started (the swing itself slows you)
+    private Vector3 _fistRel, _fistVel, _reachPrev, _fistPrev;
+    private float _peakSpeed, _fistSpeed;
+    private bool _fistsUp;
+    private bool _right, _leftFree, _rightFree;
+    private float _fistRecoverUntil, _lastInwardTurn = -10f;
+    private Vector2 _lastAim, _aimRate;
+    private float _rightDraw, _leftDraw;
+    private float _rightSlack, _leftSlack;
+    private float _rightHigh, _leftHigh;
+    private bool _rightDescending, _leftDescending;
+    public bool Overhead => _fistsUp && (_right ? _rightHigh : _leftHigh) > 0f;
+    // A visible wind-up, not a button press or a passing change of stance.
+    public GuardDirection ExposedSide => !_fistsUp || _cover || Swinging || _current != null ||
+        (!Overhead && ShoulderLoad(_right) < 0.32f) ? GuardDirection.None :
+        _right ? GuardDirection.Right : GuardDirection.Left;
+    public GuardDirection GuardSide => !Guarding ? GuardDirection.None :
+        _cover ? (_lastAim.y < -16f ? GuardDirection.Low : GuardDirection.High) :
+        _right ? GuardDirection.Right : GuardDirection.Left;
+
+    public static GuardDirection IncomingSide(Vector3 travel, bool rightHand)
+    {
+        if (Mathf.Abs(travel.y) > 0.55f * travel.magnitude)
+            return travel.y < 0f ? GuardDirection.High : GuardDirection.Low;
+        return rightHand ? GuardDirection.Left : GuardDirection.Right;
+    }
+
+    public bool Covers(GuardDirection incoming) =>
+        Guarding && (incoming == GuardDirection.None || GuardSide == incoming);
+    private Vector3 _otherRel, _otherVel;
+
+    private bool _armed;
+    public enum HookStyle { Quick, Planted, StepIn, Running, Retreat, Sidestep }
+    public HookStyle LastHook { get; private set; }
+    public Vector3 HookPose { get; private set; }
+    private float _lateral, _forwardAtStart;
+
+    // Stances affect the follow-through of the body and the force of contact only.
+    (float pitch, float twist, float power) Profile => LastHook switch
+    {
+        HookStyle.Quick    => (4f, 20f, 0.60f),
+        HookStyle.StepIn   => (8f, 23f, 0.98f),
+        HookStyle.Running  => (13f, 29f, 1.05f),
+        HookStyle.Retreat  => (-8f, 18f, 0.75f),
+        HookStyle.Sidestep => (4f, 26f, 0.90f),
+        _                  => (6f, 30f, 1f)
+    };
+
+    void CaptureStance()
+    {
+        Vector3 velocity = Vector3.ProjectOnPlane(_pc.Velocity, Vector3.up);
+        _forwardAtStart = Vector3.Dot(velocity, AimDirection);
+        _lateral = Vector3.Dot(velocity, Vector3.Cross(Vector3.up, AimDirection));
+        _armed = true;
+        _touched = false;
+        _missUntil = 0f;
+        if (Mathf.Abs(_lateral) > Mathf.Max(0.9f, Mathf.Abs(_forwardAtStart)))
+            LastHook = HookStyle.Sidestep;
+        else if (_forwardAtStart < -0.65f) LastHook = HookStyle.Retreat;
+        else if (_forwardAtStart >= _pc.SprintSpeed * 0.65f) LastHook = HookStyle.Running;
+        else if (_forwardAtStart > 0.65f) LastHook = HookStyle.StepIn;
+        else LastHook = HookStyle.Quick;
+        _whooshed = false;
+    }
+    public enum SwingRead : byte { None, BigSwing, Miss }
+    bool _bigSwing, _touched;
+    float _missUntil;
+    public SwingRead ReadSwing => Time.time < _missUntil ? SwingRead.Miss :
+        (_bigSwing || (_current != null && _current.heavy && !_touched &&
+         _timer >= WindEnd * 0.65f && _timer <= LiveEnd)) ? SwingRead.BigSwing : SwingRead.None;
+
+    void FinishSweep()
+    {
+        if (_bigSwing && !_touched) _missUntil = Time.time + 0.30f;
+        _bigSwing = false;
+    }
+
+    public bool Swinging => _fistsUp && _current == null && _armed;
+    private readonly Dictionary<Object, float> _fistCooldown = new();
+    private bool _connected, _whooshed, _whiffChecked;
+
+    SwingPath Path => _current != null && _current.heavy ? haymakerPath : jabPath;
+    float Side => _current != null && _current.heavy ? 1f : -1f;
+
+    /// <summary>The eyes: the first-person camera, or the head height.</summary>
+    Vector3 Origin()
+    {
+        var cam = _pc != null ? _pc.CameraRig : null;
+        return cam != null && cam.FirstPerson ? cam.transform.position : transform.position + Vector3.up * eyeHeight;
+    }
+
+    /// <summary>The view frame the fist path lives in: aim yaw and the camera's (clamped) pitch.</summary>
+    Quaternion Frame()
+    {
+        var cam = _pc != null ? _pc.CameraRig : null;
+        float pitch = 0f;
+        // A held hand tracks the whole view, including overhead and downward aim.
+        if (_fistsUp && cam != null) return cam.transform.rotation;
+        if (cam != null && cam.FirstPerson) pitch = -Mathf.Asin(Mathf.Clamp(cam.transform.forward.y, -1f, 1f)) * Mathf.Rad2Deg;
+        return Quaternion.Euler(Mathf.Clamp(pitch, -35f, 35f), _aimYaw, 0f);
+    }
+
+    /// <summary>Aim along the camera (local player); without one, straight ahead.</summary>
+    void UpdateAim()
+    {
+        var cam = _pc.CameraRig;
+        _aimYaw = cam != null ? cam.Yaw : transform.eulerAngles.y;
+        if (_current != null) _pc.HoldFacing(_aimYaw, Mathf.Max(0f, LiveEnd - _timer) + aimHoldAfter);
+    }
+
+    float WindEnd => _current.impactTime * Mathf.Clamp(Path.windupShare, 0.1f, 0.8f);
+    float LiveEnd => _current.impactTime + Path.liveAfter;
+
+    static Vector3 Mirror(Vector3 v, float side) => new Vector3(v.x * side, v.y, v.z);
+    static float Smooth(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+
+    /// <summary>The fist's target along the swing at time t (view space, mirrored for the hand); turn = shoulder turn.</summary>
+    Vector3 PathPoint(float t, out float turn)
+    {
+        SwingPath s = Path;
+        float side = Side, i = _current.impactTime, dur = Mathf.Max(_current.duration, i + 0.25f);
+        Vector3 G = Mirror(guardPoint, side), W = Mirror(s.windup, side), A1 = Mirror(s.arc1, side), A2 = Mirror(s.arc2, side),
+                S = Mirror(s.strike, side), F = Mirror(s.follow, side);
+        float windEnd = WindEnd;
+        if (t < windEnd) { float p = Smooth(t / windEnd); turn = -0.35f * p * s.turn; return Vector3.Lerp(G, W, p); }
+        if (t < i)
+        {
+            float u = (t - windEnd) / Mathf.Max(0.01f, i - windEnd);
+            u = u * (0.3f + 0.7f * u);   // gets going, then whips through
+            float v = 1f - u;
+            turn = Mathf.Lerp(-0.35f, 1f, u) * s.turn;
+            return v * v * v * W + 3f * v * v * u * A1 + 3f * v * u * u * A2 + u * u * u * S;
+        }
+        float ft = Mathf.Min(0.13f, (dur - i) * 0.4f);
+        if (t < i + ft) { float q = (t - i) / ft; turn = s.turn; return Vector3.Lerp(S, F, 1f - (1f - q) * (1f - q)); }
+        float r = Smooth((t - i - ft) / Mathf.Max(0.05f, dur - i - ft));
+        turn = Mathf.Lerp(s.turn, 0f, r);
+        return Vector3.Lerp(F, G, r) + Vector3.down * (0.16f * Mathf.Sin(Mathf.PI * r));
+    }
+
+    /// <summary>Impact time and duration of the attack that plays this animation.</summary>
+    public bool TryGetTiming(CharacterAction action, out float impactTime, out float duration)
+    {
+        var a = action == jab.animation ? jab : action == haymaker.animation ? haymaker : null;
+        impactTime = a != null ? a.impactTime : 0f;
+        duration = a != null ? a.duration : 0f;
+        return a != null;
+    }
+
+    void Awake()
+    {
+        _pc = GetComponent<PlayerController>();
+        _drunk = GetComponent<DrunkPhysics>();
+        _input = GetComponent<PlayerInputReader>();
+        _anim = GetComponent<DrunkCharacterAnimator>();
+        _net = GetComponent<NetworkPlayer>();
+        _grab = GetComponent<PlayerGrab>();
+    }
+
+    void Update()
+    {
+        // Only the owner fights with this body; remote copies just play the replicated animations.
+        bool isLocal = _net == null || (_net.IsSpawned && _net.IsOwner);
+        if (!isLocal || !_pc.enabled) { Cancel(); LowerFists(); return; }
+
+        if (Time.time >= _guardDelayUntil && !Guarding) _guard = Mathf.Min(1f, _guard + guardRegen * Time.deltaTime);
+
+        if (_current == null)
+        {
+            bool canAct = !_pc.IsFallen && _input != null && !_pc.InputBlocked && (Cursor.lockState == CursorLockMode.Locked || _input.GrabOverride.HasValue || _input.PunchOverride.HasValue || _input.CoverOverride.HasValue);   // (tests drive Grab without a locked cursor) // no punches while clicking UI
+            if (_grab == null) _grab = GetComponent<PlayerGrab>();
+            bool hands = _grab != null && _grab.IsHolding;   // hands full: LMB throws instead (PlayerGrab)
+            bool ready = canAct && !hands && Time.time >= _guardBrokenUntil;
+            bool wasCover = _cover;
+            _cover = ready && _input.CoverHeld;
+            _leftFree = ready && _input.PunchHeld;
+            _rightFree = ready && _input.GrabHeld;
+            if (wasCover != _cover && _fistsUp) ResetFlick();
+            if (!_cover && !_leftFree && !_rightFree) LowerFists();
+            else if (!_fistsUp) RaiseFists();
+            else if (!_cover && (_right ? !_rightFree : !_leftFree)) SelectHand(!_right);
+            if (!canAct || hands) return;
+            if (_input.ShovePressed && !Reeling) { Begin(haymaker); return; }
+            if (_fistsUp) FistsUpdate();
+            return;
+        }
+
+        if (_pc.IsFallen) { Cancel(); return; }
+        float dt = _anim != null && _anim.HitStopped ? 0f : Time.deltaTime;   // hit-stop freezes the swing
+        _timer += dt;
+        if (_timer <= LiveEnd) UpdateAim();   // the swing follows the camera: whip it round
+        if (dt > 0f) StepFist(dt);
+        if (_current == null) return;
+        if (_timer >= _current.duration) Cancel();
+    }
+
+    void Begin(Attack attack)
+    {
+        LowerFists();
+        _current = attack;
+        _touched = false;
+        _missUntil = 0f;
+        _timer = 0f;
+        _hitThisSwing.Clear();
+        _pedsThisSwing.Clear();
+        _propsThisSwing.Clear();
+        _swingVel = _pc.Velocity; _swingVel.y = 0f;
+        _pc.ActionSpeedMultiplier = attack.moveSlow;
+        UpdateAim();
+        _fistRel = Frame() * Mirror(guardPoint, Side);
+        _fistVel = Vector3.zero;
+        _reachPrev = ReachRel(_fistRel);
+        _fistPrev = _fistRel;
+        _peakSpeed = _fistSpeed = 0f;
+        _connected = _whooshed = _whiffChecked = false;
+        FistTurn = 0f;
+        if (_anim != null) _anim.PlayAction(attack.animation);
+        PedestrianNet.ReportCommotion(transform.position);   // people nearby notice (host rate-limits it)
+    }
+
+    void Cancel()
+    {
+        if (_current == null) return;
+        _current = null;
+        _pc.ActionSpeedMultiplier = _fistsUp ? fistsMoveSlow : 1f;
+    }
+
+    // ─────────────────────────── fists up ───────────────────────────
+
+    void RaiseFists()
+    {
+        _fistsUp = true;
+        _fistCooldown.Clear();
+        _fistsUpAt = Time.time;   // a fresh guard parries
+        UpdateAim();
+        _right = _rightFree;
+        ResetFlick();
+        float side = _right ? 1f : -1f;
+        _fistPrev = _fistRel = GripAnchor(Frame(), side);
+        _otherRel = GripAnchor(Frame(), -side);
+        _reachPrev = ReachRel(_fistRel);
+        _otherVel = _fistVel = Vector3.zero;
+        _fistSpeed = FistTurn = 0f;
+        _swingVel = Vector3.zero;
+        _whooshed = false;
+        if (_current == null) _pc.ActionSpeedMultiplier = fistsMoveSlow;
+    }
+
+    void LowerFists()
+    {
+        if (!_fistsUp) return;
+        FinishSweep();
+        _fistsUp = false;
+        HookPose = Vector3.zero;
+        ResetFlick();
+        if (_current == null && _pc != null) _pc.ActionSpeedMultiplier = 1f;
+    }
+
+    void SelectHand(bool right)
+    {
+        FinishSweep();
+        // Keep both masses moving on reversal. Never sweep across the gap between hands.
+        _right = right;
+        _lastInwardTurn = -10f;
+        (_fistRel, _otherRel) = (_otherRel, _fistRel);
+        (_fistVel, _otherVel) = (_otherVel, _fistVel);
+        _fistPrev = _fistRel;
+        _reachPrev = ReachRel(_fistRel);
+        _fistSpeed = _fistVel.magnitude;
+        _armed = _whooshed = false;
+    }
+
+    void ResetFlick()
+    {
+        _lastInwardTurn = -10f;
+        _bigSwing = false;
+        _lastAim = GripAngles();
+        _aimRate = Vector2.zero;
+        _rightDraw = _leftDraw = 0f;
+        _rightSlack = _leftSlack = 0f;
+        _rightHigh = _leftHigh = 0f;
+        _rightDescending = _leftDescending = false;
+        _armed = false;
+    }
+
+    Vector2 GripAngles()
+    {
+        var cam = _pc.CameraRig;
+        if (cam == null) return Vector2.zero;
+        Vector3 f = cam.transform.forward;
+        return new Vector2(cam.Yaw, Mathf.Asin(Mathf.Clamp(f.y, -1f, 1f)) * Mathf.Rad2Deg);
+    }
+
+    // Outward travel sets the held wind-up. Track small corrections separately so
+    // aiming back and forth cannot slowly ratchet the shoulder farther back.
+    float UpdateDraw(float draw, ref float slack, bool held, float yaw, float dt)
+    {
+        if (!held) { slack = 0f; return 0f; }
+        if (draw > 0f)
+        {
+            if (yaw < -unwindSpeed * dt)
+            {
+                slack = 0f;
+                // Unwind in proportion to actual mouse travel, with no automatic release.
+                float used = Mathf.Min(draw, -yaw * 2f);
+                return Mathf.Max(-135f, draw - used + Mathf.Min(0f, yaw + used * 0.5f));
+            }
+            slack = Mathf.Max(-draw, slack + yaw);
+            draw = Mathf.Min(55f, draw + Mathf.Max(0f, slack));
+            slack = Mathf.Min(0f, slack);
+            return draw;
+        }
+        slack = 0f;
+        return Mathf.Clamp(draw * Mathf.Exp(-dt / shoulderReturnTime) + yaw, -135f, 55f);
+    }
+
+    // Store elevation separately for each wrist. Looking back to level slowly leaves
+    // the hand up. The downward whip spends that stored angle as the mouse travels.
+    float UpdateOverhead(float high, ref bool descending, bool held, float elevation, float delta)
+    {
+        if (!held) { descending = false; return 0f; }
+        // A single uneven frame while re-centering shouldn't release a held wrist.
+        if (high > 0f && delta < 0f && _aimRate.y < -unwindSpeed) descending = true;
+        if (descending)
+        {
+            if (high > 0f) high = Mathf.Max(0f, high + Mathf.Min(0f, delta) * 2.6f);
+            if (elevation < 20f && high <= 0f) descending = false;
+        }
+        else if (elevation > 30f)
+        {
+            high = Mathf.Max(high, Mathf.Lerp(48f, 84f, Mathf.InverseLerp(30f, 65f, elevation)));
+        }
+        return high;
+    }
+
+    // Aim determines which wrist leads, never the force applied to it.
+    void TrackAim(float dt)
+    {
+        var cam = _pc.CameraRig;
+        if (cam == null) return;
+        Vector2 aim = GripAngles();
+        Vector2 delta = aim - _lastAim;
+        delta.x = Mathf.DeltaAngle(_lastAim.x, aim.x);
+        _lastAim = aim;
+        _aimRate = Vector2.Lerp(_aimRate, delta / dt, 1f - Mathf.Exp(-dt / 0.045f));
+        if (_cover) { _aimRate = Vector2.zero; return; }
+        _rightHigh = UpdateOverhead(_rightHigh, ref _rightDescending, _rightFree, aim.y, delta.y);
+        _leftHigh = UpdateOverhead(_leftHigh, ref _leftDescending, _leftFree, aim.y, delta.y);
+        float yaw = delta.x * Mathf.Cos(aim.y * Mathf.Deg2Rad);
+        _rightDraw = UpdateDraw(_rightDraw, ref _rightSlack, _rightFree, yaw, dt);
+        _leftDraw = UpdateDraw(_leftDraw, ref _leftSlack, _leftFree, -yaw, dt);
+        if (BothUp && Mathf.Abs(_aimRate.x) > Mathf.Max(60f, Mathf.Abs(_aimRate.y)))
+        {
+            bool right = _aimRate.x < 0f;
+            if (right != _right) SelectHand(right);
+        }
+    }
+
+    Vector3 GripAnchor(Quaternion frame, float side)
+    {
+        if (_cover)
+            return frame * new Vector3(side * 0.16f, _lastAim.y < -16f ? -0.245f : 0.015f, 0.44f);
+        if (!BothUp && (side > 0f) != _right)
+            return frame * new Vector3(side * 0.35f, -0.24f, 0.395f);
+        float draw = side > 0f ? _rightDraw : _leftDraw;
+        // Small corrections barely displace guard. Broad turns move the grip around
+        // the shoulder instead of drawing a straight line through the eyes.
+        float arc = draw * Mathf.Clamp01(Mathf.Abs(draw) / 58f);
+        arc = Mathf.Clamp(arc * (draw > 0f ? 0.46f : 1.15f), -maxCrossBodyAngle, 25f);
+        float high = side > 0f ? _rightHigh : _leftHigh;
+        if (high > 0f) frame *= Quaternion.AngleAxis(-Mathf.Max(0f, high - _lastAim.y), Vector3.right);
+        Vector3 grip = Mirror(fistHoldPoint, side);
+        if (high <= 0f)
+        {
+            float load = ShoulderLoad(side > 0f);
+            float travel = Mathf.Clamp01(-draw / 55f);
+            // Pull the elbow back first. The wrist trails the moving shoulder and
+            // extends as it crosses the chest, with no timed punch animation.
+            if (!BothUp)
+                grip = Vector3.Lerp(SideCover(side), grip, Mathf.Max(load, travel));
+            else grip.y += 0.09f;
+            grip.x += side * 0.08f * load;
+            grip.z += freeHandExtension * 1.17f * travel;
+        }
+        grip.y += 0.15f * Mathf.Clamp01(Mathf.Abs(arc) / 65f);
+        return frame * (Quaternion.AngleAxis(arc * side, Vector3.up) * grip);
+    }
+
+    // Only the moving anchor drives the hand. Keep velocity in world axes.
+    void PullHand(ref Vector3 pos, ref Vector3 vel, Vector3 anchor, Vector3 forward, float dt)
+    {
+        float reach = fistMaxReach + freeHandExtension;
+        float limit = maxHandAcceleration * (1f - 0.25f * _drunk.Drunk);
+        int steps = Mathf.Max(1, Mathf.CeilToInt(dt * 120f));
+        float h = dt / steps;
+        for (int i = 0; i < steps; i++)
+        {
+            Vector3 stretch = anchor - pos;
+            // Light damping on a broad arc, firmer braking when the arm returns to rest.
+            float settle = Mathf.Clamp01(1f - stretch.magnitude / 0.24f) * Mathf.Clamp01(1f - vel.magnitude / 2f);
+            Vector3 accel = stretch * handSpring - vel * (handDrag + 4f * settle);
+            vel += Vector3.ClampMagnitude(accel, limit) * h;
+            pos += vel * h;
+            // Stop the wrist from passing behind the eyes on a hard reversal.
+            float depth = Vector3.Dot(pos, forward);
+            if (depth < 0.18f)
+            {
+                pos += forward * (0.18f - depth);
+                vel -= forward * Mathf.Min(0f, Vector3.Dot(vel, forward));
+            }
+            if (pos.sqrMagnitude > reach * reach)
+            {
+                Vector3 normal = pos.normalized;
+                pos = normal * reach;
+                vel -= normal * Mathf.Max(0f, Vector3.Dot(vel, normal));
+            }
+        }
+    }
+
+    void FistsUpdate()
+    {
+        float dt = _anim != null && _anim.HitStopped ? 0f : Time.deltaTime;
+        UpdateAim();
+        _pc.HoldFacing(_aimYaw, 0.25f);
+        _pc.ActionSpeedMultiplier = fistsMoveSlow;
+        if (dt <= 0f) return;
+
+        Quaternion frame = Frame();
+        TrackAim(dt);
+        float side = _right ? 1f : -1f;
+        Vector3 anchor = GripAnchor(frame, side);
+        Vector3 otherAnchor = GripAnchor(frame, -side);
+        Vector3 otherPrev = _otherRel;
+        PullHand(ref _fistRel, ref _fistVel, anchor, frame * Vector3.forward, dt);
+        PullHand(ref _otherRel, ref _otherVel, otherAnchor, frame * Vector3.forward, dt);
+
+        Vector3 travel = _fistRel - _fistPrev;
+        _fistPrev = _fistRel;
+        float speed = travel.magnitude / dt;
+        _fistSpeed = Mathf.Lerp(_fistSpeed, speed, 1f - Mathf.Exp(-dt / 0.025f));
+
+        // Recognise motion without launching a stroke. Vertical and diagonal sweeps
+        // work with either hand. A purely outward horizontal turn is still a wind-up.
+        bool vertical = Mathf.Abs(_aimRate.y) > Mathf.Max(12f, Mathf.Abs(_aimRate.x) * 0.55f);
+        // Use tangential speed around the eyes so that the arm can arrive after
+        // the mouse has stopped. The trailing turn signal rejects passive rebound.
+        Vector3 tangent = Vector3.Cross(Vector3.up, _fistRel).normalized;
+        float across = -side * Vector3.Dot(tangent, _fistVel);
+        // Require a brisk turn to start a hook, but let a trailing wrist arrive after the turn.
+        if (_aimRate.x * side < -110f) _lastInwardTurn = Time.time;
+        bool deliberate = vertical
+            ? _aimRate.y * _fistVel.y > 0f && !(Overhead && _aimRate.y > 0f)
+            : across > 0.65f && _aimRate.x * side < -12f && Time.time - _lastInwardTurn < 0.14f;
+        if (_armed && (speed < 0.8f || (!vertical && across < -0.4f))) _armed = false;
+        // A lightly damped wrist can overshoot during slow aim. Only classify a
+        // swing when motion is fast enough to make contact. Never add velocity here.
+        if (!_cover && !_armed && deliberate && speed >= contactSpeed && !Reeling && Time.time >= _fistRecoverUntil)
+            CaptureStance();
+        if (!_armed) FinishSweep();
+        else if (speed > 3.5f) _bigSwing = true;
+        // Keep the opening through follow-through, including an immediate button swap.
+        if (!_cover && (_armed || Overhead || ShoulderLoad(_right) > 0.18f || deliberate))
+            _committedUntil = Time.time + 0.18f;
+        if (_armed && LastHook == HookStyle.Quick && speed > 3.05f) LastHook = HookStyle.Planted;
+
+        Vector3 local = Quaternion.Inverse(frame) * _fistRel;
+        Vector3 localVel = Quaternion.Inverse(frame) * _fistVel;
+        float turn = Mathf.Clamp(across / 3.4f + (fistHoldPoint.x - side * local.x) * 0.45f, -1f, 1f);
+        float load = Mathf.Clamp01(speed / 4f);
+        var stance = Profile;
+        float bank = LastHook == HookStyle.Sidestep ? -Mathf.Sign(_lateral) * 10f : side * 4f;
+        Vector3 pose = new Vector3(stance.pitch * load - Mathf.Clamp(localVel.y * 2f, -12f, 12f),
+            -side * stance.twist * turn, bank * turn);
+        float windup = Mathf.Clamp01((_right ? _rightDraw : _leftDraw) / 55f);
+        Vector3 windPose = new Vector3(-3f, side * 24f, -side * 6f) * windup;
+        HookPose = Vector3.Lerp(HookPose, Swinging ? pose : windPose, 1f - Mathf.Exp(-dt * 15f));
+        FistTurn = Mathf.Lerp(FistTurn, turn, 1f - Mathf.Exp(-dt * 18f));
+
+        if (Swinging && speed > 3.8f && !_whooshed)
+        {
+            _whooshed = true;
+            CombatFX.Whoosh(FistWorld, speed > whooshSpeed);
+        }
+        if (!Swinging || Time.time < _fistRecoverUntil || Reeling) return;
+        Vector3 eye = Origin();
+        // Sweep the actual hand, including the top and bottom of the orbit. Do not
+        // extrapolate an invisible second fist beyond the wrist.
+        if (speed >= contactSpeed)
+            Sweep(eye + _fistRel - travel, eye + _fistRel, travel, speed, fistsKnock, false, fistsRadius, true);
+        if (BothUp && _armed && (vertical || Mathf.Abs(_fistVel.y) > Mathf.Abs(across)))
+        {
+            Vector3 otherTravel = _otherRel - otherPrev;
+            float otherSpeed = otherTravel.magnitude / dt;
+            if (otherSpeed >= contactSpeed)
+            {
+                (_fistVel, _otherVel) = (_otherVel, _fistVel);
+                Sweep(eye + otherPrev, eye + _otherRel, otherTravel, otherSpeed, fistsKnock, false, fistsRadius, true, true);
+                (_fistVel, _otherVel) = (_otherVel, _fistVel);
+            }
+        }
+    }
+
+    /// <summary>One step of the fist's spring toward target (view-relative world vector from the eyes); the arm can't over-reach.</summary>
+    void Spring(Vector3 target, float stiffness, float damping, float dt)
+    {
+        float k = stiffness * (1f - 0.25f * _drunk.Drunk), z = damping;
+        int steps = Mathf.Max(1, Mathf.CeilToInt(dt * k / 0.2f));
+        float h = dt / steps;
+        for (int i = 0; i < steps; i++)
+        {
+            _fistVel += (k * k * (target - _fistRel) - 2f * z * k * _fistVel) * h;
+            _fistRel += _fistVel * h;
+            float m = _fistRel.magnitude;
+            if (m > fistMaxReach)   // arm at full stretch: it swings round, it doesn't fly off
+            {
+                Vector3 n = _fistRel / m;
+                _fistRel = n * fistMaxReach;
+                float outward = Vector3.Dot(_fistVel, n);
+                if (outward > 0f) _fistVel -= n * outward;
+            }
+        }
+    }
+
+    Vector3 ReachRel(Vector3 fistRel)
+    {
+        float m = fistRel.magnitude;
+        return m > 1e-4f ? fistRel + fistRel / m * reachBeyondFist : Frame() * Vector3.forward * reachBeyondFist;
+    }
+
+    /// <summary>Moves the fist on its spring toward the swing path, then checks what its reach swept through.</summary>
+    void StepFist(float dt)
+    {
+        Vector3 target = Frame() * PathPoint(_timer, out float turn);
+        FistTurn = turn;
+        Spring(target, fistStiffness, fistDamping, dt);
+
+        Vector3 reach = ReachRel(_fistRel);
+        // How hard it hits = how fast the fist itself is moving (relative to you; the camera whip counts), smoothed a touch.
+        _fistSpeed = Mathf.Lerp(_fistSpeed, (_fistRel - _fistPrev).magnitude / dt, 1f - Mathf.Exp(-dt / 0.025f));
+        _fistPrev = _fistRel;
+        float speed = _fistSpeed;
+        bool live = _timer >= WindEnd && _timer <= LiveEnd && !_connected;
+        if (live)
+        {
+            _peakSpeed = Mathf.Max(_peakSpeed, speed);
+            if (!_whooshed && speed > whooshSpeed) { _whooshed = true; CombatFX.Whoosh(Origin() + reach, _current.heavy); }
+            if (speed >= minHitSpeed) Sweep(Origin() + _reachPrev, Origin() + reach, reach - _reachPrev, speed, _current.knock, _current.heavy, _current.radius * 0.7f, false);
+        }
+        _reachPrev = reach;
+
+        // Swing over without connecting: a whiff (drunk = lurch).
+        if (!_whiffChecked && _timer > LiveEnd)
+        {
+            _whiffChecked = true;
+            if (_current.heavy && !_touched) _missUntil = Time.time + 0.30f;
+            if (!_connected)
+            {
+                LastFistSpeed = _peakSpeed;
+                LastMomentum = MovementMomentum(AimDirection) * SpeedPower(_peakSpeed);
+                float d = _drunk.Drunk;
+                if (d > 0.05f)
+                    _drunk.ApplyImpulse(AimDirection * whiffLurch * d * (_current.heavy ? 1.6f : 1f) * Mathf.Lerp(1f, 1.6f, Mathf.InverseLerp(plainHitSpeed, plainHitSpeed * 2f, _peakSpeed)), false);   // your own momentum: never floors you
+            }
+        }
+    }
+
+    /// <summary>May this swing hit that (player / pedestrian / prop)? Swings: once each. Fists up: once per cooldown.</summary>
+    bool Claim(Object key, bool fists)
+    {
+        if (!fists)
+            return key is NetworkPlayer np ? _hitThisSwing.Add(np) : key is PedestrianBody pb ? _pedsThisSwing.Add(pb) : key is Rigidbody rb && _propsThisSwing.Add(rb);
+        if (_fistCooldown.TryGetValue(key, out float until) && Time.time < until) return false;
+        _fistCooldown[key] = Time.time + fistsTargetCooldown * (OpenStance ? 0.62f : 1f);
+        return true;
+    }
+
+    float SpeedPower(float speed, float plain = -1f) => Mathf.Clamp(Mathf.Pow(speed / Mathf.Max(0.1f, plain > 0f ? plain : plainHitSpeed), speedPowerCurve), minSpeedPower, maxSpeedPower);
+
+    /// <summary>Running along the punch / leaning into it.</summary>
+    float MovementMomentum(Vector3 fwd)
+    {
+        Vector3 v = _pc.Velocity; v.y = 0f;
+        if (_swingVel.sqrMagnitude > v.sqrMagnitude) v = _swingVel;
+        float along = Mathf.Clamp01(Vector3.Dot(v, fwd) / Mathf.Max(0.1f, _pc.SprintSpeed));
+        float leanAlong = Mathf.Clamp01(Vector3.Dot(_drunk.LeanWorld, fwd));
+        return 1f + along * momentumSpeedBonus + leanAlong * momentumLeanBonus;
+    }
+
+    /// <summary>Everything the fist's reach swept through this frame (a capsule from where it was to where it is).</summary>
+    void Sweep(Vector3 from, Vector3 to, Vector3 moved, float speed, float knock, bool heavyAttack, float radius, bool fists, bool otherHand = false)
+    {
+        var incoming = IncomingSide(moved, otherHand ? !FistRight : FistRight);
+        float d = _drunk.Drunk;
+        Vector3 fwd = AimDirection;
+        Vector3 flatMove = Vector3.ProjectOnPlane(moved, Vector3.up);
+        flatMove = flatMove.sqrMagnitude > 1e-6f ? flatMove.normalized : fwd;
+        float sideShare = swingSideways * Mathf.Clamp01(speed / (2f * plainHitSpeed));
+        Vector3 push = (fwd + flatMove * sideShare).normalized;   // away from you, the way the fist was going
+        float momentum;
+        if (fists)
+        {
+            // A camera whip can turn away from the original run direction before impact.
+            // Keep the committed step and cap spin speed separately from body momentum.
+            float run = Mathf.Clamp01(_forwardAtStart / Mathf.Max(0.1f, _pc.SprintSpeed));
+            float drive = 1f + run * momentumSpeedBonus + Mathf.Max(0f, Vector3.Dot(_drunk.LeanWorld, fwd)) * momentumLeanBonus;
+            momentum = Profile.power * drive * SpeedPower(speed, fistsPlainSpeed);
+        }
+        else momentum = MovementMomentum(fwd) * SpeedPower(speed);
+        float basePower = knock * (1f + d * drunkPowerBonus) * momentum;
+        bool heavy = heavyAttack || (fists && basePower >= fistsHeavyPower);
+
+        Transform firstHit = null;
+        Vector3 firstPoint = to;
+        bool blocked = false;
+        int n = Physics.OverlapCapsuleNonAlloc(from, to, radius, _overlap, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var c = _overlap[i];
+            if (c.transform.IsChildOf(transform)) continue;
+
+            var victim = c.GetComponentInParent<NetworkPlayer>();
+            if (victim != null)
+            {
+                if (victim == _net || !Claim(victim, fists)) continue;
+                float power = basePower * (1f + Random.Range(-1f, 1f) * drunkPowerVariance * d);
+                LastHitPower = power;
+                if (firstHit == null) { firstHit = victim.transform; firstPoint = c.ClosestPoint(to); }
+                var victimAnim = victim.GetComponent<DrunkCharacterAnimator>();
+                if (victimAnim != null) victimAnim.HitStop(heavy ? hitStopHeavy : hitStopLight);   // their copy here
+                Vector3 dir = victim.transform.position - transform.position;
+                dir.y = 0f;
+                dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : fwd;
+                victim.ReceiveHitRpc((dir + push).normalized * power, heavy, incoming);
+                blocked = true;
+                continue;
+            }
+
+            // A pedestrian: the host decides how they react.
+            var ped = PedestrianBody.From(c);
+            if (ped != null)
+            {
+                if (!Claim(ped, fists)) continue;
+                float power = basePower * (1f + Random.Range(-1f, 1f) * drunkPowerVariance * d);
+                LastHitPower = power;
+                if (firstHit == null) { firstHit = ped.transform; firstPoint = c.ClosestPoint(to); }
+                Vector3 dir = ped.transform.position - transform.position;
+                dir.y = 0f;
+                dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : fwd;
+                PedestrianNet.ReportHit(ped.Id, (dir + push).normalized * power, PedHitKind.Punch, incoming);
+                blocked = true;
+                continue;
+            }
+
+            // Loose physics props get knocked the way the fist was going (local only for now; once per prop per swing).
+            if (c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic && Claim(c.attachedRigidbody, fists))
+            {
+                c.attachedRigidbody.AddForceAtPosition((moved.normalized * 0.6f + push * 0.4f).normalized * basePower * 0.8f, c.ClosestPoint(to), ForceMode.Impulse);
+                if (firstHit == null) { firstHit = c.transform; firstPoint = c.ClosestPoint(to); }
+            }
+        }
+
+        if (firstHit == null) return;
+        _touched = true;
+        _bigSwing = false;
+        if (fists)
+        {
+            _fistRecoverUntil = Time.time + (OpenStance ? 0.12f : LastHook == HookStyle.Quick ? 0.15f : fistsRecover + 0.075f);
+            _armed = false;
+            if (!blocked) _fistVel *= 0.76f;
+        }
+        LastHitName = firstHit.name;
+        LastFistSpeed = speed;
+        LastMomentum = momentum;
+        if (blocked)
+        {
+            // The fist stops in them and bounces off: no more hits this swing (fists up: for a moment).
+            if (!fists) _connected = true;
+            _fistVel = -_fistVel * 0.25f;
+            if (fists) PedestrianNet.ReportCommotion(transform.position);
+        }
+        // Feel: a hard stop, a jolt and a thud when it connects.
+        float pause = heavy ? hitStopHeavy : hitStopLight;
+        if (fists) pause *= LastHook == HookStyle.Quick ? 0.7f : 1.18f;
+        if (_anim != null) _anim.HitStop(pause);
+        float strength = Mathf.InverseLerp(2f, 12f, LastHitPower > 0f ? LastHitPower : basePower);
+        CombatFX.Hit(firstHit, firstPoint, strength, heavy);
+        var cam = _pc.CameraRig;
+        if (cam != null)
+        {
+            float side = Vector3.Dot(flatMove, cam.YawRotation * Vector3.right);
+            cam.AddShake(Mathf.Lerp(0.04f, 0.18f, strength));
+            cam.Kick(-side * Mathf.Lerp(0.5f, 3f, strength), Mathf.Lerp(0.5f, 2f, strength));   // the swing jars to a stop
+        }
+    }
+
+    /// <summary>Called on the victim's owner when someone lands a hit on them. blockable: false for cars and the like;
+    /// attacker (if known) hears about a block / parry.</summary>
+    public void TakeHit(Vector3 impulse, bool heavy, bool blockable = true, NetworkPlayer attacker = null, GuardDirection incoming = GuardDirection.None)
+    {
+        LastBlock = BlockResult.None;
+        if (_pc.IsFallen) { _drunk.ApplyImpulse(impulse * 0.3f); LastTakenImpulse = impulse.magnitude * 0.3f; return; }
+        if (blockable && Covers(incoming) && TryBlock(ref impulse, heavy, attacker)) return;
+        if (_drunk.IsStaggering) impulse *= staggerDodge;   // already lurching: rolls with it
+        LastTakenImpulse = impulse.magnitude;
+        Cancel();
+        // Feel (owner = the victim's own screen): head snaps away from the hit.
+        var cam = _pc.CameraRig;
+        if (cam != null)
+        {
+            float s = Mathf.Clamp01(impulse.magnitude / 9f);
+            Vector3 dir = impulse.sqrMagnitude > 1e-4f ? impulse.normalized : -transform.forward;
+            float side = Vector3.Dot(dir, cam.YawRotation * Vector3.right);
+            cam.AddShake(Mathf.Lerp(0.06f, 0.3f, s));
+            cam.Kick(side * Mathf.Lerp(3f, 9f, s), -Mathf.Lerp(1.5f, 5f, s));
+        }
+        if (_anim != null) _anim.HitStop(heavy ? hitStopHeavy : hitStopLight);
+        _drunk.ApplyImpulse(impulse);
+        if (impulse.magnitude >= knockDownForce) { _drunk.ForceFall(impulse, true); return; }   // flattened: ragdoll
+        if (_anim != null) _anim.PlayAction(heavy ? CharacterAction.HitHeavy : CharacterAction.HitLight);
+    }
+
+    /// <summary>Fists up and the hit comes from the front: parry (fresh guard), block (costs guard) or guard break
+    /// (returns false with the hit untouched, so it lands in full). True = handled here.</summary>
+    public bool BlockShove(Vector3 impulse, GuardDirection incoming)
+    {
+        LastBlock = BlockResult.None;
+        return Covers(incoming) && TryBlock(ref impulse, false, null);
+    }
+
+    void GuardImpact(Vector3 kick, float strength)
+    {
+        _fistVel += kick;
+        CombatFX.Hit(transform, FistWorld, strength, false);
+    }
+
+    bool TryBlock(ref Vector3 impulse, bool heavy, NetworkPlayer attacker)
+    {
+        if (!Guarding || impulse.sqrMagnitude < 1e-4f) return false;
+        Vector3 from = -impulse; from.y = 0f;   // the hit pushes you away from where it came from
+        if (from.sqrMagnitude < 1e-4f || Vector3.Angle(from, AimDirection) > blockAngle) return false;   // from the side / behind
+
+        float power = impulse.magnitude;
+        Vector3 dir = impulse / power;
+        bool canAnswer = attacker != null && attacker != _net && attacker.IsSpawned
+                         && (attacker.transform.position - transform.position).sqrMagnitude <= parryRange * parryRange;
+        Vector3 toAttacker = canAnswer ? Vector3.ProjectOnPlane(attacker.transform.position - transform.position, Vector3.up).normalized : -dir;
+        var cam = _pc.CameraRig;
+        float camSide = cam != null ? Vector3.Dot(dir, cam.YawRotation * Vector3.right) : 0f;
+
+        if (Time.time - _fistsUpAt <= parryWindow)
+        {
+            // Parry: fists came up right into it. Nothing gets through, their swing is knocked away.
+            LastBlock = BlockResult.Parried;
+            LastTakenImpulse = 0f;
+            GuardImpact(Frame() * new Vector3(_right ? -1.2f : 1.2f, 0.8f, 0.6f), 0.5f);
+            if (_anim != null) _anim.HitStop(hitStopHeavy);
+            if (cam != null) { cam.AddShake(0.08f); cam.Kick(camSide * 1.5f, 1f); }
+            if (canAnswer) attacker.BlockedRpc(true, toAttacker);
+            return true;
+        }
+
+        _guardDelayUntil = Time.time + guardRegenDelay;
+        float cost = (heavy ? blockCostHeavy : blockCost) * Mathf.Clamp(power / 5f, 0.5f, 2f);
+        if (cost > _guard + 1e-3f)
+        {
+            // Guard broken: fists knocked down, the hit lands in full (the caller carries on).
+            _guard = 0f;
+            _guardBrokenUntil = Time.time + guardBreakTime;
+            LowerFists();
+            LastBlock = BlockResult.GuardBroken;
+            return false;
+        }
+
+        _guard -= cost;
+        impulse *= heavy ? blockTakeHeavy : blockTake;
+        LastBlock = BlockResult.Blocked;
+        LastTakenImpulse = impulse.magnitude;
+        _drunk.ApplyImpulse(impulse, fromImpact: false);   // pushed back, but a block never floors you
+        if (_anim != null) _anim.HitStop(hitStopLight);
+        float s = Mathf.Clamp01(power / 9f);
+        GuardImpact(dir * Mathf.Min(power, 10f) * 0.35f, Mathf.Lerp(0.15f, 0.45f, s));
+        if (cam != null) { cam.AddShake(Mathf.Lerp(0.03f, 0.12f, s)); cam.Kick(camSide * Mathf.Lerp(1f, 3f, s), -Mathf.Lerp(0.5f, 1.5f, s)); }
+        if (canAnswer) attacker.BlockedRpc(false, toAttacker);
+        return true;
+    }
+
+    /// <summary>On the attacker's owner: the victim blocked (your fist bounces off) or parried you (you reel, no attacks for a moment).
+    /// push = from the victim toward you.</summary>
+    public void OnBlocked(bool parry, Vector3 push)
+    {
+        ResetFlick();
+        _fistVel = -_fistVel * 0.3f + push * (parry ? 3f : 1.2f);
+        var cam = _pc.CameraRig;
+        float side = cam != null ? Vector3.Dot(push, cam.YawRotation * Vector3.right) : 0f;
+        if (!parry)
+        {
+            _fistRecoverUntil = Mathf.Max(_fistRecoverUntil, Time.time + fistsRecover);
+            if (cam != null) cam.Kick(side * 1f, 0.5f);
+            return;
+        }
+        Cancel();
+        _stunUntil = Time.time + parryLockout;
+        _fistRecoverUntil = Mathf.Max(_fistRecoverUntil, _stunUntil);
+        _drunk.ApplyImpulse(push * parryRecoil, fromImpact: false);   // reels you back, never floors you
+        if (_anim != null) _anim.PlayAction(CharacterAction.HitLight);
+        if (cam != null) { cam.AddShake(0.1f); cam.Kick(side * 4f, 2f); }
+    }
+
+    void OnDrawGizmosSelected()
+    {
+        if (!Application.isPlaying || _current == null) return;
+        Gizmos.color = _current.heavy ? new Color(1f, 0.3f, 0.2f, 0.8f) : new Color(1f, 0.9f, 0.2f, 0.8f);
+        Gizmos.DrawWireSphere(FistWorld, 0.08f);
+        Gizmos.DrawLine(Origin(), Origin() + ReachRel(_fistRel));
+    }
+}

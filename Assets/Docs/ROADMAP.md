@@ -1,6 +1,6 @@
 # BarCrawl — Development Roadmap
 
-_Last updated: 2026-12-12_
+_Last updated: 2026-12-13_
 
 This is the **what we're building and in what order** document. Design intent for each system lives in [GDD.md](GDD.md); this file turns it into milestones with priorities and a "done when" for each.
 
@@ -24,7 +24,7 @@ This is the **what we're building and in what order** document. Design intent fo
 
 ### Still to decide
 - **Network stack.** **Recommendation:** Unity **Netcode for GameObjects** + **Unity Relay/Lobby** for the prototype, with an option to switch the transport to Steam (Facepunch.Steamworks) for launch. Use **owner-authoritative movement** (each client simulates its own player and `DrunkPhysics`, then syncs to others): responsive, simple, and cheating doesn't matter in co-op. Use **host-authoritative** NPCs, cops, props and HP. Decide in M1.
-- **Map approach.** **Recommendation:** hand-build **one** neighborhood first to find what's fun, then cut it into modular chunks for `RouteGenerator`.
+- ~~**Map approach.**~~ **Decided (2026-12-13):** generated cities, one theme per night (Lethal Company-style moons). `CityGenerator` builds a seeded 4×4-block grid from a `CityTheme`; the hand-built street stays as a test scene. Loop: hit bars until last call (escalating bar quota), get home before sunrise.
 
 ---
 
@@ -32,13 +32,15 @@ This is the **what we're building and in what order** document. Design intent fo
 
 | Area | State |
 |---|---|
-| Drunk movement | ✅ **`DrunkPhysics` balance model + `PlayerController` rewrite.** Sway, momentum, stagger, catch-step, falls/ragdoll, hit impulses, debug balance HUD. Still first-person; needs the third-person conversion. |
+| Drunk movement | ✅ **`DrunkPhysics` balance model + `PlayerController` rewrite**, third person. Sway, momentum, stagger, catch-step, animated falls, hit impulses, debug balance HUD. |
+| Character | 🟡 Mixamo placeholder with idle/walk/run blend, fall/get-up clips and a procedural drunk layer (lean, head loll, balance arms). |
 | Night loop | 🟡 `NightManager` switches Bar → Run → Home → Score and toggles UI panels. The phases are empty placeholders and it's a singleton that assumes one player. |
 | Run finish | 🟡 `RunFinishTrigger` (HomeZone) ends the run on the first player that touches it. Needs "all players / team" rules. |
-| Map | 🟡 One hand-built street greybox in `SampleScene`. |
+| Map | 🟡 Generated cities (`CityGenerator` + 3 `CityTheme`s): blocks, alleys, parks, bars, home, taxi drop-off. Greybox primitives. The hand-built street + neighborhood is kept as a test area (hidden while a city exists). |
+| Crawl loop | 🟡 First pass: briefing (city + quota, host can reroll), clock (last call 02:00, sunrise 05:00), drink by standing in a bar doorway, bar quota per night, results. Placeholder IMGUI HUD (`CrawlHUD`). Untested in multiplayer. |
 | Networking, HP, downed/drag, combat, police, NPCs, substances, scoring, home routines, audio, characters | ❌ Not started. |
-| Input | ⚠️ Keyboard/mouse hard-coded. `InputSystem_Actions.inputactions` exists but is unused. |
-| Prefabs, art, audio | ❌ None yet. Everything is primitives. |
+| Input | ✅ `BarCrawlControls.inputactions` via `PlayerInputReader` (keyboard/mouse + gamepad, per-player copies). |
+| Prefabs, audio | ❌ None yet. |
 
 ---
 
@@ -74,9 +76,9 @@ Interactions:
 
 ### M0: Housekeeping & third-person (2–3 days) · P0
 - [ ] Commit the current work (the movement rewrite isn't committed yet).
-- [ ] Rename `SampleScene` → `Night_Greybox`.
-- [ ] Fix the docs: `Assets/Docs/GDD.md` is currently a copy of a CLAUDE.md file. Turn it into the real design doc with the locked decisions above, and update root `CLAUDE.md` (PlayerController path, `DrunkPhysics`, folder layout, third-person, co-op).
-- [ ] Move input to the Input Actions asset (Move, Look, Sprint, Jump, Punch, Shove, Grab/Drag, Interact, Ping). Required for gamepads and per-player input.
+- [x] Rename `SampleScene` → `Night_Greybox` (done 2026-12-12; profile is now `Night_GreyboxProfile`).
+- [x] Fix the docs (done 2026-12-12): `GDD.md` is now the real design doc; root `CLAUDE.md` describes the current architecture.
+- [x] Move input to the Input Actions asset (done 2026-12-12): `Assets/Input/BarCrawlControls.inputactions` + `PlayerInputReader`. Move/Look/Sprint/Jump are wired; Punch, Shove, Grab, Interact, Ping are bound but not used yet. Gamepad bindings are untested on real hardware.
 - [x] **Third-person conversion** (done 2026-12-12; needs hands-on tuning):
   - Camera rig as a separate object: orbit, follow with lag, shoulder offset, camera collision (spherecast), and a subtle roll/offset from the player's lean.
   - Character turns to face the move direction (drunk: turns lag and overshoot), not the camera.
@@ -101,6 +103,8 @@ Build this before content, so every later system is built networked from the sta
 | Spawn points ×4, name tags, simple ping | |
 
 **Done when:** 4 people join from different machines, stumble around together, knock each other over, and it looks the same on every screen.
+
+**Status (2026-12-12): first pass built, not yet tested in play** (blocked on a Unity restart for Burst). Built: NGO 2.14 + Multiplayer Services (Relay sessions by code, LAN by IP, Solo); `Player.prefab` with owner-authoritative `NetworkTransform`/`NetworkRigidbody`; `NetworkPlayer` syncing drunk state (lean, sway, stagger, falls, speed) so remote players animate the same; networked `NightManager` (host-driven phases, 4 spawn slots, run ends when everyone is home); player-vs-player bumps; name tags; pings; Multiplayer Play Mode for in-editor testing. Still to do: full ragdoll/limb sync (falls are animated, so root + state is enough for now), a real lobby UI, and a test with 4 machines.
 
 ---
 
@@ -150,7 +154,11 @@ The goal: a team plays **bar → walk home through one street with hazards → b
 
 ---
 
-### M4: Maps & route generation (P1)
+### M4: Maps & city generation (P1) — first pass pulled forward (2026-12-13)
+
+**Built:** `CityGenerator` (seeded, runtime, identical on every client), `CityTheme` (Neon Downtown, Old Harbour, College Town in `Assets/Resources/Cities`), `BarVenue` doorways, crawl rules in `NightManager`. **Next:** NavMesh bake at runtime (for cops/NPCs), more block types (construction site, plaza, main road with traffic), per-theme props and hazards, bar specialties (substances), interiors (optional), performance (merge window meshes), a real lobby/briefing UI with a city picker.
+
+The original plan, still the direction for content:
 
 #### Map plan
 1. **Modular street kit** (greybox): road, sidewalk, curb, crosswalk, corner, T-junction, alley, facades (3–4 heights), doorways, stairs, fences, lamp posts, benches, bins. Streets need to be **wide enough for 4 players + a dragged body**.
@@ -163,13 +171,14 @@ The goal: a team plays **bar → walk home through one street with hazards → b
    - **Main road**: traffic crossing, the most dangerous straight line.
 3. **Landmark archetypes**: 3–4 set pieces the route must pass (kebab shop, bridge, 24h store, park fountain).
 
-#### RouteGenerator
-- Seeded per crawl; the layout shifts per night. Deterministic from the seed, so every client generates the same map.
-- Assembles authored chunks between landmarks.
-- Guarantees **every loadout has a viable path**: a safe-but-long route plus risky shortcuts.
+#### City generator (was RouteGenerator)
+- Seeded per night; a new city and theme each night. Deterministic from the seed, so every client generates the same map. ✅ first pass
+- Bars spread over the city, more than the quota, so the crew chooses a route. ✅ first pass
+- Swap primitive blocks for authored chunks (facade kits, landmark set pieces) per theme.
+- Guarantees **every drink mix has a viable way home**: a safe-but-long route plus risky shortcuts.
 - Places hazards/events from the event pool.
 
-**Done when:** each seed produces a different, navigable route through recognisable districts, identical on all clients.
+**Done when:** each seed produces a different, navigable city with recognisable districts, identical on all clients, and a crew can plan a crawl through it.
 
 ---
 
@@ -252,6 +261,6 @@ Shared rules:
 - Home phase with 4 players: one shared flat (co-op chaos) or each player's own home (separate finishes)?
 - Fixed protagonists (4 distinct characters with personalities) or customisable avatars?
 - Real-world substances vs. fictional drinks: affects platform/rating. Fictional cocktails keep the mechanics and avoid rating issues.
-- Run timer: deadline (sunrise? last train?) or free-roam until home?
+- ~~Run timer~~ Decided: last call (02:00) closes the bars, sunrise (05:00) ends the night.
 - Target night length: ~8–12 min suggested for streamability.
 - Do players have to stick together (e.g. a tether/buff for staying close) or can they split up freely?

@@ -1,0 +1,118 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9b5fb71a95f45e34eaef2ceadccc67a5, type: 3}
+  m_Name: TheVillage
+  m_EditorClassIdentifier: Assembly-CSharp::CityTheme
+  displayName: The Village
+  tagline: Brownstone stoops, jazz cellars and a square full of chess players.
+  roadColor: {r: 0.13, g: 0.13, b: 0.13, a: 1}
+  roadSmoothness: 0.4
+  sidewalkColor: {r: 0.52, g: 0.5, b: 0.47, a: 1}
+  grassColor: {r: 0.08, g: 0.2, b: 0.07, a: 1}
+  facadeColors:
+  - {r: 0.47, g: 0.31, b: 0.23, a: 1}
+  - {r: 0.64, g: 0.35, b: 0.27, a: 1}
+  - {r: 0.8, g: 0.74, b: 0.62, a: 1}
+  - {r: 0.52, g: 0.6, b: 0.5, a: 1}
+  - {r: 0.56, g: 0.62, b: 0.7, a: 1}
+  trimColor: {r: 0.82, g: 0.8, b: 0.74, a: 1}
+  buildingHeight: {x: 9, y: 18}
+  boundaryExtraHeight: {x: 3, y: 8}
+  lotWidth: {x: 5, y: 8}
+  windowLitChance: 0.55
+  windowLitColor: {r: 1, g: 0.8, b: 0.5, a: 1}
+  storefrontChance: 0.5
+  windowStyles:
+  - Classic
+  - Sash
+  - Shutter
+  - Arch
+  - Twin
+  - Bay
+  wallMix: {x: 0.7, y: 0.05, z: 0.25}
+  setbackChance: 0.05
+  fireEscapeChance: 0.45
+  rooftopChance: 0.45
+  waterTowerChance: 0.35
+  lampColor: {r: 1, g: 0.76, b: 0.46, a: 1}
+  lampIntensity: 50
+  neonColors:
+  - {r: 1, g: 0.2, b: 0.2, a: 1}
+  - {r: 0.25, g: 0.45, b: 1, a: 1}
+  - {r: 1, g: 0.85, b: 0.2, a: 1}
+  - {r: 0.8, g: 0.35, b: 1, a: 1}
+  overrideAtmosphere: 1
+  ambientColor: {r: 0.2, g: 0.22, b: 0.3, a: 1}
+  fogColor: {r: 0.17, g: 0.18, b: 0.24, a: 1}
+  fogDensity: 0.012
+  flatLook: 1
+  wallRelief: 0.4
+  bloomIntensity: 1.3
+  bloomThreshold: 0.9
+  shadowTint: {r: 0.4, g: 0.42, b: 0.65, a: 1}
+  highlightTint: {r: 1, g: 0.8, b: 0.56, a: 1}
+  splitBalance: 15
+  contrast: 14
+  saturation: 16
+  postExposure: 0.4
+  skyZenith: {r: 0.01, g: 0.013, b: 0.035, a: 1}
+  skyGlow: {r: 0.3, g: 0.2, b: 0.27, a: 1}
+  skyGlowHeight: 0.16
+  stars: 0.6
+  wetness: 0.35
+  puddles: 0.25
+  lampCones: 0.3
+  grid: {x: 5, y: 4}
+  blockWidth: {x: 18, y: 30}
+  blockDepth: {x: 18, y: 34}
+  maxParks: 1
+  parkChance: 0.2
+  alleyChance: 0.3
+  parkedCarChance: 0.55
+  trafficCars: 18
+  pedestrians: 50
+  pedestrianMix: {x: 0.5, y: 0.15, z: 0.15, w: 0.2}
+  taxiChance: 0.35
+  carColors:
+  - {r: 0.88, g: 0.2, b: 0.16, a: 1}
+  - {r: 0.22, g: 0.38, b: 0.88, a: 1}
+  - {r: 0.26, g: 0.72, b: 0.32, a: 1}
+  - {r: 0.92, g: 0.92, b: 0.92, a: 1}
+  - {r: 0.56, g: 0.76, b: 0.96, a: 1}
+  - {r: 0.6, g: 0.6, b: 0.64, a: 1}
+  heightClustering: 0.2
+  towerChance: 0.01
+  lowriseChance: 0.25
+  wideLotChance: 0.06
+  crownChance: 0.05
+  plazaChance: 0
+  decoTower: 0
+  billboardSquare: 0
+  elevatedTrain: 0
+  parkArch: 1
+  streetClutter: 1.2
+  steamVentChance: 0.15
+  subwayEntrances: 2
+  presetVersion: 6
+  barNames:
+  - JAZZ CELLAR
+  - THE BASEMENT
+  - OPEN MIC
+  - BOHEMIA
+  - THE BROWNSTONE
+  - CHESS CLUB
+  - VINYL
+  - THE ARCH
+  - POETRY BAR
+  - LITTLE ITALY
+  - THE BEAT
+  meetingBarName: THE STOOP

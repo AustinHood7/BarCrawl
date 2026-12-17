@@ -1,0 +1,123 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9b5fb71a95f45e34eaef2ceadccc67a5, type: 3}
+  m_Name: Midtown
+  m_EditorClassIdentifier: Assembly-CSharp::CityTheme
+  displayName: Midtown
+  tagline: Towers to the clouds, steam from the street and a yellow cab on every
+    corner.
+  roadColor: {r: 0.12, g: 0.12, b: 0.13, a: 1}
+  roadSmoothness: 0.6
+  sidewalkColor: {r: 0.5, g: 0.49, b: 0.48, a: 1}
+  grassColor: {r: 0.07, g: 0.16, b: 0.06, a: 1}
+  facadeColors:
+  - {r: 0.7, g: 0.65, b: 0.55, a: 1}
+  - {r: 0.5, g: 0.52, b: 0.55, a: 1}
+  - {r: 0.36, g: 0.42, b: 0.52, a: 1}
+  - {r: 0.58, g: 0.34, b: 0.27, a: 1}
+  - {r: 0.34, g: 0.35, b: 0.39, a: 1}
+  - {r: 0.78, g: 0.74, b: 0.64, a: 1}
+  trimColor: {r: 0.3, g: 0.3, b: 0.32, a: 1}
+  buildingHeight: {x: 20, y: 50}
+  boundaryExtraHeight: {x: 8, y: 20}
+  lotWidth: {x: 5.5, y: 9}
+  windowLitChance: 0.5
+  windowLitColor: {r: 1, g: 0.92, b: 0.75, a: 1}
+  storefrontChance: 0.8
+  windowStyles:
+  - Modern
+  - Classic
+  - Ribbon
+  - Sash
+  - Twin
+  - Modern
+  - Classic
+  wallMix: {x: 0.35, y: 0.5, z: 0.15}
+  setbackChance: 0.6
+  fireEscapeChance: 0.35
+  rooftopChance: 0.8
+  waterTowerChance: 0.5
+  lampColor: {r: 0.98, g: 0.9, b: 0.76, a: 1}
+  lampIntensity: 60
+  neonColors:
+  - {r: 1, g: 0.2, b: 0.25, a: 1}
+  - {r: 1, g: 0.85, b: 0.3, a: 1}
+  - {r: 0.2, g: 0.85, b: 1, a: 1}
+  - {r: 1, g: 0.25, b: 0.75, a: 1}
+  - {r: 1, g: 0.95, b: 0.85, a: 1}
+  overrideAtmosphere: 1
+  ambientColor: {r: 0.22, g: 0.2, b: 0.28, a: 1}
+  fogColor: {r: 0.2, g: 0.17, b: 0.24, a: 1}
+  fogDensity: 0.008
+  flatLook: 1
+  wallRelief: 0.4
+  bloomIntensity: 1.6
+  bloomThreshold: 0.85
+  shadowTint: {r: 0.3, g: 0.4, b: 0.8, a: 1}
+  highlightTint: {r: 1, g: 0.7, b: 0.62, a: 1}
+  splitBalance: 5
+  contrast: 18
+  saturation: 18
+  postExposure: 0.45
+  skyZenith: {r: 0.012, g: 0.012, b: 0.035, a: 1}
+  skyGlow: {r: 0.4, g: 0.19, b: 0.32, a: 1}
+  skyGlowHeight: 0.22
+  stars: 0.25
+  wetness: 0.6
+  puddles: 0.4
+  lampCones: 0.28
+  grid: {x: 4, y: 6}
+  blockWidth: {x: 34, y: 46}
+  blockDepth: {x: 18, y: 24}
+  maxParks: 1
+  parkChance: 0.05
+  alleyChance: 0.3
+  parkedCarChance: 0.6
+  trafficCars: 32
+  pedestrians: 64
+  pedestrianMix: {x: 0.5, y: 0.3, z: 0.1, w: 0.1}
+  taxiChance: 0.5
+  carColors:
+  - {r: 0.9, g: 0.9, b: 0.92, a: 1}
+  - {r: 0.62, g: 0.64, b: 0.68, a: 1}
+  - {r: 0.25, g: 0.36, b: 0.7, a: 1}
+  - {r: 0.8, g: 0.16, b: 0.14, a: 1}
+  - {r: 0.38, g: 0.38, b: 0.42, a: 1}
+  - {r: 0.2, g: 0.55, b: 0.6, a: 1}
+  heightClustering: 0.75
+  towerChance: 0.08
+  lowriseChance: 0.1
+  wideLotChance: 0.18
+  crownChance: 0.4
+  plazaChance: 0.08
+  decoTower: 1
+  billboardSquare: 1
+  elevatedTrain: 0
+  parkArch: 0
+  streetClutter: 1.5
+  steamVentChance: 0.45
+  subwayEntrances: 4
+  presetVersion: 6
+  barNames:
+  - THE MARQUEE
+  - SKYLINE
+  - RUSH HOUR
+  - THE PENTHOUSE
+  - PIANO BAR
+  - THE TICKER
+  - NEON 42
+  - EXPRESS
+  - UPTOWN
+  - THE SPEAKEASY
+  - BIG APPLE
+  - STEAM ROOM
+  meetingBarName: THE CORNER

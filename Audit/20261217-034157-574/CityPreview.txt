@@ -1,0 +1,8 @@
+CityPreview
+  City 'Brooklyn' seed 12345: 236 buildings, 7 bars, 1977 objects, 257 ms
+    home at (217.27, 1.10, 84.68), spawn at (70.68, 1.05, -81.50), distance 222 m
+  City 'Midtown' seed 12346: 336 buildings, 7 bars, 3593 objects, 458 ms
+    home at (254.64, 1.10, -84.80), spawn at (152.63, 1.05, 146.67), distance 253 m
+  City 'The Village' seed 12347: 273 buildings, 7 bars, 1853 objects, 277 ms
+    home at (49.58, 1.10, -84.80), spawn at (149.55, 1.05, 79.65), distance 192 m
+Snapshots: Logs/city_<theme>_top.png, _street.png, _bar.png

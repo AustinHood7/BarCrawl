@@ -1,0 +1,119 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9b5fb71a95f45e34eaef2ceadccc67a5, type: 3}
+  m_Name: Brooklyn
+  m_EditorClassIdentifier: Assembly-CSharp::CityTheme
+  displayName: Brooklyn
+  tagline: Brick walk-ups, fire escapes and fog rolling off the river.
+  roadColor: {r: 0.14, g: 0.13, b: 0.13, a: 1}
+  roadSmoothness: 0.5
+  sidewalkColor: {r: 0.48, g: 0.45, b: 0.42, a: 1}
+  grassColor: {r: 0.07, g: 0.16, b: 0.06, a: 1}
+  facadeColors:
+  - {r: 0.6, g: 0.3, b: 0.23, a: 1}
+  - {r: 0.46, g: 0.3, b: 0.23, a: 1}
+  - {r: 0.66, g: 0.55, b: 0.4, a: 1}
+  - {r: 0.34, g: 0.46, b: 0.45, a: 1}
+  - {r: 0.74, g: 0.68, b: 0.56, a: 1}
+  - {r: 0.52, g: 0.24, b: 0.22, a: 1}
+  trimColor: {r: 0.66, g: 0.62, b: 0.55, a: 1}
+  buildingHeight: {x: 11, y: 22}
+  boundaryExtraHeight: {x: 4, y: 10}
+  lotWidth: {x: 5, y: 8.5}
+  windowLitChance: 0.42
+  windowLitColor: {r: 1, g: 0.74, b: 0.42, a: 1}
+  storefrontChance: 0.6
+  windowStyles:
+  - Arch
+  - Sash
+  - Classic
+  - Shutter
+  - Twin
+  - Sash
+  wallMix: {x: 0.85, y: 0.05, z: 0.1}
+  setbackChance: 0.05
+  fireEscapeChance: 0.65
+  rooftopChance: 0.65
+  waterTowerChance: 0.55
+  lampColor: {r: 1, g: 0.68, b: 0.34, a: 1}
+  lampIntensity: 50
+  neonColors:
+  - {r: 0.3, g: 1, b: 0.45, a: 1}
+  - {r: 1, g: 0.6, b: 0.15, a: 1}
+  - {r: 0.95, g: 0.25, b: 0.2, a: 1}
+  - {r: 0.3, g: 0.6, b: 1, a: 1}
+  overrideAtmosphere: 1
+  ambientColor: {r: 0.18, g: 0.2, b: 0.26, a: 1}
+  fogColor: {r: 0.2, g: 0.22, b: 0.27, a: 1}
+  fogDensity: 0.013
+  flatLook: 1
+  wallRelief: 0.4
+  bloomIntensity: 1.4
+  bloomThreshold: 0.9
+  shadowTint: {r: 0.28, g: 0.5, b: 0.55, a: 1}
+  highlightTint: {r: 1, g: 0.72, b: 0.42, a: 1}
+  splitBalance: 12
+  contrast: 16
+  saturation: 14
+  postExposure: 0.4
+  skyZenith: {r: 0.015, g: 0.014, b: 0.03, a: 1}
+  skyGlow: {r: 0.42, g: 0.25, b: 0.13, a: 1}
+  skyGlowHeight: 0.2
+  stars: 0.35
+  wetness: 0.5
+  puddles: 0.45
+  lampCones: 0.4
+  grid: {x: 5, y: 4}
+  blockWidth: {x: 18, y: 32}
+  blockDepth: {x: 20, y: 32}
+  maxParks: 1
+  parkChance: 0.1
+  alleyChance: 0.5
+  parkedCarChance: 0.6
+  trafficCars: 20
+  pedestrians: 44
+  pedestrianMix: {x: 0.4, y: 0.15, z: 0.35, w: 0.1}
+  taxiChance: 0.3
+  carColors:
+  - {r: 0.15, g: 0.6, b: 0.58, a: 1}
+  - {r: 0.22, g: 0.42, b: 0.8, a: 1}
+  - {r: 0.78, g: 0.26, b: 0.18, a: 1}
+  - {r: 0.92, g: 0.86, b: 0.72, a: 1}
+  - {r: 0.55, g: 0.56, b: 0.6, a: 1}
+  - {r: 0.5, g: 0.82, b: 0.66, a: 1}
+  heightClustering: 0.35
+  towerChance: 0.02
+  lowriseChance: 0.22
+  wideLotChance: 0.22
+  crownChance: 0.05
+  plazaChance: 0
+  decoTower: 0
+  billboardSquare: 0
+  elevatedTrain: 1
+  parkArch: 0
+  streetClutter: 1.4
+  steamVentChance: 0.25
+  subwayEntrances: 2
+  presetVersion: 6
+  barNames:
+  - THE NAVY YARD
+  - BODEGA BAR
+  - PIER 9
+  - BRICK HOUSE
+  - THE WAREHOUSE
+  - WATER TOWER
+  - THE STOOP
+  - BOARDWALK
+  - THE G LINE
+  - DIVE
+  - RIVERSIDE
+  meetingBarName: THE DIVE

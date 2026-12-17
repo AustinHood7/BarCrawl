@@ -1,18 +1,23 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 /// <summary>
 /// Over-the-shoulder follow camera for BarCrawl.
 ///
 /// Lives on its own GameObject (never parented to the player: the player ragdolls).
-/// Owns look input: the mouse orbits the camera, and the PlayerController moves relative to
+/// Owns look: the target's Look input (mouse or right stick) orbits the camera, and the PlayerController moves relative to
 /// <see cref="Yaw"/>. Drunkenness makes the orbit spring laggy/overshooting and adds a slight
 /// lean-follow, roll and gaze wander. Kept deliberately milder than first-person, because in
 /// third person the visible body carries the drunk feel and too much camera motion makes people sick.
 ///
+/// First person (toggle with the ToggleView action, V / R3; remembered in PlayerPrefs): the camera sits at
+/// the body's eyes (the head bone, after the drunk lean) and rolls with it. The local body is hidden (its shadow
+/// stays) and only arm-only copies of it are drawn, held in view (<see cref="FirstPersonBody"/>).
+/// Falls always use the third-person view so you can see what happened.
+///
 /// Multiplayer: each client has one camera, bound to its local player via <see cref="SetTarget"/>.
 /// </summary>
 [RequireComponent(typeof(Camera))]
+[DefaultExecutionOrder(150)]   // after the drunk layer + grab arms (eyes follow the posed head), before FirstPersonBody (hands follow the view)
 public class ThirdPersonCamera : MonoBehaviour
 {
     [Header("Target")]
@@ -20,10 +25,10 @@ public class ThirdPersonCamera : MonoBehaviour
 
     [Header("Framing")]
     [Tooltip("Orbit pivot height above the target's origin.")]
-    [SerializeField] private float pivotHeight = 0.6f;
+    [SerializeField] private float pivotHeight = 0.75f;
     [Tooltip("Sideways offset; positive = over the right shoulder.")]
-    [SerializeField] private float shoulderOffset = 0.45f;
-    [SerializeField] private float distance = 3.5f;
+    [SerializeField] private float shoulderOffset = 0.5f;
+    [SerializeField] private float distance = 2.2f;
     [Tooltip("Distance while ragdolled (pull back to show the fall).")]
     [SerializeField] private float fallenDistance = 5f;
     [SerializeField] private float distanceSmoothing = 4f;
@@ -64,6 +69,18 @@ public class ThirdPersonCamera : MonoBehaviour
     [SerializeField] private float staggerFovKick = 0f;
     [SerializeField] private float fovSmoothing = 6f;
 
+    [Header("First Person")]
+    [SerializeField] private bool firstPerson = true;   // default view (players can switch with V; saved)
+    [Tooltip("Eye height above the target's origin (the capsule centre).")]
+    [SerializeField] private float eyeHeight = 0.68f;
+    [Tooltip("How far the eyes move with the body's lean (m at full lean).")]
+    [SerializeField] private float eyeLeanShift = 0.45f;
+    [Tooltip("Camera roll (deg) at full lateral lean, first person.")]
+    [SerializeField] private float fpMaxRoll = 7f;
+    [SerializeField] private float fpSwayRoll = 2f;
+    [SerializeField] private float fpMinPitch = -80f, fpMaxPitch = 85f;
+    [SerializeField] private float fpNearClip = 0.05f;
+
     [Header("Collision")]
     [SerializeField] private float collisionRadius = 0.25f;
     [SerializeField] private LayerMask collisionMask = ~0;
@@ -76,13 +93,41 @@ public class ThirdPersonCamera : MonoBehaviour
     // ── Public read-outs ──
     /// <summary>Camera heading in degrees: movement input is relative to this.</summary>
     public float Yaw => _yaw;
+    // Before camera smoothing, drunken sway and hit shake. Positive Y means look up.
+    public Vector2 AimAngles => new Vector2(_targetYaw, -_targetPitch);
+
+    /// <summary>
+    /// Wardrobe view: third person, swung round to face the character from the front with it on the left of
+    /// the screen (the UI is on the right); look input ignored. Restores the previous view when cleared.
+    /// </summary>
+    public bool Showcase
+    {
+        get => _showcase;
+        set
+        {
+            if (value == _showcase) return;
+            _showcase = value;
+            if (value) { _preShowcaseYaw = _targetYaw; _preShowcasePitch = _targetPitch; }
+            else { _targetYaw = _yaw + Mathf.DeltaAngle(_yaw, _preShowcaseYaw); _targetPitch = _preShowcasePitch; }
+        }
+    }
+    private bool _showcase;
+    private float _preShowcaseYaw, _preShowcasePitch;
     public Quaternion YawRotation => Quaternion.Euler(0f, _yaw, 0f);
     public DrunkPhysics TargetDrunk => _drunk;
+    /// <summary>First-person view chosen (falls still show third person).</summary>
+    public bool FirstPerson
+    {
+        get => firstPerson;
+        set { firstPerson = value; PlayerPrefs.SetInt(PrefKey, value ? 1 : 0); }
+    }
+    const string PrefKey = "BarCrawl.FirstPersonV2"; // V2: first person became the default, so old saved choices reset once
 
     private Camera _cam;
     private PlayerController _player;
     private DrunkPhysics _drunk;
     private Rigidbody _targetRb;
+    private PlayerInputReader _input;
 
     private float _targetYaw, _yaw, _yawVel;
     private float _targetPitch = 15f, _pitch = 15f, _pitchVel;
@@ -92,6 +137,12 @@ public class ThirdPersonCamera : MonoBehaviour
     private float _shake;
     private float _gazeT;
     private float _baseFov;
+    private float _baseNear;
+    private Vector3 _eye;
+    private bool _fpActive;
+    private Renderer[] _bodyRenderers;
+    private UnityEngine.Rendering.ShadowCastingMode[] _bodyShadowModes;
+    private FirstPersonBody _fpBody;
 
     private readonly RaycastHit[] _hits = new RaycastHit[16];
 
@@ -99,17 +150,41 @@ public class ThirdPersonCamera : MonoBehaviour
     {
         _cam = GetComponent<Camera>();
         _baseFov = _cam.fieldOfView;
+        _baseNear = _cam.nearClipPlane;
         _currentDistance = distance;
+        if (PlayerPrefs.HasKey(PrefKey)) firstPerson = PlayerPrefs.GetInt(PrefKey) == 1;
         if (target != null) SetTarget(target);
     }
 
     /// <summary>Bind to a player. Call for the local player when it spawns.</summary>
     public void SetTarget(Transform newTarget)
     {
+        ShowBody(true);
+        if (_fpBody != null) _fpBody.Active = false;
+        _fpBody = null;
         target = newTarget;
+        _bodyRenderers = target != null
+            ? System.Array.FindAll(target.GetComponentsInChildren<Renderer>(true), r => !r.name.StartsWith(FirstPersonBody.ArmsPrefix))
+            : null;
+        _bodyShadowModes = null;
+        if (_bodyRenderers != null)
+        {
+            _bodyShadowModes = new UnityEngine.Rendering.ShadowCastingMode[_bodyRenderers.Length];
+            for (int i = 0; i < _bodyRenderers.Length; i++) _bodyShadowModes[i] = _bodyRenderers[i].shadowCastingMode;
+        }
+        _fpActive = false;
         _player = target != null ? target.GetComponent<PlayerController>() : null;
         _drunk = target != null ? target.GetComponent<DrunkPhysics>() : null;
         _targetRb = target != null ? target.GetComponent<Rigidbody>() : null;
+        _input = target != null ? target.GetComponent<PlayerInputReader>() : null;
+        // First-person body (local player only: the camera adds it to the model it follows).
+        var anim = target != null ? target.GetComponentInChildren<Animator>(true) : null;
+        if (anim != null && anim.isHuman)
+        {
+            _fpBody = anim.GetComponent<FirstPersonBody>();
+            if (_fpBody == null) _fpBody = anim.gameObject.AddComponent<FirstPersonBody>();
+            if (!_fpBody.HasHead) _fpBody = null;
+        }
         Snap();
     }
 
@@ -121,11 +196,35 @@ public class ThirdPersonCamera : MonoBehaviour
         _yawVel = _pitchVel = 0f;
         _pitch = _targetPitch;
         _pivot = target.position + Vector3.up * pivotHeight;
+        _eye = target.position + Vector3.up * eyeHeight;
         _currentDistance = distance;
         _roll = 0f;
     }
 
+    /// <summary>Hide the local body in first person (keep its shadow), restore it otherwise.</summary>
+    void ShowBody(bool show)
+    {
+        if (_bodyRenderers == null || _bodyShadowModes == null) return;
+        for (int i = 0; i < _bodyRenderers.Length; i++)
+        {
+            var r = _bodyRenderers[i];
+            if (r == null) continue;
+            r.shadowCastingMode = show ? _bodyShadowModes[i] : UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
+        }
+    }
+
     public void AddShake(float amount) => _shake = Mathf.Min(_shake + amount, maxShake);
+
+    /// <summary>
+    /// Jolt the view by about this many degrees (yaw right +, pitch down +); the look spring brings it back.
+    /// Used when a punch lands (small) or you get hit (your head snaps away). Scaled by motionScale.
+    /// </summary>
+    public void Kick(float yawDeg, float pitchDeg)
+    {
+        float k = soberLookResponse * 2.72f * motionScale;   // velocity that peaks near the given angle
+        _yawVel += yawDeg * k;
+        _pitchVel += pitchDeg * k;
+    }
 
     void LateUpdate()
     {
@@ -133,14 +232,33 @@ public class ThirdPersonCamera : MonoBehaviour
         float dt = Time.deltaTime;
         float d = _drunk != null ? _drunk.Drunk : 0f;
         bool fallen = _player != null && _player.IsFallen;
-
-        // ── Orbit input (ignored while the cursor is free for UI) ──
-        if (Cursor.lockState == CursorLockMode.Locked && Mouse.current != null)
+        if (_input != null && _input.ToggleViewPressed) FirstPerson = !firstPerson;
+        bool fp = firstPerson && !fallen && !_showcase && (_player == null || !_player.IsGettingUp);
+        if (fp != _fpActive)
         {
-            Vector2 md = Mouse.current.delta.ReadValue() * lookSensitivity;
-            _targetYaw += md.x;
-            _targetPitch = Mathf.Clamp(_targetPitch - md.y, minPitch, maxPitch);
+            _fpActive = fp;
+            ShowBody(!fp);
+            _cam.nearClipPlane = fp ? fpNearClip : _baseNear;
+            _eye = target.position + Vector3.up * eyeHeight;
+            if (!fp) { _pivot = target.position + Vector3.up * pivotHeight; _currentDistance = Mathf.Min(_currentDistance, 0.8f); }
         }
+        float pMin = fp ? fpMinPitch : minPitch, pMax = fp ? fpMaxPitch : maxPitch;
+
+        // ── Orbit input from the target's PlayerInputReader (mouse ignored while the cursor is
+        //    free for UI; the gamepad stick always works) ──
+        if (_showcase)
+        {
+            float front = target.eulerAngles.y + 180f;
+            _targetYaw = _yaw + Mathf.DeltaAngle(_yaw, front);
+            _targetPitch = 6f;
+        }
+        else if (_input != null && (Cursor.lockState == CursorLockMode.Locked || _input.LookFromGamepad))
+        {
+            Vector2 md = _input.ReadLookDegrees(dt, lookSensitivity);
+            _targetYaw += md.x;
+            _targetPitch -= md.y;
+        }
+        _targetPitch = Mathf.Clamp(_targetPitch, pMin, pMax);
 
         float w = Mathf.Lerp(soberLookResponse, wastedLookResponse, d);
         float z = Mathf.Lerp(1f, wastedLookDampingRatio, d);
@@ -155,8 +273,11 @@ public class ThirdPersonCamera : MonoBehaviour
             remaining -= h;
         }
 
-        // ── Pivot follows the body (and a little of its lean) ──
         Vector3 lean = (_drunk != null && !fallen) ? _drunk.LeanWorld : Vector3.zero;
+        if (_fpBody != null) { _fpBody.Active = fp; _fpBody.View = transform; }
+        if (fp) { FirstPersonView(dt, d, lean); return; }
+
+        // ── Pivot follows the body (and a little of its lean) ──
         Vector3 desiredPivot = target.position + Vector3.up * pivotHeight + lean * leanFollow;
         float follow = Mathf.Lerp(soberFollow, wastedFollow, d);
         _pivot = Vector3.Lerp(_pivot, desiredPivot, 1f - Mathf.Exp(-follow * dt));
@@ -169,10 +290,10 @@ public class ThirdPersonCamera : MonoBehaviour
         float wanderPitch = (Mathf.PerlinNoise(47.7f, _gazeT) * 2f - 1f) * gazeWander * 0.6f * m;
         Quaternion orbit = Quaternion.Euler(_pitch + wanderPitch, _yaw + wanderYaw, 0f);
         // ── Distance + collision ──
-        float wantDistance = fallen ? fallenDistance : distance;
+        float wantDistance = fallen ? fallenDistance : _showcase ? 2.6f : distance;
         _currentDistance = Mathf.Lerp(_currentDistance, wantDistance, 1f - Mathf.Exp(-distanceSmoothing * dt));
 
-        Vector3 shoulder = orbit * Vector3.right * (shoulderOffset + Mathf.Sin(swayPhase) * swayOffset * m);
+        Vector3 shoulder = orbit * Vector3.right * ((_showcase ? 0.8f : shoulderOffset) + Mathf.Sin(swayPhase) * swayOffset * m);
         Vector3 origin = _pivot + ShoulderClearance(_pivot, shoulder);
         Vector3 back = orbit * Vector3.back;
         float camDist = CastDistance(origin, back, _currentDistance);
@@ -198,6 +319,44 @@ public class ThirdPersonCamera : MonoBehaviour
         float breath = Mathf.Sin(Time.time * fovBreathSpeed * Mathf.PI * 2f) * fovBreath * m;
         float targetFov = _baseFov + sprint01 * sprintFovKick + (staggering ? staggerFovKick : 0f) + breath;
         _cam.fieldOfView = Mathf.Lerp(_cam.fieldOfView, targetFov, 1f - Mathf.Exp(-fovSmoothing * dt));
+    }
+
+    /// <summary>
+    /// Eyes on the body: they ride the lean (the body pivots at the feet), the view rolls with it and
+    /// rocks with the sway rhythm. All drunk motion is scaled by <see cref="motionScale"/>.
+    /// </summary>
+    void FirstPersonView(float dt, float d, Vector3 lean)
+    {
+        float m = motionScale * d;
+        float swayPhase = _drunk != null ? _drunk.SwayPhase : 0f;
+        Vector3 wantEye;
+        if (_fpBody != null)
+        {
+            // The real eyes on the posed body (lean, walk, loll); motionScale pulls them back toward the capsule.
+            Vector3 still = target.position + Vector3.up * eyeHeight;
+            wantEye = still + (_fpBody.EyePoint - still) * Mathf.Lerp(0.3f, 1f, motionScale);
+        }
+        else wantEye = target.position + Vector3.up * eyeHeight + lean * (eyeLeanShift * Mathf.Lerp(0.3f, 1f, motionScale));
+        _eye = Vector3.Lerp(_eye, wantEye, 1f - Mathf.Exp(-30f * dt));
+
+        _gazeT += dt * 0.25f;
+        float wanderYaw = (Mathf.PerlinNoise(_gazeT, 11.3f) * 2f - 1f) * gazeWander * m;
+        float wanderPitch = (Mathf.PerlinNoise(47.7f, _gazeT) * 2f - 1f) * gazeWander * 0.6f * m;
+        Quaternion look = Quaternion.Euler(_pitch + wanderPitch, _yaw + wanderYaw, 0f);
+
+        float lateral = Vector3.Dot(lean, look * Vector3.right);
+        float targetRoll = (-lateral * fpMaxRoll + Mathf.Sin(swayPhase + 0.8f) * fpSwayRoll * d) * motionScale;
+        _roll = Mathf.Lerp(_roll, targetRoll, 1f - Mathf.Exp(-8f * dt));
+
+        Vector3 pos = _eye;
+        _shake = Mathf.MoveTowards(_shake, 0f, shakeDecay * _shake * dt + 0.01f * dt);
+        if (_shake > 0.001f) pos += (look * new Vector3(Random.Range(-1f, 1f), Random.Range(-1f, 1f), 0f)) * (_shake * 0.5f * motionScale);
+        transform.SetPositionAndRotation(pos, look * Quaternion.Euler(0f, 0f, _roll));
+
+        float speed = 0f;
+        if (_targetRb != null) { Vector3 v = _targetRb.linearVelocity; v.y = 0f; speed = v.magnitude; }
+        float sprint01 = _player != null ? _player.Sprint01(speed) : 0f;
+        _cam.fieldOfView = Mathf.Lerp(_cam.fieldOfView, _baseFov + sprint01 * sprintFovKick, 1f - Mathf.Exp(-fovSmoothing * dt));
     }
 
     /// <summary>Shorten the shoulder offset if a wall is right beside the player.</summary>
