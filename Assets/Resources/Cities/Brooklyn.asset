@@ -118,3 +118,6 @@ MonoBehaviour:
   - RIVERSIDE
   meetingBarName: THE DIVE
   accentStool: Int_TapedStool
+  stoolVariants:
+  - Int_WornStool
+  - Int_IntactStool

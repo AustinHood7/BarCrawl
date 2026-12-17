@@ -1022,13 +1022,25 @@ public partial class CityGenerator : MonoBehaviour
         MenuBoardText(row, boardPos + new Vector3(0f, 0f, 0.04f), new Vector2(1.3f, 0.82f));
 
         int stools = Mathf.Max(2, Mathf.FloorToInt(L / 0.8f));
+        int variant = 0;
+        var variants = Theme.stoolVariants;
         for (int i = 0; i < stools; i++)
         {
             var at = new Vector3(cx - L * 0.5f + (i + 0.5f) * L / stools, 0.03f, counterZ + 0.8f);
-            // The row runs right to left when viewed from the entrance.
-            string stool = i == 1 && !string.IsNullOrEmpty(Theme.accentStool) && Kit(Theme.accentStool) != null
-                ? Theme.accentStool : "Int_Stool";
-            if (!KitAt(row, stool, at, Face.Front, Vector3.one, furniture))
+            // Right to left from the entrance. Keep cosmetic variation off the layout RNG.
+            string stool = i == 1 ? Theme.accentStool : null;
+            float yaw = 0f;
+            if (string.IsNullOrEmpty(stool) && variants != null && variants.Length > 0)
+            {
+                stool = variants[variant++ % variants.Length];
+                yaw = i < 2 ? -12f : 17f;
+            }
+            if (string.IsNullOrEmpty(stool) || Kit(stool) == null)
+            {
+                stool = "Int_Stool";
+                yaw = 0f;
+            }
+            if (!KitAt(row, stool, at, Quaternion.Euler(0f, yaw, 0f), Vector3.one, furniture))
                 ColliderCapsule(row, at + Vector3.up * 0.4f, 0.2f, 0.8f);
         }
 

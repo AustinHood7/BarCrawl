@@ -135,6 +135,8 @@ public class CityTheme : ScriptableObject
     public string meetingBarName = "THE LOCAL";
     [Tooltip("Optional interior kit name for one distinctive stool, second from the right.")]
     public string accentStool;
+    [Tooltip("Repeat these interior kit names from right to left, skipping the accent stool. Empty uses the stock stool.")]
+    public string[] stoolVariants;
 
     // ─────────────────────────── presets ───────────────────────────
 
@@ -288,6 +290,7 @@ public class CityTheme : ScriptableObject
         t.barNames = new[] { "THE NAVY YARD", "BODEGA BAR", "PIER 9", "BRICK HOUSE", "THE WAREHOUSE", "WATER TOWER", "THE STOOP", "BOARDWALK", "THE G LINE", "DIVE", "RIVERSIDE" };
         t.meetingBarName = "THE DIVE";
         t.accentStool = "Int_TapedStool";
+        t.stoolVariants = new[] { "Int_WornStool", "Int_IntactStool" };
         return t;
     }
 
