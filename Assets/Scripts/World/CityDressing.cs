@@ -10,16 +10,17 @@ using UnityEngine;
 ///
 /// Runs from <see cref="CityLayout.RaiseBuilt"/> at the end of CityGenerator.Generate. Deterministic:
 /// its own System.Random(seed ^ 0x5EED), never the generator's, so every client dresses the same city.
-/// Models come from Resources/CityProps/Street (made by ArtSource/street_props.py); each material slot
-/// is swapped by name for a runtime URP material. Everything is parented under the city root, so it
+/// Models come from Resources/CityProps/Street or CityPropLibrary. Legacy slots
+/// use runtime URP materials. Everything is parented under the city root, so it
 /// is destroyed with the city. Purely local scenery: nothing here is networked.
 /// </summary>
 public static class CityDressing
 {
-    const string Folder = "CityProps/Street/";
+    const string Folder = "Street/";
     const int SeedSalt = 0x5EED;
 
-    static readonly Dictionary<string, GameObject> Models = new();
+    static readonly Dictionary<string, CityPropLibrary.Prop> Models = new();
+    static readonly HashSet<GameObject> OwnCollision = new();
     static readonly Dictionary<string, Material> Mats = new();
 
     static CityLayout _L;
@@ -37,6 +38,8 @@ public static class CityDressing
         _rng = new System.Random(layout.seed ^ SeedSalt);
         _taken.Clear();
         _taken.AddRange(layout.occupied);
+        Models.Clear();
+        OwnCollision.Clear();
         _count = 0;
         try
         {
@@ -63,6 +66,7 @@ public static class CityDressing
         finally
         {
             _L = null;
+            OwnCollision.Clear();
             _group = null;
         }
     }
@@ -660,25 +664,20 @@ public static class CityDressing
     /// <summary>Instantiates a street prop at a root-local position. Falls back to nothing if the model is missing.</summary>
     static GameObject Place(string model, Vector3 pos, Quaternion rot, System.Func<string, Material> overrides = null, bool collider = false)
     {
-        if (!Models.TryGetValue(model, out var prefab) || prefab == null)
-            Models[model] = prefab = Resources.Load<GameObject>(Folder + model);
+        if (!Models.TryGetValue(model, out var prefab))
+            Models[model] = prefab = CityPropLibrary.Load(Folder + model);
         if (prefab == null) return null;
 
-        var go = Object.Instantiate(prefab, _group, false);
+        var go = Object.Instantiate(prefab.prefab, _group, false);
         go.name = model;
         go.transform.localPosition = pos;
         go.transform.localRotation = rot;
-        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        if (prefab.OwnsCollision) OwnCollision.Add(go);
+        foreach (var r in go.GetComponentsInChildren<Renderer>(prefab.Authored))
         {
-            var mats = r.sharedMaterials;
-            for (int i = 0; i < mats.Length; i++)
-            {
-                string slot = mats[i] != null ? mats[i].name.Replace(" (Instance)", "") : "";
-                mats[i] = (overrides != null ? overrides(slot) : null) ?? SlotMaterial(slot);
-            }
-            r.sharedMaterials = mats;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            _L.staticObjects?.Add(r.gameObject);
+            prefab.Apply(r, slot => overrides?.Invoke(slot) ?? SlotMaterial(slot));
+            if (!prefab.Authored) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            if (!prefab.Individual) _L.staticObjects?.Add(r.gameObject);
         }
         if (collider) BoxCollider(go);
         _count++;
@@ -747,7 +746,7 @@ public static class CityDressing
     /// <summary>Box collider fitted to the prop's mesh (optionally shrunk, for soft things like bags and bushes).</summary>
     static void BoxCollider(GameObject go, float shrink = 1f)
     {
-        if (go == null) return;
+        if (go == null || OwnCollision.Contains(go)) return;
         var mf = go.GetComponentInChildren<MeshFilter>();
         if (mf == null || mf.sharedMesh == null) return;
         var b = mf.sharedMesh.bounds;
@@ -761,7 +760,7 @@ public static class CityDressing
 
     static void AddCapsule(GameObject go, Vector3 localCenter, float radius, float height)
     {
-        if (go == null) return;
+        if (go == null || OwnCollision.Contains(go)) return;
         var c = go.AddComponent<CapsuleCollider>();
         c.center = localCenter;
         c.radius = radius;

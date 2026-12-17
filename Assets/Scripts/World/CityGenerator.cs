@@ -130,7 +130,7 @@ public partial class CityGenerator : MonoBehaviour
     void Occupy(Transform space, Vector3 local) => _layoutOccupied.Add(space.TransformPoint(local));
     readonly Dictionary<string, Material> _mats = new();
     readonly List<GameObject> _hidden = new();
-    readonly Dictionary<string, GameObject> _propModels = new();
+    readonly Dictionary<string, CityPropLibrary.Prop> _propModels = new();
     readonly Dictionary<string, KitPart> _kit = new();
     readonly Dictionary<Transform, Dictionary<Material, List<CombineInstance>>> _batches = new();
     readonly List<Mesh> _meshes = new();          // generated at runtime; destroyed in Clear
@@ -360,6 +360,9 @@ public partial class CityGenerator : MonoBehaviour
         _patronSpots.Clear();
         _lots.Clear();
         _static.Clear();
+        _kit.Clear();
+        _propModels.Clear();
+        _ownCollision.Clear();
         _occupied.Clear();
         _batches.Clear();
         foreach (var m in _meshes) if (m != null) { if (Application.isPlaying) Destroy(m); else DestroyImmediate(m); }
@@ -1006,12 +1009,12 @@ public partial class CityGenerator : MonoBehaviour
             "BottleClear" => Mat(new Color(0.6f, 0.7f, 0.75f), 0.95f, new Color(0.15f, 0.18f, 0.2f)),
             _ => metal,
         };
-        KitAt(row, "Int_BarCounter", new Vector3(cx, 0.03f, counterZ), Face.Front, new Vector3(L / 4f, 1f, 1f), furniture);
-        ColliderBox(row, new Vector3(cx, 0.55f, counterZ), new Vector3(L + 0.1f, 1.1f, 0.8f));
+        if (!KitAt(row, "Int_BarCounter", new Vector3(cx, 0.03f, counterZ), Face.Front, new Vector3(L / 4f, 1f, 1f), furniture))
+            ColliderBox(row, new Vector3(cx, 0.55f, counterZ), new Vector3(L + 0.1f, 1.1f, 0.8f));
         KitAt(row, "Int_Taps", new Vector3(cx - L * 0.25f, 1.11f, counterZ + 0.05f), Face.Front, Vector3.one, furniture);
         float backZ = -depth + t + 0.26f, backScale = Mathf.Min(1f, (inner - 0.3f) / 3.7f);
-        KitAt(row, "Int_BackBar", new Vector3(cx, 0.03f, backZ), Face.Front, new Vector3(backScale, 1f, 1f), furniture);
-        ColliderBox(row, new Vector3(cx, 0.95f, backZ), new Vector3(3.7f * backScale, 1.9f, 0.5f));
+        if (!KitAt(row, "Int_BackBar", new Vector3(cx, 0.03f, backZ), Face.Front, new Vector3(backScale, 1f, 1f), furniture))
+            ColliderBox(row, new Vector3(cx, 0.95f, backZ), new Vector3(3.7f * backScale, 1.9f, 0.5f));
 
         // The menu on the wall above the back bar, readable from the counter.
         Vector3 boardPos = new Vector3(cx, 2.5f, -depth + t);
@@ -1022,8 +1025,8 @@ public partial class CityGenerator : MonoBehaviour
         for (int i = 0; i < stools; i++)
         {
             var at = new Vector3(cx - L * 0.5f + (i + 0.5f) * L / stools, 0.03f, counterZ + 0.8f);
-            KitAt(row, "Int_Stool", at, Face.Front, Vector3.one, furniture);
-            ColliderCapsule(row, at + Vector3.up * 0.4f, 0.2f, 0.8f);
+            if (!KitAt(row, "Int_Stool", at, Face.Front, Vector3.one, furniture))
+                ColliderCapsule(row, at + Vector3.up * 0.4f, 0.2f, 0.8f);
         }
 
         // A couple of tables in the front room, clear of the door.
@@ -1034,8 +1037,8 @@ public partial class CityGenerator : MonoBehaviour
                 int g = _patronSpots.Count;
                 PatronSpot(row, at + new Vector3(-0.75f, 0f, 0f), Vector3.right, g);
                 PatronSpot(row, at + new Vector3(0.75f, 0f, 0f), Vector3.left, g);
-                KitAt(row, "Int_Table", at, Face.Front, Vector3.one, furniture);
-                ColliderCapsule(row, at + Vector3.up * 0.4f, 0.43f, 0.8f);
+                if (!KitAt(row, "Int_Table", at, Face.Front, Vector3.one, furniture))
+                    ColliderCapsule(row, at + Vector3.up * 0.4f, 0.43f, 0.8f);
                 KitAt(row, "Int_Chair", at + new Vector3(0f, 0f, 0.7f), Face.Back, Vector3.one, furniture);
                 KitAt(row, "Int_Chair", at + new Vector3(0f, 0f, -0.7f), Face.Front, Vector3.one, furniture);
             }
@@ -1550,95 +1553,127 @@ public partial class CityGenerator : MonoBehaviour
 
     bool HasModel(string name) => LoadModel(name) != null;
 
-    GameObject LoadModel(string name)
+    readonly HashSet<GameObject> _ownCollision = new();
+
+    CityPropLibrary.Prop LoadModel(string name)
     {
         if (!useModelProps) return null;
         if (!_propModels.TryGetValue(name, out var prefab))
-            _propModels[name] = prefab = Resources.Load<GameObject>($"{propsFolder}/{name}");
+            _propModels[name] = prefab = CityPropLibrary.Load(name, propsFolder);
         return prefab;
     }
 
     /// <summary>
     /// Instantiates a prop model, or returns null if it isn't available (callers fall back to primitives).
-    /// Each material slot is swapped by name (Paint, Metal, Bulb, ...) for one of our runtime materials,
+    /// Unless opted into the library, each material slot is swapped by name (Paint, Metal, Bulb, ...) for one of our runtime materials,
     /// so themes and per-car paint work. Visual only: never draws from the RNG.
     /// </summary>
     GameObject Model(string name, Transform p, Vector3 pos, Quaternion rot, System.Func<string, Material> slotMaterial, float scale = 1f)
     {
         var prefab = LoadModel(name);
         if (prefab == null) return null;
-        var go = Instantiate(prefab, p, false);
+        var go = Instantiate(prefab.prefab, p, false);
         go.name = name;
         go.transform.localPosition = pos;
         go.transform.localRotation = rot;
-        go.transform.localScale = Vector3.one * scale;
-        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        go.transform.localScale = (prefab.Authored ? go.transform.localScale : Vector3.one) * scale;
+        if (prefab.OwnsCollision) _ownCollision.Add(go);
+        foreach (var r in go.GetComponentsInChildren<Renderer>(prefab.Authored))
         {
-            var mats = r.sharedMaterials;
-            for (int i = 0; i < mats.Length; i++)
-            {
-                var m = slotMaterial(mats[i] != null ? mats[i].name : "");
-                if (m != null) mats[i] = m;
-            }
-            r.sharedMaterials = mats;
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            prefab.Apply(r, slotMaterial);
+            if (!prefab.Authored) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            if (prefab.Authored && !prefab.Individual) _static.Add(r.gameObject);
         }
-        _static.Add(go);
+        if (!prefab.Authored) _static.Add(go);
         _count++;
         return go;
     }
 
     // ─────────────────────────── building kit (Resources/CityProps/Building) ───────────────────────────
 
-    /// <summary>A kit mesh and the names of its material slots, one per submesh.</summary>
-    class KitPart { public Mesh mesh; public string[] slots; public Matrix4x4 local; }
+    class KitPart
+    {
+        public CityPropLibrary.Prop prop;
+        public readonly List<KitSurface> surfaces = new();
+    }
+
+    struct KitSurface
+    {
+        public Mesh mesh;
+        public int index;
+        public Material original;
+        public string slot;
+        public Matrix4x4 local;
+    }
 
     KitPart Kit(string name)
     {
         if (!useModelProps) return null;
         if (_kit.TryGetValue(name, out var part)) return part;
-        part = null;
-        var prefab = Resources.Load<GameObject>($"{propsFolder}/{(name.StartsWith("Int_") ? "Interior" : "Building")}/{name}");
-        var mf = prefab != null ? prefab.GetComponentInChildren<MeshFilter>() : null;
-        var mr = mf != null ? mf.GetComponent<MeshRenderer>() : null;
-        if (mf != null && mf.sharedMesh != null && mr != null)
+        string key = (name.StartsWith("Int_") ? "Interior/" : "Building/") + name;
+        var prop = CityPropLibrary.Load(key, propsFolder);
+        if (prop == null) return _kit[name] = null;
+        part = new KitPart { prop = prop };
+        if (prop.Individual) return _kit[name] = part;
+        var root = prop.prefab.transform;
+        foreach (var mf in root.GetComponentsInChildren<MeshFilter>())
         {
+            var mr = mf.GetComponent<MeshRenderer>();
+            var mesh = mf.sharedMesh;
+            if (mesh == null || mr == null || !mr.enabled) continue;
             var mats = mr.sharedMaterials;
-            var slots = new string[mats.Length];
-            for (int i = 0; i < mats.Length; i++) slots[i] = mats[i] != null ? mats[i].name : "";
-            part = new KitPart { mesh = mf.sharedMesh, slots = slots, local = prefab.transform.worldToLocalMatrix * mf.transform.localToWorldMatrix };
+            var local = root.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+            if (prop.Authored) local = Matrix4x4.Scale(root.localScale) * local;
+            for (int i = 0; i < mesh.subMeshCount; i++)
+            {
+                var mat = mats.Length == 0 ? null : mats[Mathf.Min(i, mats.Length - 1)];
+                part.surfaces.Add(new KitSurface { mesh = mesh, index = i, original = mat,
+                    slot = CityPropLibrary.Slot(mat), local = local });
+            }
+            if (!prop.Authored) break; // Legacy kit exports use only their first mesh.
         }
-        _kit[name] = part;
-        return part;
+        return _kit[name] = part.surfaces.Count > 0 ? part : null;
     }
 
-    void KitAt(Transform space, string name, Vector3 pos, Face face, Vector3 scale, System.Func<string, Material> slot) =>
+    // Return true only when a separate prefab supplies its own collision.
+    bool KitAt(Transform space, string name, Vector3 pos, Face face, Vector3 scale, System.Func<string, Material> slot) =>
         KitAt(space, name, pos, FaceRot(face), scale, slot);
 
-    void KitAt(Transform space, string name, Vector3 pos, Quaternion rot, Vector3 scale, System.Func<string, Material> slot)
+    bool KitAt(Transform space, string name, Vector3 pos, Quaternion rot, Vector3 scale, System.Func<string, Material> slot)
     {
         var k = Kit(name);
-        if (k != null) AddKit(space, k, Matrix4x4.TRS(pos, rot, scale), slot);
+        if (k == null) return false;
+        AddKit(space, k, Matrix4x4.TRS(pos, rot, scale), slot);
+        return k.prop.OwnsCollision;
     }
 
     /// <summary>Queues a kit mesh in <paramref name="space"/>'s local frame; FlushBatches merges each (space, material) into one mesh.</summary>
     /// <remarks>With <paramref name="glassData"/>, the "Glass" submesh is merged separately and every vertex gets that colour (the interior shader's per-window seed/mode).</remarks>
     void AddKit(Transform space, KitPart k, Matrix4x4 m, System.Func<string, Material> slot, Color? glassData = null)
     {
-        if (!_batches.TryGetValue(space, out var byMat)) _batches[space] = byMat = new Dictionary<Material, List<CombineInstance>>();
-        int n = Mathf.Min(k.mesh.subMeshCount, k.slots.Length);
-        for (int i = 0; i < n; i++)
+        if (k.prop.Individual)
         {
-            var mat = slot(k.slots[i]);
+            var go = Instantiate(k.prop.prefab, space, false);
+            go.transform.localPosition = m.GetColumn(3);
+            go.transform.localRotation = m.rotation;
+            go.transform.localScale = Vector3.Scale(go.transform.localScale, m.lossyScale);
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true)) k.prop.Apply(r, slot);
+            _count++;
+            return;
+        }
+        if (!_batches.TryGetValue(space, out var byMat)) _batches[space] = byMat = new();
+        foreach (var surface in k.surfaces)
+        {
+            var mat = k.prop.Resolve(surface.original, surface.slot, slot);
             if (mat == null) continue;
-            if (glassData.HasValue && k.slots[i] == "Glass")
+            if (glassData.HasValue && surface.slot == "Glass" && k.prop.Procedural(surface.slot))
             {
                 if (!_glass.TryGetValue(space, out var gl)) _glass[space] = gl = new List<GlassPiece>();
-                gl.Add(new GlassPiece { mesh = k.mesh, sub = i, m = m * k.local, data = glassData.Value, mat = mat });
+                gl.Add(new GlassPiece { mesh = surface.mesh, sub = surface.index, m = m * surface.local, data = glassData.Value, mat = mat });
                 continue;
             }
             if (!byMat.TryGetValue(mat, out var list)) byMat[mat] = list = new List<CombineInstance>();
-            list.Add(new CombineInstance { mesh = k.mesh, subMeshIndex = i, transform = m * k.local });
+            list.Add(new CombineInstance { mesh = surface.mesh, subMeshIndex = surface.index, transform = m * surface.local });
         }
     }
 
@@ -1732,14 +1767,16 @@ public partial class CityGenerator : MonoBehaviour
         return t;
     }
 
-    static void Capsule(GameObject go, Vector3 center, float radius, float height)
+    void Capsule(GameObject go, Vector3 center, float radius, float height)
     {
+        if (_ownCollision.Contains(go)) return;
         var c = go.AddComponent<CapsuleCollider>();
         c.center = center; c.radius = radius; c.height = height;
     }
 
-    static void Box(GameObject go, Vector3 center, Vector3 size)
+    void Box(GameObject go, Vector3 center, Vector3 size)
     {
+        if (_ownCollision.Contains(go)) return;
         var c = go.AddComponent<BoxCollider>();
         c.center = center; c.size = size;
     }

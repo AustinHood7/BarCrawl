@@ -85,7 +85,7 @@ public class TrafficSystem : MonoBehaviour
     static TrafficSystem _instance;
 
     // Shared visuals.
-    GameObject _carModel;
+    CityPropLibrary.Prop _carModel;
     readonly Dictionary<string, Material> _mats = new();
 
     void Awake()
@@ -307,32 +307,26 @@ public class TrafficSystem : MonoBehaviour
         car.tail.EnableKeyword("_EMISSION");
         car.tail.SetColor("_EmissionColor", new Color(0.8f, 0.05f, 0.03f));
 
-        if (_carModel == null) _carModel = Resources.Load<GameObject>("CityProps/Car");
+        if (_carModel == null) _carModel = CityPropLibrary.Load("Car");
         if (_carModel != null)
         {
-            var model = Instantiate(_carModel, go.transform, false);
+            var model = Instantiate(_carModel.prefab, go.transform, false);
             model.name = "Body";
             Material paintMat = SharedMat("Paint" + paint, paint, 0.6f, paint * 0.07f);   // a faint lift so the colour reads at night
-            foreach (var r in model.GetComponentsInChildren<MeshRenderer>())
+            foreach (var r in model.GetComponentsInChildren<MeshRenderer>(_carModel.Authored))
             {
-                var mats = r.sharedMaterials;
-                for (int k = 0; k < mats.Length; k++)
+                _carModel.Apply(r, slot => slot switch
                 {
-                    string slot = mats[k] != null ? mats[k].name.Replace(" (Instance)", "") : "";
-                    mats[k] = slot switch
-                    {
-                        "Paint" => paintMat,
-                        "Glass" => SharedMat("Glass", new Color(0.14f, 0.18f, 0.24f), 0.9f),
-                        "Tire" => SharedMat("Tire", new Color(0.03f, 0.03f, 0.03f), 0.2f),
-                        "Chrome" => SharedMat("Chrome", new Color(0.6f, 0.6f, 0.62f), 0.85f),
-                        "Plate" => SharedMat("Plate", new Color(0.85f, 0.85f, 0.8f), 0.3f),
-                        "HeadLight" => SharedMat("HeadLight", new Color(0.9f, 0.9f, 0.8f), 0.5f, new Color(2.5f, 2.4f, 2f)),
-                        "TailLight" => car.tail,
-                        _ => SharedMat("Trim", new Color(0.16f, 0.16f, 0.18f), 0.4f),
-                    };
-                }
-                r.sharedMaterials = mats;
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    "Paint" => paintMat,
+                    "Glass" => SharedMat("Glass", new Color(0.14f, 0.18f, 0.24f), 0.9f),
+                    "Tire" => SharedMat("Tire", new Color(0.03f, 0.03f, 0.03f), 0.2f),
+                    "Chrome" => SharedMat("Chrome", new Color(0.6f, 0.6f, 0.62f), 0.85f),
+                    "Plate" => SharedMat("Plate", new Color(0.85f, 0.85f, 0.8f), 0.3f),
+                    "HeadLight" => SharedMat("HeadLight", new Color(0.9f, 0.9f, 0.8f), 0.5f, new Color(2.5f, 2.4f, 2f)),
+                    "TailLight" => car.tail,
+                    _ => SharedMat("Trim", new Color(0.16f, 0.16f, 0.18f), 0.4f),
+                });
+                if (!_carModel.Authored) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             }
         }
         else
@@ -361,9 +355,12 @@ public class TrafficSystem : MonoBehaviour
         CityLightCuller.Register(l);
 
         // Solid to players (a kinematic body pushes them; the knock-down comes from CheckHits).
-        var col = go.AddComponent<BoxCollider>();
-        col.center = new Vector3(0f, 0.75f, 0f);
-        col.size = new Vector3(1.9f, 1.4f, 4.4f);
+        if (_carModel == null || !_carModel.OwnsCollision)
+        {
+            var col = go.AddComponent<BoxCollider>();
+            col.center = new Vector3(0f, 0.75f, 0f);
+            col.size = new Vector3(1.9f, 1.4f, 4.4f);
+        }
         var rb = go.AddComponent<Rigidbody>();
         rb.isKinematic = true;
         rb.interpolation = RigidbodyInterpolation.Interpolate;

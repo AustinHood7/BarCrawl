@@ -175,22 +175,20 @@ public class GrabbableProp : NetworkBehaviour
         var visual = new GameObject("Visual").transform;
         visual.SetParent(transform, false);
         _visual = visual;
-        var model = _spec.model != null ? Resources.Load<GameObject>("CityProps/" + _spec.model) : null;
+        var model = _spec.model != null ? CityPropLibrary.Load(_spec.model) : null;
         if (model != null)
         {
-            var go = Instantiate(model, visual, false);
-            foreach (var r in go.GetComponentsInChildren<Renderer>())
-            {
-                var mats = r.sharedMaterials;
-                for (int i = 0; i < mats.Length; i++)
-                    mats[i] = CityDressing.PropMaterial(mats[i] != null ? mats[i].name.Replace(" (Instance)", "") : "");
-                r.sharedMaterials = mats;
-            }
+            var go = Instantiate(model.prefab, visual, false);
+            foreach (var r in go.GetComponentsInChildren<Renderer>(model.Authored))
+                model.Apply(r, CityDressing.PropMaterial);
             // One box around the model (keeps the physics cheap and stable).
-            var b = LocalBounds(go);
-            var box = gameObject.AddComponent<BoxCollider>();
-            box.center = b.center;
-            box.size = b.size;
+            if (!model.OwnsCollision)
+            {
+                var b = LocalBounds(go);
+                var box = gameObject.AddComponent<BoxCollider>();
+                box.center = b.center;
+                box.size = b.size;
+            }
         }
         else BuildPrimitive(visual, (PropKind)_kind.Value);
         // Primitive visuals discard their temporary colliders at end of frame.

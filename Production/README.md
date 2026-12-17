@@ -42,3 +42,5 @@ Use [the review template](Review.md). Compare captures without version labels fi
 ## First assignment
 
 Polish The Dive arrival from taxi through first order. Use the [art bible](ArtBible.md) and [reference board](../References/index.html). First pass touches doorway silhouette and lighting only. Preserve navigation, interaction, RNG and network behavior. Compare the entrance from both player views. Confirm the regular DIVE sign is a separate location before moving any lamp. Defer additional venues until the entrance passes.
+
+For textured imports, shared slots and interactive prefab setup, see [City prop materials](CityProps.md).
