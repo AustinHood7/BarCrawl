@@ -13,4 +13,10 @@ MonoBehaviour:
   m_Name: Library
   m_EditorClassIdentifier: Assembly-CSharp::CityPropLibrary
   shared: []
-  props: []
+  props:
+  - key: Interior/Int_TapedStool
+    prefab: {fileID: 925791400369083161, guid: d32d16d627857af409430b0ff2758d07, type: 3}
+    individual: 0
+    ownsCollision: 0
+    proceduralSlots: []
+    overrides: []

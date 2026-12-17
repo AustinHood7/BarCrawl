@@ -1025,7 +1025,10 @@ public partial class CityGenerator : MonoBehaviour
         for (int i = 0; i < stools; i++)
         {
             var at = new Vector3(cx - L * 0.5f + (i + 0.5f) * L / stools, 0.03f, counterZ + 0.8f);
-            if (!KitAt(row, "Int_Stool", at, Face.Front, Vector3.one, furniture))
+            // The row runs right to left when viewed from the entrance.
+            string stool = i == 1 && !string.IsNullOrEmpty(Theme.accentStool) && Kit(Theme.accentStool) != null
+                ? Theme.accentStool : "Int_Stool";
+            if (!KitAt(row, stool, at, Face.Front, Vector3.one, furniture))
                 ColliderCapsule(row, at + Vector3.up * 0.4f, 0.2f, 0.8f);
         }
 

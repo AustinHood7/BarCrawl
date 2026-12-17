@@ -59,6 +59,8 @@ public static class CityPropTests
         {
             library.props = props;
             library.shared = shared;
+            // Edit-mode generators don't reliably receive OnDestroy. Their city is a separate root.
+            if (root.TryGetComponent<CityGenerator>(out var generator)) generator.Clear();
             Object.DestroyImmediate(root);
             Check(AssetDatabase.DeleteAsset(dir), "Scratch cleanup failed");
         }
@@ -150,6 +152,7 @@ public static class CityPropTests
         {
             library.props = originalProps;
             library.shared = originalShared;
+            if (root.TryGetComponent<CityGenerator>(out var generator)) generator.Clear();
             Object.DestroyImmediate(root);
             Object.DestroyImmediate(fixture);
             Object.DestroyImmediate(paint);

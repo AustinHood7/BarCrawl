@@ -4,3 +4,4 @@ Street props,ArtSource/street_props.py,Assets/Resources/CityProps/Street,existin
 Character,ArtSource/character.py,Assets/Characters/Lanky,existing,verify before redistribution,Verify rig and both camera views
 Animations,Mixamo,Assets/Characters/Mixamo,existing,check source terms,Inspect retargeting and root motion
 UI icons,ArtSource/ui_icons.py,Assets/Resources/UI/Icons,existing,verify before redistribution,Check small scale contrast
+Taped stool,ArtSource/TapedStool/Meshy.glb,Assets/Art/CityProps/TapedStool/TapedStool.prefab,integrated,Meshy Pro task 01a2836c-f6fe-71c7-8133-73898054f030 verify before redistribution,Reference.png from HandPaintedDiveSimplified via imagegen; Blender 5.3 build.py; 0.79m floor pivot; 3060 triangles; 2K URP; Brooklyn static capsule
