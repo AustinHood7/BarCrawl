@@ -368,18 +368,14 @@ static class FirstPersonPlayTest
         LogHands("guard"); Shot(cam, "Logs/fp_guard.png");
         yield return 0.3f;
 
-        // Arms-only body: the copies drawn, the real body shadows-only.
-        int armsOn = 0, armsTris = 0, bodyVisible = 0;
-        foreach (var r in np.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-        {
-            if (r.name.StartsWith(FirstPersonBody.ArmsPrefix)) { if (r.enabled) { armsOn++; armsTris += (int)r.sharedMesh.GetIndexCount(0) / 3; for (int k = 1; k < r.sharedMesh.subMeshCount; k++) armsTris += (int)r.sharedMesh.GetIndexCount(k) / 3; } }
-            else if (r.enabled && r.gameObject.activeInHierarchy && r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) bodyVisible++;
-        }
-        Log($"arms-only (guard up): {armsOn} arm copies drawn ({armsTris} triangles), {bodyVisible} body renderers still visible (want 0)");
+        // Guard fades in game time, while the editor test uses wall time.
         yield return 3f;
+        double lowerDeadline = Now + 2.0;
+        while (fp.Raised > 0.001f && Now < lowerDeadline) yield return null;
         int idleOn = 0;
         foreach (var r in np.GetComponentsInChildren<SkinnedMeshRenderer>(true)) if (r.name.StartsWith(FirstPersonBody.ArmsPrefix) && r.enabled) idleOn++;
         Log($"idle after the guard: raised {fp.Raised:0.00}, {idleOn} arm copies drawn (want 0)"); Shot(cam, "Logs/fp_idle.png");
+        if (idleOn != 0) throw new InvalidOperationException("First-person arms stayed visible at idle");
 
         // Aim: camera turned 90° right of the body, then a jab: the body should turn to the camera.
         var yawField = typeof(ThirdPersonCamera).GetField("_targetYaw", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -456,6 +452,18 @@ static class FirstPersonPlayTest
             Log($"fists up: active {combat.FistsUp}, synced flag {netp.FistUp}, fist in view {cam.transform.InverseTransformPoint(combat.FistWorld):F2}");
             Shot(cam, "Logs/fp_fists.png");
             var failures = new List<string>();
+            // Sample while guard is held. The automatic guard after a swing may already have faded.
+            int armsOn = 0, armsTris = 0, bodyVisible = 0;
+            foreach (var r in np.GetComponentsInChildren<SkinnedMeshRenderer>())
+            {
+                if (!r.enabled || r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) continue;
+                if (!r.name.StartsWith(FirstPersonBody.ArmsPrefix)) { bodyVisible++; continue; }
+                armsOn++;
+                for (int k = 0; k < r.sharedMesh.subMeshCount; k++)
+                    armsTris += (int)r.sharedMesh.GetIndexCount(k) / 3;
+            }
+            Log($"arms-only (guard up): {armsOn} arm copies drawn ({armsTris} triangles), {bodyVisible} body renderers still visible (want 0)");
+            if (armsTris == 0 || bodyVisible != 0) failures.Add("First-person arms missing or body visible during guard");
             using (var settings = new SerializedObject(combat))
                 Log($"wrist spring={settings.FindProperty("handSpring").floatValue} drag={settings.FindProperty("handDrag").floatValue} acceleration={settings.FindProperty("maxHandAcceleration").floatValue}");
             // Same inward motion from each stance. Short travel is the quick standing variant.
@@ -803,9 +811,11 @@ static class FirstPersonPlayTest
         yawField.SetValue(cam, defender.transform.eulerAngles.y + 180f);
         defender.Play(PedReaction.Watch, Vector3.zero, spot, np.OwnerClientId, 6f, 6f);
         _in.GrabOverride = true;
-        yield return 1.2f;
-        // Let a guard change finish if the sample landed between poses.
-        if (defender.GuardSide == GuardDirection.None) yield return 0.24f;
+        // A defender can counter with a shove, during which guarding is disabled.
+        // Test the actual guarded window instead of sampling a fixed frame.
+        double guardDeadline = Now + 3.0;
+        while ((!np.FistUp || defender.GuardSide == GuardDirection.None) && Now < guardDeadline)
+            yield return null;
         var covered = defender.GuardSide;
         Log($"defender {defender.Id} side={covered} state={defender.Current}");
         if (covered == GuardDirection.None) throw new InvalidOperationException("NPC did not raise guard");

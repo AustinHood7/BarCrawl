@@ -6,18 +6,14 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 /// <summary>
-/// BarCrawl > Character > Swap In Lanky / Preview Lanky
-///
-/// Swap: replaces the "Character" child of Player.prefab (the Mixamo model) with the Blender
-/// character Assets/Characters/Lanky/Lanky.fbx: same PlayerCharacter.controller, its own Humanoid
-/// avatar, root motion off, the old child's extra components copied (FootPlacement), a
-/// CharacterOutfit added, and DrunkCharacterAnimator.animator repointed. Refuses if the avatar
-/// isn't a valid humanoid. Report: Logs/LankySetup.txt.
+/// BarCrawl > Character > Swap In Frat21 / Swap In Lanky changes Player.prefab's
+/// Character child. Both use a Humanoid avatar, the existing controller and FootPlacement.
+/// Only Lanky supports CharacterOutfit. A reload refreshes Lanky assets without changing players.
 ///
 /// Preview: renders Logs/lanky_lineup.png (outfits, retargeted Mixamo clips) and
 /// Logs/lanky_walk.png (the walk cycle from the side).
 ///
-/// Runs once by itself per Version after a script reload (or on leaving Play mode).
+/// Preview and animation setup run once per Version after a reload or on leaving Play mode.
 /// </summary>
 [InitializeOnLoad]
 public static class LankySetup
@@ -44,7 +40,7 @@ public static class LankySetup
         if (AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath) == null) return;
         File.WriteAllText(stamp, Version);
         EnsureFaceMaterial();
-        Swap();
+        // Model choice belongs to the checked-in player prefab, even on first import.
         Preview();
         CharacterAnimationSetup.Menu(); // re-measure with the Lanky walk, whichever setup ran first
     }
@@ -62,6 +58,19 @@ public static class LankySetup
         catch (System.Exception e) { log.AppendLine("FAILED: " + e); }
         Directory.CreateDirectory("Logs");
         File.WriteAllText("Logs/LankySetup.txt", log.ToString());
+        Debug.Log(log.ToString());
+    }
+
+    [MenuItem("BarCrawl/Character/Swap In Frat21")]
+    public static void SwapFrat21()
+    {
+        const string path = "Assets/Characters/Frat21/Frat21.prefab";
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        var avatar = model != null ? model.GetComponent<Animator>()?.avatar : null;
+        if (avatar == null || !avatar.isHuman || !avatar.isValid)
+            throw new System.InvalidOperationException("Frat21 needs a valid Humanoid avatar");
+        var log = new StringBuilder();
+        Install(log, model, avatar, false);
         Debug.Log(log.ToString());
     }
 
@@ -83,12 +92,18 @@ public static class LankySetup
             if (!c.name.StartsWith("__preview")) log.AppendLine($"  clip {c.name}: {c.length:F2}s loop={c.isLooping} human={c.isHumanMotion}");
         if (!avatar.isValid || !avatar.isHuman) { log.AppendLine("!! Avatar is not a valid humanoid; Player.prefab left unchanged."); return; }
 
+        Install(log, model, avatar, true);
+    }
+
+    static void Install(StringBuilder log, GameObject model, Avatar avatar, bool modular)
+    {
+        if (EditorApplication.isPlayingOrWillChangePlaymode) throw new System.InvalidOperationException("Exit Play Mode before swapping");
         var root = PrefabUtility.LoadPrefabContents(PrefabPath);
         try
         {
             var old = root.transform.Find("Character");
             var oldAnim = old != null ? old.GetComponent<Animator>() : null;
-            if (old != null && PrefabUtility.GetCorrespondingObjectFromOriginalSource(old.gameObject) == model)
+            if (old != null && PrefabUtility.GetCorrespondingObjectFromSource(old.gameObject) == model)
             {
                 // Already swapped: refresh settings in place (no instantiate / destroy).
                 var cur = old.GetComponent<Animator>() ?? old.gameObject.AddComponent<Animator>();
@@ -96,9 +111,9 @@ public static class LankySetup
                 cur.applyRootMotion = false;
                 if (cur.runtimeAnimatorController == null) cur.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(ControllerPath);
                 if (old.GetComponent<FootPlacement>() == null) old.gameObject.AddComponent<FootPlacement>();
-                if (old.GetComponent<CharacterOutfit>() == null) old.gameObject.AddComponent<CharacterOutfit>();
+                if (modular && old.GetComponent<CharacterOutfit>() == null) old.gameObject.AddComponent<CharacterOutfit>();
                 PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
-                log.AppendLine("Player.prefab already uses Lanky; settings refreshed in place.");
+                log.AppendLine($"Player.prefab already uses {model.name}; settings refreshed in place.");
                 return;
             }
 
@@ -125,7 +140,7 @@ public static class LankySetup
             {
                 foreach (var comp in old.GetComponents<Component>())
                 {
-                    if (comp is Transform || comp is Animator || comp == null) continue;
+                    if (comp is Transform || comp is Animator || comp is CharacterOutfit || comp == null) continue;
                     if (go.GetComponent(comp.GetType()) != null) continue;
                     UnityEditorInternal.ComponentUtility.CopyComponent(comp);
                     UnityEditorInternal.ComponentUtility.PasteComponentAsNew(go);
@@ -133,7 +148,7 @@ public static class LankySetup
                 }
             }
             if (go.GetComponent<FootPlacement>() == null) go.AddComponent<FootPlacement>();
-            if (go.GetComponent<CharacterOutfit>() == null) go.AddComponent<CharacterOutfit>();
+            if (modular && go.GetComponent<CharacterOutfit>() == null) go.AddComponent<CharacterOutfit>();
             foreach (var smr in go.GetComponentsInChildren<SkinnedMeshRenderer>(true)) smr.updateWhenOffscreen = false;
 
             // Repoint any reference to the old Animator / Character transform.
@@ -165,7 +180,7 @@ public static class LankySetup
                 Object.DestroyImmediate(old.gameObject);
             }
             PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
-            log.AppendLine("Player.prefab: Character = Lanky (PlayerCharacter.controller, CharacterOutfit, FootPlacement).");
+            log.AppendLine($"Player.prefab: Character = {model.name}");
         }
         finally { PrefabUtility.UnloadPrefabContents(root); }
     }

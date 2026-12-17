@@ -190,6 +190,10 @@ static class MovementPlayTest
         _maxLean = Mathf.Max(_maxLean, _dp.LeanAmount);
         _leanSum += _dp.LeanAmount; _leanN++;
         if (_pc.IsFallen) { _fell = true; _ragdoll |= _pc.FallRagdolls; }
+        if (step.wall && Mathf.Abs(_wall.transform.InverseTransformPoint(_np.transform.position).x) < 0.5f && rel.z >= 45f)
+        {
+            throw new InvalidOperationException($"Player crossed the test wall at {t:F2}s (forward {rel.z:F2} m, getting up {_pc.IsGettingUp})");
+        }
 
         // After the input changes away from "forward": stopping (forward speed under 0.3) and alignment to the right.
         bool forwardInput = move == new Vector2(0f, 1f);

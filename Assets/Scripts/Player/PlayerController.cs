@@ -570,9 +570,9 @@ public class PlayerController : MonoBehaviour
                 float minDown = Mathf.Lerp(ragdollMinDownTime, ragdollMinDownTimeWasted, Mathf.InverseLerp(0.4f, 1f, Drunk));
                 if ((_stillTimer >= ragdollStillTime && _fallTimer >= minDown) || _fallTimer >= minDown + 3f)
                 {
-                    // Stand up where the body lies, facing from the hips toward the head.
+                    // Keep the collision-resolved capsule position. Snapping to the hips can put
+                    // the capsule inside a wall and eject it on the far side during get-up.
                     Vector3 p = rag.HipsPosition;
-                    _rb.position = new Vector3(p.x, _rb.position.y, p.z);
                     Vector3 along = rag.HeadPosition - p; along.y = 0f;
                     if (along.sqrMagnitude > 0.01f)
                     {
