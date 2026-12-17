@@ -58,3 +58,8 @@ Thumbs.db
 
 # JetBrains
 .idea/
+
+# Keep the tracked audit baseline. Select later milestone images explicitly.
+/Audit/20??????-??????-???/
+/Assets/~UnityDirMonSyncFile~*
+*.blend[1-9]

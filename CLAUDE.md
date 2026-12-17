@@ -4,16 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-BarCrawl is a Unity 6 (6000.2.8f1) URP **third-person, physics-driven co-op party game** (1–4 players online, solo supported). Players stumble home through a night-time city while drunk; drunk movement is the core mechanic.
+BarCrawl is a Unity 6 (6000.2.8f1) URP **first/third-person, physics-driven co-op party game** (1–4 players online, solo supported). Players stumble home through a night-time city while drunk; drunk movement is the core mechanic.
 
 - Design intent (game loop, rules, substances, controls, principles): `Assets/Docs/GDD.md`
 - Build order, milestones and status: `Assets/Docs/ROADMAP.md`
 
-Locked decisions: third-person camera · online co-op is core (every system must answer "who owns this, and how is it synced?") · HP is separate from balance · HP 0 = unconscious, teammates drag/carry you home · failure ends the night with a scar, never a game over.
+Locked decisions: first-person default, optional third-person camera · online co-op is core (every system must answer "who owns this, and how is it synced?") · HP is separate from balance · HP 0 = unconscious, teammates drag/carry you home · failure ends the night with a scar, never a game over.
 
 ## Build & Run
 
-No CLI build/test/lint commands. Build and playtest in the Unity Editor; `BarCrawl.sln` is for C# editing. The main scene is `Assets/Scenes/Night_Greybox.unity`. Press Play → the connection menu appears (Host online / Join code / LAN / Solo) → once connected, the night's generated city appears and you stand at the taxi drop-off facing the **meeting bar** (briefing: you can walk, go in and buy drinks from the bartender with **E**; the host can reroll the city) → **Tab** frees the cursor → press **Start Run** (UI). **V** toggles first / third person (first person is the default). **C** opens the wardrobe (briefing / results). Test multiplayer in one editor with **Window > Multiplayer > Multiplayer Play Mode** (virtual players).
+See AGENTS.md for PowerShell bridge checks and visual captures. Build and playtest in the Unity Editor; `BarCrawl.sln` is for C# editing. The main scene is `Assets/Scenes/Night_Greybox.unity`. Press Play → the connection menu appears (Host online / Join code / LAN / Solo) → once connected, the night's generated city appears and you stand at the taxi drop-off facing the **meeting bar** (briefing: you can walk, go in and buy drinks from the bartender with **E**; the host can reroll the city) → **Tab** frees the cursor → press **Start Run** (UI). **V** toggles first / third person (first person is the default). **C** opens the wardrobe (briefing / results). Test multiplayer in one editor with **Window > Multiplayer > Multiplayer Play Mode** (virtual players).
 
 ## Networking (Netcode for GameObjects 2.x)
 

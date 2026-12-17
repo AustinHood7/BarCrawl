@@ -16,19 +16,21 @@ This is the **what we're building and in what order** document. Design intent fo
 
 | Decision | Choice | Consequence |
 |---|---|---|
-| **Camera** | **Third-person** (over-the-shoulder follow cam). | Needs a visible character body, a camera rig separate from the player, and camera collision. The current first-person head-sway/roll effects move to a subtle camera offset; the drunk feel is mainly carried by the **visible body** now. |
+| **Camera** | **First person by default**, optional third person (V / R3, remembered). | Needs a visible character body, a camera rig separate from the player, and camera collision. The current first-person head-sway/roll effects move to a subtle camera offset; the drunk feel is mainly carried by the **visible body** now. |
 | **Players** | **1–4 player online co-op is the core experience.** Solo must still work. | Networking is built in from the start, not bolted on at the end. Every new system must answer "who owns this, and how is it synced?" |
 | **Health** | **HP bar separate from balance.** | Balance = staggers and knockdowns (short term). HP = damage (long term). Hits affect both, differently. |
 | **Unconscious** | HP 0 → **unconscious**, not dead. Teammates can **drag or carry you to the finish**. | Downed state, drag/carry mechanics and team-wipe rules are core systems, not polish. |
 | **Fail state** | Arrest, team wipe or blackout **ends the night with a funny scar**, not a game over (GDD: "scars tell a story, they don't block progress"). | |
 
-### Still to decide
-- **Network stack.** **Recommendation:** Unity **Netcode for GameObjects** + **Unity Relay/Lobby** for the prototype, with an option to switch the transport to Steam (Facepunch.Steamworks) for launch. Use **owner-authoritative movement** (each client simulates its own player and `DrunkPhysics`, then syncs to others): responsive, simple, and cheating doesn't matter in co-op. Use **host-authoritative** NPCs, cops, props and HP. Decide in M1.
+### Implementation choices
+- **Network stack.** Implemented with Unity **Netcode for GameObjects** and **Relay via Multiplayer Services Sessions**, with an option to switch the transport to Steam (Facepunch.Steamworks) for launch. Use **owner-authoritative movement** (each client simulates its own player and `DrunkPhysics`, then syncs to others): responsive, simple, and cheating doesn't matter in co-op. Use **host-authoritative** NPCs, cops, props and HP.
 - ~~**Map approach.**~~ **Decided (2026-12-13):** generated cities, one theme per night (Lethal Company-style moons). `CityGenerator` builds a seeded 4×4-block grid from a `CityTheme`; the hand-built street stays as a test scene. Loop: hit bars until last call (escalating bar quota), get home before sunrise.
 
 ---
 
-## 2. Where we are now
+## 2. Historical milestone snapshot (December 13)
+
+For the working camera, automation and testing workflow see [AGENTS.md](../../AGENTS.md). Verify milestone status in code before planning.
 
 | Area | State |
 |---|---|

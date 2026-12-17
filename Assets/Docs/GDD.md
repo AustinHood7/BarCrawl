@@ -8,14 +8,14 @@ This is the **what the game is and why** document. For build order, milestones a
 
 ## 1. Pitch
 
-**BarCrawl** is a third-person, physics-driven co-op party game for 1–4 players. Each night the crew is dropped into a procedurally generated city with its own theme, and has to hit as many bars as it can before last call. Every drink makes you drunker and harder to steer. Then everyone has to stumble home before sunrise: dodging cops, brawling, and dragging unconscious friends across the finish line. At home, you finish your bedtime routine, get scored, and carry buffs and scars into the next night of the crawl.
+**BarCrawl** is a first/third-person, physics-driven co-op party game for 1–4 players. Each night the crew is dropped into a procedurally generated city with its own theme, and has to hit as many bars as it can before last call. Every drink makes you drunker and harder to steer. Then everyone has to stumble home before sunrise: dodging cops, brawling, and dragging unconscious friends across the finish line. At home, you finish your bedtime routine, get scored, and carry buffs and scars into the next night of the crawl.
 
 Think of the structure of Lethal Company or R.E.P.O. (a new generated map each night, a quota that rises, get back before time runs out), but the "loot" is drinks and the hazard is your own legs.
 
 - **Engine:** Unity 6 (URP), C#
 - **Platform target:** PC / Steam
 - **Players:** 1–4 online co-op (solo supported)
-- **Camera:** third-person, over-the-shoulder
+- **Camera:** first person by default, optional over-the-shoulder view (V / R3, remembered)
 
 ---
 
@@ -23,7 +23,7 @@ Think of the structure of Lethal Company or R.E.P.O. (a new generated map each n
 
 | Decision | Choice | Why / consequence |
 |---|---|---|
-| Camera | Third-person follow cam, separate from the player | The visible drunk body carries the comedy; the camera stays mild so nobody gets motion sick. |
+| Camera | First person by default with a third-person option, separate camera rig | The visible drunk body carries the comedy; the camera stays mild so nobody gets motion sick. |
 | Players | 1–4 online co-op is the core experience | Every system must answer "who owns this, and how is it synced?" Solo must still work. |
 | Health | HP is separate from balance | Balance = short-term staggers and knockdowns. HP = damage over the whole night. |
 | Unconscious | HP 0 = unconscious, not dead | Teammates can drag or carry you to the finish. |

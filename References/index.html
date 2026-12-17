@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BarCrawl • Look development</title>
+<style>
+*{box-sizing:border-box}body{background:#100f18;color:#f8f3ea;font:16px/1.5 system-ui;margin:auto;max-width:1580px;padding:4vw}
+header,nav,.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header,.line{justify-content:space-between}small{font:600 12px monospace;letter-spacing:2px;color:#77ebbc}h1{font-size:clamp(32px,5vw,72px);line-height:1;margin:16px 0}p{color:#cbc4d4;max-width:70ch}button,select,.pick{font:inherit;color:inherit;background:#24212e;border:1px solid #564e63;border-radius:6px;padding:8px 14px;cursor:pointer}button[aria-pressed=true]{background:#77ebbc;color:#10111b}article{border-top:1px solid #40394a;margin-top:32px;padding-top:16px}h2{margin:0}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:12px}img{width:100%;display:block;border-radius:6px}figure{margin:0}figcaption{margin:5px 0;color:#c0b7cd;font-size:14px}.mono img{filter:grayscale(1)}i{display:inline-block;width:42px;height:22px;border:1px solid #ffffff33}a{color:#89f4ca}input{max-width:100%}
+</style>
+<header><small>BARCRAWL / LOOK DEVELOPMENT &nbsp; 01</small><small>UNITY • DEC 2026</small></header>
+<h1>From taxi to last call</h1>
+<p>Compare one camera across districts. The regular bar is a different venue from the meeting room. Select a new capture folder for side-by-side review. Files stay on this computer.</p>
+<nav><select aria-label="Camera" id="camera"><option value="street">Taxi arrival</option><option value="meeting">Meeting interior</option><option value="menu">Order point</option><option value="bar">Regular bar</option><option value="windows">Windows</option><option value="up">Skyline</option><option value="aerial">Aerial</option><option value="top">Plan</option></select>
+<button id="gray" aria-pressed="false">Grayscale</button><label class="pick">Compare folder <input type="file" id="folder" webkitdirectory multiple></label><button id="reset">Reset</button></nav>
+<main></main>
+<script>
+const el=id=>document.getElementById(id), main=document.querySelector('main');
+const cities=[
+['brooklyn','The Dive','Brooklyn','161323 49E69D FFAD68','Separate the warm threshold from green spill. Keep a sightline to the pool scoreboard.'],
+['midtown','The Corner','Midtown','171B2B E7EDFF FFC88D','Break the horizontal counter line with a stepped mirror and brass rails.'],
+['thevillage','The Stoop','The Village','231428 FF526E FFBA81','Frame an angled mic and a patchwork of gig posters. Leave the center clear.']];
+let urls=[];
+function draw(){
+ urls.forEach(u=>URL.revokeObjectURL(u));urls=[];main.replaceChildren();
+ for(const [key,venue,city,palette,note] of cities){
+ const name='city_'+key+'_'+el('camera').value+'.png', base='../Audit/20261217-034157-574/'+name;
+ const a=document.createElement('article');
+ a.innerHTML='<div class="line"><h2>'+venue+' · '+city+'</h2><div>'+palette.split(' ').map(c=>'<i title="#'+c+'" style="background:#'+c+'"></i>').join('')+'</div></div><p>Proposed direction — '+note+'</p><section></section>';
+ const add=(src,caption)=>{const f=document.createElement('figure');f.innerHTML='<a target="_blank" rel="noopener" href="'+src+'"><img alt="'+city+' '+caption+'" src="'+src+'"></a><figcaption>'+caption+'</figcaption>';a.querySelector('section').append(f)};
+ add(base,'01 / Baseline · '+name);
+ const files=Array.from(el('folder').files).filter(f=>f.name===name);
+ if(files.length===1){const url=URL.createObjectURL(files[0]);urls.push(url);add(url,'02 / Candidate')}
+ else if(el('folder').files.length)a.append('Select one capture folder containing '+name);
+ main.append(a);
+ }}
+el('camera').onchange=el('folder').onchange=draw;
+el('gray').onclick=()=>el('gray').setAttribute('aria-pressed',main.classList.toggle('mono'));
+el('reset').onclick=()=>location.reload();draw();
+</script></html>

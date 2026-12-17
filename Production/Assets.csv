@@ -1,0 +1,6 @@
+Family,Source,Runtime path,Status,Rights,Import or verification notes
+City kit,ArtSource/CityProps.blend,Assets/Resources/CityProps,existing,verify before redistribution,CityPropImporter requires readable meshes and named slots
+Street props,ArtSource/street_props.py,Assets/Resources/CityProps/Street,existing,verify before redistribution,Check against StreetProps.blend and validate pivot scale and collision
+Character,ArtSource/character.py,Assets/Characters/Lanky,existing,verify before redistribution,Verify rig and both camera views
+Animations,Mixamo,Assets/Characters/Mixamo,existing,check source terms,Inspect retargeting and root motion
+UI icons,ArtSource/ui_icons.py,Assets/Resources/UI/Icons,existing,verify before redistribution,Check small scale contrast
