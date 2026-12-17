@@ -6,6 +6,65 @@ using Entry = CityPropLibrary.Entry;
 
 public static class CityPropTests
 {
+    [MenuItem("BarCrawl/Test/Asset Pipeline Preflight")]
+    public static void Preflight()
+    {
+        Check(!EditorApplication.isPlayingOrWillChangePlaymode, "Run in Edit Mode");
+        Run();
+        const string folder = "Assets/Art/CityProps";
+        Check(AssetDatabase.IsValidFolder(folder), "Missing authored import folder");
+        var guid = AssetDatabase.CreateFolder(folder, "Preflight_" + System.Guid.NewGuid().ToString("N"));
+        var dir = AssetDatabase.GUIDToAssetPath(guid);
+        Check(dir.StartsWith(folder + "/Preflight_"), "Missing scratch directory");
+        var library = Resources.Load<CityPropLibrary>(CityPropLibrary.Path);
+        var props = library.props;
+        var shared = library.shared;
+        var root = new GameObject("Preflight") { hideFlags = HideFlags.HideAndDontSave };
+        try
+        {
+            string modelPath = dir + "/Stool.fbx", mapPath = dir + "/Paint.png";
+            System.IO.File.Copy("Assets/Resources/CityProps/Interior/Int_Stool.fbx", modelPath);
+            System.IO.File.Copy("Assets/Resources/CityProps/Textures/Tex_WoodFloor.png", mapPath);
+            AssetDatabase.ImportAsset(modelPath, ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset(mapPath, ImportAssetOptions.ForceSynchronousImport);
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
+            var map = AssetDatabase.LoadAssetAtPath<Texture2D>(mapPath);
+            Check(model && map, "FBX or base color import");
+            var source = Object.Instantiate(model);
+            source.transform.SetParent(root.transform, false);
+            var mesh = source.GetComponentInChildren<MeshFilter>().sharedMesh;
+            Check(mesh.isReadable && mesh.vertexCount > 0, "Read/Write disabled or empty FBX");
+            var mat = CityPropImporter.MakePainted(map);
+            foreach (var renderer in source.GetComponentsInChildren<MeshRenderer>())
+                renderer.sharedMaterials = renderer.sharedMaterials.Select(_ => mat).ToArray();
+            var prefab = PrefabUtility.SaveAsPrefabAsset(source, dir + "/Stool.prefab");
+            Check(prefab && mat.shader.isSupported, "Prefab save or URP material");
+            Object.DestroyImmediate(source);
+            library.props = new[] { new Entry { key = "Interior/Int_Stool", prefab = prefab } };
+            library.shared = new Binding[0];
+            var gen = root.AddComponent<CityGenerator>();
+            var so = new SerializedObject(gen);
+            so.FindProperty("hideObjectNames").arraySize = 0;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            gen.Generate(12345, 0, 7);
+            var batch = gen.MeetingOrderPoint.root.GetComponentsInChildren<MeshRenderer>()
+                .Single(r => r.sharedMaterial == mat);
+            var combined = batch.GetComponent<MeshFilter>().sharedMesh;
+            Check(combined.vertexCount > mesh.vertexCount && batch.sharedMaterial.GetTexture("_BaseMap") == map,
+                "Batched stool lost geometry or texture");
+            var uv = combined.uv;
+            Check(uv.Length == combined.vertexCount && uv.Any(v => v != uv[0]), "Missing or flat UVs");
+        }
+        finally
+        {
+            library.props = props;
+            library.shared = shared;
+            Object.DestroyImmediate(root);
+            Check(AssetDatabase.DeleteAsset(dir), "Scratch cleanup failed");
+        }
+        Debug.Log("Asset pipeline preflight passed: FBX, texture, URP, prefab, city batch, UVs and cleanup");
+    }
+
     static void Check(bool ok, string message)
     {
         if (!ok) throw new System.InvalidOperationException("City prop test: " + message);

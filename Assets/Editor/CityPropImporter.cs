@@ -18,9 +18,10 @@ public class CityPropImporter : AssetPostprocessor
         AssetDatabase.GetAssetPath(Selection.activeObject).StartsWith("Assets/");
 
     [MenuItem(PaintedMenu)]
-    static void CreatePainted()
+    static void CreatePainted() => Selection.activeObject = MakePainted((UnityEngine.Texture2D)Selection.activeObject);
+
+    internal static UnityEngine.Material MakePainted(UnityEngine.Texture2D texture)
     {
-        var texture = (UnityEngine.Texture2D)Selection.activeObject;
         string path = AssetDatabase.GenerateUniqueAssetPath(
             System.IO.Path.ChangeExtension(AssetDatabase.GetAssetPath(texture), ".mat"));
         var material = new UnityEngine.Material(UnityEngine.Shader.Find("Universal Render Pipeline/Lit"));
@@ -28,7 +29,7 @@ public class CityPropImporter : AssetPostprocessor
         material.SetFloat("_Metallic", 0f);
         material.SetFloat("_Smoothness", 0.12f);
         AssetDatabase.CreateAsset(material, path);
-        Selection.activeObject = material;
+        return material;
     }
 
     [MenuItem("BarCrawl/City/Prop Library")]

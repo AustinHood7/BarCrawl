@@ -28,3 +28,9 @@ Interactive prefabs retain their hierarchy and scripts. This does not grant netw
 New FBXs in Assets/Art/CityProps default to readable for mesh combination. Normal maps ending in _N or _Normal import as normals. _Mask, _Metallic, _Roughness, _AO and _ORM default to linear. These are first-import defaults. Wire optional maps into a compatible shader yourself, including converting roughness to smoothness where applicable. No automatic ORM repacking. The legacy CityProps/Textures tiling settings do not apply here.
 
 Run **BarCrawl → Test → City Prop Materials** in Edit Mode. It swaps in-memory rules temporarily, generates Brooklyn twice and restores the library in a finally block. Inspect the explicit pass log. Check Audit/Capture.ps1 and run Traffic Play Test for gameplay regressions. Test a remote client separately for gameplay changes.
+
+## Before spending generation credits
+
+1. Open Night_Greybox in Edit Mode and Blender. Run ./Production/Check.ps1 from PowerShell 7 at the project root. Verify the intended project and Blender file.
+2. Run BarCrawl → Test → Asset Pipeline Preflight. Look for a fresh "Asset pipeline preflight passed" in Unity Console. This runs the material tests first, then imports a copy of the existing stool FBX and a PNG, makes a painted material and prefab, and checks the generated Brooklyn mesh and UVs. Temporary library assignments are restored and the scratch folder is removed.
+3. After the first external export, check that specific model in Blender and Unity for scale, pivot, UV seams, texture mapping, collision and performance. Inspect a fresh meeting screenshot and test pickup/drop on host and client before producing a batch. The local fixture cannot test a service export.
