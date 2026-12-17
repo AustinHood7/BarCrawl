@@ -113,6 +113,7 @@ public class FirstPersonBody : MonoBehaviour
     {
         _anim = GetComponent<Animator>();
         _drunkAnim = GetComponentInParent<DrunkCharacterAnimator>();
+        if (TryGetComponent<GrabHandIK>(out var grip)) grip.ViewArms = this;
         _drunk = GetComponentInParent<DrunkPhysics>();
         _pc = GetComponentInParent<PlayerController>();
         _combat = GetComponentInParent<PlayerCombat>();
@@ -364,6 +365,16 @@ public class FirstPersonBody : MonoBehaviour
         // First-person presentation only. Restore before animation and prop IK.
         a.hand.localScale = a.restHandScale * Mathf.Lerp(1f, 1.55f, _w * _raise);
         Solve(a, frame, handWorld);
+        // The off wrist sags and rolls back into guard. Rotate around the wrist,
+        // leaving the simulated fist centre and the camera exactly where they are.
+        if (_drunk != null && _combat != null && _combat.FistsUp)
+        {
+            float fatigue = Mathf.InverseLerp(0.35f, 1f, _drunk.Drunk);
+            float dip = 0.5f + 0.5f * Mathf.Sin(_drunk.SwayPhase + a.side * 0.85f);
+            float loose = fatigue * dip * _w * _raise * ((a.side > 0f) == _combat.FistRight ? 0.25f : 1f);
+            a.hand.rotation = frame * Quaternion.Euler(11f * loose, 0f, a.side * 14f * loose)
+                * Quaternion.Inverse(frame) * a.hand.rotation;
+        }
     }
 
     /// <summary>Analytic two-bone IK: elbow out and down, hand on the target, blended by _w.</summary>

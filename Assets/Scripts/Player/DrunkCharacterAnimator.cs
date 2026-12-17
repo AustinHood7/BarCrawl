@@ -110,6 +110,67 @@ public class DrunkCharacterAnimator : MonoBehaviour
     bool Ragdolled => _ragdoll != null && _ragdoll.enabled && _ragdoll.Active;
     /// <summary>Set by GrabHandIK while the hands hold a prop: the procedural balance arms stand down.</summary>
     public bool ArmsBusy { get; set; }
+    float _personality;
+    float _guardFocus;
+
+    // A slow nod, a startled correction and a small rebound. Keep the endpoints flat
+    // so the beat loops without a pop. The intervening quiet time lets the gait read.
+    static readonly AnimationCurve Rally = new AnimationCurve(
+        new Keyframe(0f, 0f), new Keyframe(0.31f, 0f),
+        new Keyframe(0.53f, 0.4f, 4f, 4f), new Keyframe(0.61f, 1f),
+        new Keyframe(0.65f, 0.94f), new Keyframe(0.7f, -0.38f),
+        new Keyframe(0.77f, 0.15f), new Keyframe(0.87f, 0f), new Keyframe(1f, 0f));
+
+    void AddCharacter(float d, float speed, float w, float dt)
+    {
+        bool fighting = _fighter != null && _fighter.FistUp;
+        _guardFocus = Mathf.MoveTowards(_guardFocus, fighting ? 1f : 0f, 9f * dt);
+        float free = _pc.IsGrounded && !_inJump && !_pc.IsFallen ? 1f : 0f;
+        _personality = Mathf.MoveTowards(_personality, free, 6f * dt);
+        float weight = _personality * w * (1f - _actionFade) * (1f - _guardFocus)
+            * (1f - _staggerWeight) * (1f - Mathf.InverseLerp(3f, 7f, speed));
+        if (weight < 0.001f || d <= 0.04f) return;
+
+        // Tipsy bravado gives way to a lopsided slump. Use the same phase as the
+        // existing rock, with the shoulders leading and the chin following.
+        float phase = _drunk.SwayPhase;
+        float strut = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.04f, 0.32f, d))
+            * (1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.36f, 0.73f, d)));
+        float slump = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.35f, 0.92f, d));
+        float wasted = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.65f, 0.98f, d));
+        double clock = _fighter != null && _fighter.IsSpawned
+            ? _fighter.NetworkManager.ServerTime.Time + (_fighter.OwnerClientId % 17) * 1.37
+            : Time.timeAsDouble;
+        float beat = Rally.Evaluate((float)(clock % 7.4 / 7.4)) * wasted
+            * Mathf.Lerp(1f, 0.35f, Mathf.InverseLerp(0.4f, 2.8f, speed));
+        float swing = Mathf.Sin(phase + 0.65f);
+        float glance = Mathf.Sin(phase - 0.38f);
+        float pitch = -6f * strut + 8f * slump + 9f * beat;
+        float twist = strut * (5f + 7f * swing) + slump * (9f * swing - 4f);
+        float tilt = strut * (3f + 3f * swing) + slump * (6f - 3f * glance) + 5f * beat;
+        Rotate(_chest != null ? _chest : _spine, pitch, twist, tilt);
+        Rotate(_head, -5f * strut - 5f * slump + 13f * beat,
+            -0.65f * twist + 7f * glance * strut, -0.65f * tilt + 4f * slump * glance);
+
+        if (!ArmsBusy)
+        {
+            // The right elbow swings wide when showing off. Later the left arm
+            // drifts out for balance, then both arms fly out on the catch.
+            float catchOut = Mathf.Max(0f, -beat) * 46f;
+            Rotate(_rArm, strut * (8f + 7f * swing) + pitch, 0f,
+                strut * (14f + 5f * swing) + 5f * slump + catchOut);
+            Rotate(_lArm, -strut * 6f + pitch - 8f * slump, 0f,
+                -5f * strut - slump * (16f + 8f * glance) - catchOut);
+        }
+
+        void Rotate(Transform bone, float x, float y, float z)
+        {
+            if (bone == null) return;
+            var basis = transform.rotation;
+            bone.rotation = basis * Quaternion.Euler(x * weight, y * weight, z * weight)
+                * Quaternion.Inverse(basis) * bone.rotation;
+        }
+    }
     private float _layerWeight = 1f;
     private Vector2 _lean;
     private float _runPitch;
@@ -508,5 +569,6 @@ public class DrunkCharacterAnimator : MonoBehaviour
             _lArm.rotation = Quaternion.AngleAxis(-Mathf.Clamp(lOut + flail, 0f, 98f) * aw, fwd) * _lArm.rotation;
         if (_rArm != null)
             _rArm.rotation = Quaternion.AngleAxis(Mathf.Clamp(rOut - flail, 0f, 98f) * aw, fwd) * _rArm.rotation;
+        AddCharacter(d, planarSpeed, w, dt);
     }
 }

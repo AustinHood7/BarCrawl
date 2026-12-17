@@ -44,6 +44,9 @@ public class GrabHandIK : MonoBehaviour
     Arm _right, _left;
     float _w, _wLeft;
     bool _fist, _fistRight;
+    BoxingHands _hands;
+    float _grip;
+    internal FirstPersonBody ViewArms { get; set; }
     /// <summary>The arm is reaching for a held fist (not a prop).</summary>
     public bool FistMode => _fist;
 
@@ -54,6 +57,7 @@ public class GrabHandIK : MonoBehaviour
         _drunkAnim = GetComponentInParent<DrunkCharacterAnimator>();
         if (_anim.isHuman)
         {
+            _hands = new BoxingHands(_anim);
             _right = MakeArm(HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand);
             _left = MakeArm(HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand);
         }
@@ -124,6 +128,18 @@ public class GrabHandIK : MonoBehaviour
     void LateUpdate()
     {
         float dt = Time.deltaTime;
+        // The local camera keeps both hands up briefly after a punch. Other views
+        // follow the replicated fist flags. Props and physics always own their poses.
+        float guard = ViewArms != null && ViewArms.Active ? ViewArms.Raised : 0f;
+        if (_prop != null || !_anim.enabled || (_net != null && _net.Controller != null && _net.Controller.IsFallen))
+            _grip = 0f;
+        else
+            _grip = Mathf.MoveTowards(_grip, _fist ? 1f : guard, dt * (_fist ? 16f : 8f));
+        if (_grip > 0f)
+        {
+            float cover = _grip * 0.9f;
+            _hands?.Apply(_fist && !_fistRight ? _grip : cover, _fist && _fistRight ? _grip : cover);
+        }
         if (_right != null) Reach(_right, _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? RightGrip : (Vector3?)null, _w, dt, !_fist);
         if (_left != null) Reach(_left, (_prop != null && _wLeft > 0f) || (_fist && (!_fistRight || _net.BothFistsUp)) ? LeftGrip : (Vector3?)null, _wLeft, dt, !_fist);
     }
