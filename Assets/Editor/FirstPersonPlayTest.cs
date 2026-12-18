@@ -729,6 +729,35 @@ static class FirstPersonPlayTest
                 yield return 0.9f;
                 Shot(cam, "Logs/guard_" + guard + ".png");
                 Log($"guard wanted={guard} actual={combat.GuardSide}");
+                if (guard == GuardDirection.High)
+                {
+                    _in.MoveOverride = Vector2.up;
+                    _in.SprintOverride = true;
+                    yield return 1f;
+                    var left = anim.GetBoneTransform(HumanBodyBones.LeftHand);
+                    var right = anim.GetBoneTransform(HumanBodyBones.RightHand);
+                    var view = cam.transform;
+                    var l0 = view.InverseTransformPoint(left.position);
+                    var r0 = view.InverseTransformPoint(right.position);
+                    var ql = Quaternion.Inverse(view.rotation) * left.rotation;
+                    var qr = Quaternion.Inverse(view.rotation) * right.rotation;
+                    float drift = 0f, twist = 0f;
+                    double until = Now + 1.5;
+                    while (Now < until)
+                    {
+                        yield return null;
+                        drift = Mathf.Max(drift, Vector3.Distance(l0, view.InverseTransformPoint(left.position)),
+                            Vector3.Distance(r0, view.InverseTransformPoint(right.position)));
+                        twist = Mathf.Max(twist, Quaternion.Angle(ql, Quaternion.Inverse(view.rotation) * left.rotation),
+                            Quaternion.Angle(qr, Quaternion.Inverse(view.rotation) * right.rotation));
+                    }
+                    Log($"sprint cover: speed {pc.Velocity.magnitude:F1}, wrist drift {drift:F3} m, twist {twist:F1} degrees");
+                    Shot(cam, "Logs/guard_sprint.png");
+                    if (pc.Velocity.magnitude < 4f || drift > 0.06f || twist > 12f)
+                        failures.Add("Unstable running guard or did not sprint");
+                    _in.MoveOverride = Vector2.zero;
+                    _in.SprintOverride = false;
+                }
                 foreach (var incoming in new[] { GuardDirection.Left, GuardDirection.Right, GuardDirection.High, GuardDirection.Low })
                     if (combat.Covers(incoming) != (guard == incoming)) failures.Add("Guard mismatch " + guard);
             }

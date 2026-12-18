@@ -88,7 +88,9 @@ public class FirstPersonBody : MonoBehaviour
         public float upperLen, lowerLen;
         public float side;   // +1 right, -1 left
         public Vector3 restLocalPos, restHandScale;
-        public bool moved;
+        public bool moved, mapped;
+        public Quaternion palmOffset, forearmOffset;
+        public float cover, strike;
     }
 
     Animator _anim;
@@ -167,6 +169,19 @@ public class FirstPersonBody : MonoBehaviour
         a.lowerLen = Vector3.Distance(a.lower.position, a.hand.position);
         a.restLocalPos = a.upper.localPosition;
         a.restHandScale = a.hand.localScale;
+        // Calibrate using the knuckles, which stay fixed in the hand even while the digits curl.
+        int first = (int)(side > 0 ? HumanBodyBones.RightIndexProximal : HumanBodyBones.LeftIndexProximal);
+        var index = _anim.GetBoneTransform((HumanBodyBones)first);
+        var middle = _anim.GetBoneTransform((HumanBodyBones)(first + 3));
+        var little = _anim.GetBoneTransform((HumanBodyBones)(first + 9));
+        if (index && middle && little)
+        {
+            Vector3 along = middle.position - a.hand.position;
+            Vector3 palm = Vector3.Cross(along, index.position - little.position).normalized * side;
+            a.palmOffset = Quaternion.Inverse(Quaternion.LookRotation(along, palm)) * a.hand.rotation;
+            a.forearmOffset = Quaternion.Inverse(Quaternion.LookRotation(a.hand.position - a.lower.position, palm)) * a.lower.rotation;
+            a.mapped = true;
+        }
         return a;
     }
 
@@ -349,6 +364,23 @@ public class FirstPersonBody : MonoBehaviour
     /// <summary>Moves the shoulder to its view-space spot, then two-bone IK to the hand target; all blended by _w.</summary>
     void Pose(Arm a, Vector3 eye, Quaternion frame, Vector3 handWorld, float turn)
     {
+        bool active = _combat != null && _combat.FistActive;
+        bool lead = active && (a.side > 0f) == _combat.FistRight;
+        bool defending = active && _combat.Guarding;
+        bool covering = defending && (lead || _combat.BothUp);
+        bool striking = lead && !defending;
+        a.cover = Mathf.MoveTowards(a.cover, covering ? 1f : 0f, Time.deltaTime * (covering ? 10f : 18f));
+        a.strike = Mathf.MoveTowards(a.strike, striking ? 1f : 0f, Time.deltaTime * 14f);
+
+        // Tuck the wrists inside the cheek line. Keep low cover below the eyes and
+        // leave the simulated fist path untouched during wind-up, punch and follow-through.
+        if (a.cover > 0f)
+        {
+            bool low = _combat.GuardSide == GuardDirection.Low;
+            Vector3 shield = new Vector3(a.side * 0.137f, low ? -0.245f : -0.095f, 0.30f);
+            shield += Mirror(lowered, a.side) * (1f - Smooth(_raise));
+            handWorld = Vector3.Lerp(handWorld, eye + frame * shield, a.cover);
+        }
         Vector3 sh = Mirror(shoulder, a.side) + Mirror(shoulderTurn, a.side) * turn;
         if (_combat != null && _combat.FistsUp)
         {
@@ -363,18 +395,26 @@ public class FirstPersonBody : MonoBehaviour
         a.upper.position = Vector3.Lerp(a.upper.position, eye + frame * sh, _w);
         a.moved = true;
         // First-person presentation only. Restore before animation and prop IK.
-        a.hand.localScale = a.restHandScale * Mathf.Lerp(1f, 1.55f, _w * _raise);
+        a.hand.localScale = a.restHandScale * Mathf.Lerp(1f, 1.16f, _w * _raise);
         Solve(a, frame, handWorld);
-        // The off wrist sags and rolls back into guard. Rotate around the wrist,
-        // leaving the simulated fist centre and the camera exactly where they are.
-        if (_drunk != null && _combat != null && _combat.FistsUp)
-        {
-            float fatigue = Mathf.InverseLerp(0.35f, 1f, _drunk.Drunk);
-            float dip = 0.5f + 0.5f * Mathf.Sin(_drunk.SwayPhase + a.side * 0.85f);
-            float loose = fatigue * dip * _w * _raise * ((a.side > 0f) == _combat.FistRight ? 0.25f : 1f);
-            a.hand.rotation = frame * Quaternion.Euler(11f * loose, 0f, a.side * 14f * loose)
-                * Quaternion.Inverse(frame) * a.hand.rotation;
-        }
+        if (!a.mapped) return;
+
+        // IK constrains the wrist position but leaves twist from the locomotion clip.
+        // Give the forearm and hand an absolute roll, independent of the running cycle.
+        Vector3 forearm = (a.hand.position - a.lower.position).normalized;
+        Vector3 upright = frame * new Vector3(-0.17f * a.side, 1f, 0.24f).normalized;
+        Vector3 inward = frame * new Vector3(-0.70f * a.side, 0f, -0.72f).normalized;
+        // Keep the resting hand in line with its forearm below the cheek.
+        Vector3 ready = Vector3.Slerp(forearm, upright, 0.45f + 0.55f * a.cover);
+        Vector3 along = Vector3.Slerp(ready, forearm, a.strike);
+        Vector3 palm = Vector3.Slerp(inward, frame * new Vector3(-0.32f * a.side, -1f, 0f), a.strike);
+        float lockWeight = _w * Smooth(_raise);
+        if (Vector3.Cross(forearm, palm).sqrMagnitude > 0.001f)
+            a.lower.rotation = Quaternion.Slerp(a.lower.rotation,
+                Quaternion.LookRotation(forearm, palm) * a.forearmOffset, lockWeight);
+        if (Vector3.Cross(along, palm).sqrMagnitude > 0.001f)
+            a.hand.rotation = Quaternion.Slerp(a.hand.rotation,
+                Quaternion.LookRotation(along, palm) * a.palmOffset, lockWeight);
     }
 
     /// <summary>Analytic two-bone IK: elbow out and down, hand on the target, blended by _w.</summary>
@@ -390,6 +430,7 @@ public class FirstPersonBody : MonoBehaviour
         float draw = _combat != null ? _combat.ShoulderLoad(a.side > 0f) : 0f;
         Vector3 hint = frame * Vector3.Lerp(new Vector3(a.side * 0.55f, -0.75f, -0.1f),
             new Vector3(a.side, -0.18f, -0.95f), draw);
+        hint = Vector3.Lerp(hint, frame * new Vector3(a.side * 0.16f, -1f, 0.6f), a.cover);
         Vector3 perp = Vector3.ProjectOnPlane(hint, dir);
         if (perp.sqrMagnitude < 1e-6f) perp = Vector3.ProjectOnPlane(Vector3.down, dir);
         perp.Normalize();

@@ -39,13 +39,14 @@ public class GrabHandIK : MonoBehaviour
 
     Animator _anim;
     NetworkPlayer _net;
+    PlayerCombat _combat;
     DrunkCharacterAnimator _drunkAnim;
     GrabbableProp _prop;
     Arm _right, _left;
     float _w, _wLeft;
     bool _fist, _fistRight;
     BoxingHands _hands;
-    float _grip;
+    float _grip, _leftCurl, _rightCurl;
     internal FirstPersonBody ViewArms { get; set; }
     /// <summary>The arm is reaching for a held fist (not a prop).</summary>
     public bool FistMode => _fist;
@@ -54,6 +55,7 @@ public class GrabHandIK : MonoBehaviour
     {
         _anim = GetComponent<Animator>();
         _net = GetComponentInParent<NetworkPlayer>();
+        _combat = GetComponentInParent<PlayerCombat>();
         _drunkAnim = GetComponentInParent<DrunkCharacterAnimator>();
         if (_anim.isHuman)
         {
@@ -135,11 +137,10 @@ public class GrabHandIK : MonoBehaviour
             _grip = 0f;
         else
             _grip = Mathf.MoveTowards(_grip, _fist ? 1f : guard, dt * (_fist ? 16f : 8f));
-        if (_grip > 0f)
-        {
-            float cover = _grip * 0.9f;
-            _hands?.Apply(_fist && !_fistRight ? _grip : cover, _fist && _fistRight ? _grip : cover);
-        }
+        bool close = _fist && (_net.IsOwner ? _combat != null && !_combat.Guarding : !_net.BothFistsUp);
+        _leftCurl = Mathf.MoveTowards(_leftCurl, close && !_fistRight ? 1f : 0f, dt * 16f);
+        _rightCurl = Mathf.MoveTowards(_rightCurl, close && _fistRight ? 1f : 0f, dt * 16f);
+        if (_grip > 0f) _hands?.Apply(_grip, _leftCurl, _rightCurl);
         if (_right != null) Reach(_right, _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? RightGrip : (Vector3?)null, _w, dt, !_fist);
         if (_left != null) Reach(_left, (_prop != null && _wLeft > 0f) || (_fist && (!_fistRight || _net.BothFistsUp)) ? LeftGrip : (Vector3?)null, _wLeft, dt, !_fist);
     }
@@ -170,10 +171,24 @@ public class GrabHandIK : MonoBehaviour
             }
         }
 
-        // Springy stretch (a little overshoot = rubbery).
+        // First-person IK already moves the shoulders to reach the target. Inheriting
+        // non-uniform stretch here would shear the wrist as the elbow rotates.
+        if (_fist && ViewArms != null && ViewArms.Active)
+        {
+            a.upper.localScale = a.upperScale;
+            a.hand.localScale = a.handScale;
+            a.stretch = 1f;
+            a.stretchVel = 0f;
+            return;
+        }
+        // Substep the elastic prop response so a long frame cannot amplify it.
         float k = stretchResponse;
-        a.stretchVel += ((wantStretch - a.stretch) * k * k - a.stretchVel * 1.2f * k) * dt;
-        a.stretch = Mathf.Max(1f, a.stretch + a.stretchVel * dt);
+        for (float remaining = dt; remaining > 0f; remaining -= 1f / 120f)
+        {
+            float step = Mathf.Min(remaining, 1f / 120f);
+            a.stretchVel += ((wantStretch - a.stretch) * k * k - a.stretchVel * 1.2f * k) * step;
+            a.stretch = Mathf.Clamp(a.stretch + a.stretchVel * step, 1f, canStretch ? maxStretch : 1.15f);
+        }
         if (a.stretch <= 1.001f && wantStretch <= 1f) { a.stretch = 1f; a.stretchVel = 0f; }
 
         float st = a.stretch;

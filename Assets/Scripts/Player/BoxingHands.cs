@@ -5,6 +5,7 @@ using UnityEngine;
 internal sealed class BoxingHands
 {
     readonly Transform[] joints = new Transform[30];
+    readonly Quaternion[] shield = new Quaternion[30];
     readonly Quaternion[] closed = new Quaternion[30];
 
     public BoxingHands(Animator animator)
@@ -29,23 +30,60 @@ internal sealed class BoxingHands
                 int bone = (int)HumanBodyBones.LeftThumbProximal + finger * 3;
                 int m = HumanTrait.MuscleFromBone(bone, 2);
                 if (m < 0) continue;
-                // Unity orders each digit as stretch, spread, stretch, stretch.
                 bool thumb = finger % 5 == 0;
-                pose.muscles[m] = thumb ? -0.52f : -0.95f;
-                pose.muscles[m + 1] = thumb ? -0.55f : 0f;
-                pose.muscles[m + 2] = thumb ? -0.55f : -1f;
-                pose.muscles[m + 3] = thumb ? -0.65f : -0.88f;
+                pose.muscles[m] = thumb ? -0.4f : -0.94f;
+                pose.muscles[m + 1] = thumb ? -0.72f : 0f;
+                pose.muscles[m + 2] = thumb ? -0.42f : -0.96f;
+                pose.muscles[m + 3] = thumb ? -0.4f : -0.48f;
             }
             handler.SetHumanPose(ref pose);
             WrapThumb(0, animator.GetBoneTransform(HumanBodyBones.LeftHand), -1f);
             WrapThumb(15, animator.GetBoneTransform(HumanBodyBones.RightHand), 1f);
-            for (int i = 0; i < joints.Length; i++)
-                if (joints[i]) closed[i] = joints[i].localRotation;
+            Sample(false, shield);
+            Sample(true, closed);
+
+            void Sample(bool strike, Quaternion[] target)
+            {
+                FitFingers(0, animator.GetBoneTransform(HumanBodyBones.LeftHand), -1f, strike);
+                FitFingers(15, animator.GetBoneTransform(HumanBodyBones.RightHand), 1f, strike);
+                for (int i = 0; i < joints.Length; i++)
+                    if (joints[i]) target[i] = joints[i].localRotation;
+            }
         }
         finally
         {
             for (int i = 0; i < bones.Length; i++)
                 bones[i].SetLocalPositionAndRotation(original[i].position, original[i].rotation);
+        }
+    }
+
+    // Fit the fingers in a common palm plane. Independent muscle limits alone
+    // leave gaps between the fingers and bend the index away from the thumb.
+    void FitFingers(int offset, Transform hand, float side, bool strike)
+    {
+        var index = joints[offset + 3];
+        var middle = joints[offset + 6];
+        var little = joints[offset + 12];
+        if (!hand || !index || !middle || !little) return;
+        Vector3 along = (middle.position - hand.position).normalized;
+        Vector3 across = (index.position - little.position).normalized;
+        Vector3 palm = side * Vector3.Cross(along, across).normalized;
+        for (int digit = 0; digit < 4; digit++)
+        {
+            Vector3 axis = Vector3.up;
+            for (int joint = 0; joint < 3; joint++)
+            {
+                int i = offset + 3 + digit * 3 + joint;
+                var bone = joints[i];
+                if (!bone) break;
+                if (joint < 2 && joints[i + 1]) axis = joints[i + 1].localPosition.normalized;
+                // Absolute angles from the palm, not cumulative joint rotations.
+                float degrees = joint == 0 ? (strike ? 88f : 77f) : joint == 1 ? (strike ? 176f : 163f) : 219f;
+                float angle = degrees * Mathf.Deg2Rad;
+                Vector3 dir = Mathf.Cos(angle) * along + Mathf.Sin(angle) * palm
+                    + across * ((digit - 1.5f) * 0.1f);
+                bone.rotation = Quaternion.FromToRotation(bone.TransformDirection(axis), dir) * bone.rotation;
+            }
         }
     }
 
@@ -60,18 +98,19 @@ internal sealed class BoxingHands
         if (!hand || !thumb || !index || !middle || !little) return;
         Vector3 along = (middle.position - hand.position).normalized;
         Vector3 across = (index.position - little.position).normalized;
-        thumb.rotation = Quaternion.AngleAxis(22f * side, along)
-            * Quaternion.AngleAxis(-20f * side, across)
-            * Quaternion.AngleAxis(-35f, Vector3.Cross(along, across)) * thumb.rotation;
+        thumb.rotation = Quaternion.AngleAxis(18f * side, along)
+            * Quaternion.AngleAxis(-16f * side, across)
+            * Quaternion.AngleAxis(-30f, Vector3.Cross(along, across)) * thumb.rotation;
     }
 
-    public void Apply(float left, float right)
+    public void Apply(float weight, float left, float right)
     {
         for (int i = 0; i < joints.Length; i++)
         {
             float grip = i < 15 ? left : right;
-            if (joints[i] && grip > 0f)
-                joints[i].localRotation = Quaternion.Slerp(joints[i].localRotation, closed[i], grip);
+            if (joints[i])
+                joints[i].localRotation = Quaternion.Slerp(joints[i].localRotation,
+                    Quaternion.Slerp(shield[i], closed[i], grip), weight);
         }
     }
 }
