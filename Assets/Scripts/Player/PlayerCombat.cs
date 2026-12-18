@@ -296,7 +296,8 @@ public class PlayerCombat : MonoBehaviour
         next.y = Mathf.Clamp(next.y, -handRange.y, handRange.y);
         Vector2 travel = next - _handOffset;
         _handOffset = next;
-        _handDelta += travel;
+        // A fresh flick can still start a cut from the edge of the free-aim area.
+        _handDelta += delta;
         return delta - travel;
     }
 
@@ -611,7 +612,8 @@ public class PlayerCombat : MonoBehaviour
         FinishSweep();
         // Keep both masses moving on reversal. Never sweep across the gap between hands.
         _right = right;
-        _swingReach = 0f;
+        _arcWeight = 0f;
+        _arcSpeed = 0f;
         _lastInwardTurn = -10f;
         (_fistRel, _otherRel) = (_otherRel, _fistRel);
         (_fistVel, _otherVel) = (_otherVel, _fistVel);
@@ -627,7 +629,9 @@ public class PlayerCombat : MonoBehaviour
         _bigSwing = false;
         _lastAim = GripAngles();
         _aimRate = Vector2.zero;
-        _swingReach = 0f;
+        _arcWeight = 0f;
+        _arcSpeed = 0f;
+        _trackingStroke = false;
         _handOffset = _handDelta = Vector2.zero;
         _strokeDirection = Vector2.zero;
         _rightDraw = _leftDraw = 0f;
@@ -718,26 +722,63 @@ public class PlayerCombat : MonoBehaviour
             bool right = _aimRate.x < 0f;
             if (right != _right) SelectHand(right);
         }
-        if (!LegacyGuardDrill)
-        {
-            float drive = _input.GrabHeld ? 0f : Mathf.InverseLerp(60f, 165f, _aimRate.magnitude);
-            _swingReach *= Mathf.Exp(-dt / 0.095f);
-            if (drive > _swingReach && (RecoveryRemaining(_right) <= 0f || _armed))
-            {
-                _strokeDirection = _aimRate.normalized;
-                _swingReach = drive;
-            }
-        }
+        if (!LegacyGuardDrill) AdvanceArc(dt);
     }
 
-    // A short, firm version of PlayerGrab's camera-relative spring.
     static readonly Vector3 swingGrip = new Vector3(0.225f, -0.175f, 0.415f);
-    static readonly Vector3 extendedGrip = new Vector3(0.135f, -0.09f, 0.93f);
-
-    // Drive reach from the turn and let the wrist spring carry it through.
-    // Feeding the spring's own return speed back into reach would pump the arm.
-    float _swingReach;
     Vector2 _strokeDirection;
+    float _arcAngle, _arcSpeed, _arcWeight;
+    bool _trackingStroke;
+
+    void AdvanceArc(float dt)
+    {
+        float rate = _aimRate.magnitude;
+        if (_input.GrabHeld || Reeling)
+        {
+            _arcSpeed = _arcWeight = 0f;
+            _trackingStroke = _armed = false;
+            return;
+        }
+        if (rate < 55f) _trackingStroke = false;
+        bool reversal = Vector2.Dot(_aimRate, _strokeDirection) < -85f;
+        if (rate > 110f && (!_trackingStroke || reversal))
+        {
+            _trackingStroke = true;
+            if (RecoveryRemaining(_right) <= 0f && Time.time >= _fistRecoverUntil)
+            {
+                _strokeDirection = _aimRate.normalized;
+                _arcAngle = -62f;
+                _arcSpeed = Mathf.Lerp(405f, 590f, Mathf.InverseLerp(110f, 345f, rate));
+                _arcWeight = 1f;
+                CaptureStance();
+                return;
+            }
+        }
+        if (_arcSpeed > 0f)
+        {
+            // Allow the player to curve the path while carrying the initial momentum.
+            if (rate > 85f && Vector2.Dot(_aimRate, _strokeDirection) > 0f)
+            {
+                _strokeDirection = Vector2.Lerp(_strokeDirection, _aimRate.normalized, 1f - Mathf.Exp(-dt * 16f)).normalized;
+                _arcSpeed = Mathf.Max(_arcSpeed, Mathf.Min(590f, rate * 1.8f));
+            }
+            // Give a low wrist time to rise into an overhand. Keep advancing if
+            // the arm is obstructed, so a ceiling cannot trap it in wind-up.
+            float rise = 1f;
+            if (_strokeDirection.y < -0.55f && _arcAngle < -38f)
+            {
+                float height = Vector3.Dot(Frame() * Vector3.up, _fistRel);
+                rise = Mathf.Lerp(0.48f, 1f, Mathf.InverseLerp(-0.05f, 0.14f, height));
+            }
+            _arcAngle = Mathf.Min(61f, _arcAngle + dt * _arcSpeed * rise);
+            if (_arcAngle >= 61f) _arcSpeed = 0f;
+        }
+        else
+        {
+            _arcWeight = Mathf.MoveTowards(_arcWeight, 0f, dt * 7.5f);
+            if (_arcWeight < 0.55f) _armed = false;
+        }
+    }
 
     Vector3 GripAnchor(Quaternion frame, float side)
     {
@@ -753,12 +794,15 @@ public class PlayerCombat : MonoBehaviour
             float y = _handOffset.y / handRange.y;
             Vector3 ready = swingGrip + new Vector3(0.245f * x, 0.265f * y, -0.045f * Mathf.Max(0f, x));
             if ((side > 0f) != _right) return frame * Mirror(ready, side);
-            // Drive across the chosen point, with a little tangential follow-through.
-            Vector3 extended = extendedGrip;
-            extended.x += x * 0.12f + side * _strokeDirection.x * 0.14f;
-            extended.y += y * 0.12f + _strokeDirection.y * 0.16f;
-            Vector3 target = Vector3.Lerp(ready, extended, _swingReach);
-            return frame * Mirror(target, side);
+            // The wrist travels around the shoulder. Peak reach occurs mid-cut,
+            // with the approach and follow-through on opposite sides of the view.
+            float angle = _arcAngle * Mathf.Deg2Rad;
+            float sweep = Mathf.Sin(angle);
+            Vector3 arcTarget = new Vector3(
+                0.045f + side * _strokeDirection.x * sweep * 0.58f,
+                -0.025f + _strokeDirection.y * sweep * 0.60f,
+                0.19f + Mathf.Cos(angle) * 0.69f);
+            return frame * Mirror(Vector3.Lerp(ready, arcTarget, _arcWeight), side);
         }
         if (!BothUp && (side > 0f) != _right)
             return frame * new Vector3(side * 0.35f, -0.24f, 0.395f);
@@ -871,20 +915,12 @@ public class PlayerCombat : MonoBehaviour
         bool deliberate = vertical
             ? _aimRate.y * _fistVel.y > 0f && !(Overhead && _aimRate.y > 0f)
             : across > 0.65f && _aimRate.x * side < -12f && Time.time - _lastInwardTurn < 0.14f;
-        if (!LegacyGuardDrill)
+        if (LegacyGuardDrill)
         {
-            // A single fist can strike on either pass. Reject passive spring return.
-            Vector3 whip = frame * new Vector3(_aimRate.x, _aimRate.y, 0f);
-            deliberate = RecoveryRemaining(_right) <= 0f && whip.sqrMagnitude > 65f * 65f &&
-                Vector3.Dot(whip.normalized, _fistVel) > 0.35f;
-            if (_armed && (RecoveryRemaining(_right) < handRecovery - 0.22f ||
-                Vector3.Dot(_fistVel, frame * Vector3.forward) < -0.4f)) _armed = false;
+            if (_armed && (speed < 0.8f || (!vertical && across < -0.4f))) _armed = false;
+            if (!_cover && !_armed && deliberate && speed >= contactSpeed && !Reeling && Time.time >= _fistRecoverUntil)
+                CaptureStance();
         }
-        if (_armed && (speed < 0.8f || (LegacyGuardDrill && !vertical && across < -0.4f))) _armed = false;
-        // A lightly damped wrist can overshoot during slow aim. Only classify a
-        // swing when motion is fast enough to make contact. Never add velocity here.
-        if (!_cover && !_armed && deliberate && speed >= contactSpeed && !Reeling && Time.time >= _fistRecoverUntil)
-            CaptureStance();
         if (!_armed) FinishSweep();
         else if (speed > 3.5f) _bigSwing = true;
         // Keep the opening through follow-through, including an immediate button swap.
@@ -911,6 +947,12 @@ public class PlayerCombat : MonoBehaviour
             CombatFX.Whoosh(FistWorld, speed > whooshSpeed);
         }
         if (!Swinging || Time.time < _fistRecoverUntil || Reeling) return;
+        if (!LegacyGuardDrill)
+        {
+            // Never hit on the wind-up or on the return to the chosen hand position.
+            Vector3 cut = frame * new Vector3(_strokeDirection.x, _strokeDirection.y, 0f);
+            if (_arcAngle < -18f || Vector3.Dot(_fistVel, cut) < 0.85f || Vector3.Dot(travel, cut) <= 0f) return;
+        }
         Vector3 eye = Origin();
         // Sweep the actual hand, including the top and bottom of the orbit. Do not
         // extrapolate an invisible second fist beyond the wrist.
@@ -1019,6 +1061,8 @@ public class PlayerCombat : MonoBehaviour
     void Sweep(Vector3 from, Vector3 to, Vector3 moved, float speed, float knock, bool heavyAttack, float radius, bool fists, bool otherHand = false)
     {
         var incoming = IncomingSide(moved, otherHand ? !FistRight : FistRight);
+        if (fists && !LegacyGuardDrill && Mathf.Abs(_strokeDirection.y) > 0.60f)
+            incoming = _strokeDirection.y < 0f ? GuardDirection.High : GuardDirection.Low;
         float d = _drunk.Drunk;
         Vector3 fwd = AimDirection;
         Vector3 flatMove = Vector3.ProjectOnPlane(moved, Vector3.up);

@@ -2,11 +2,11 @@
 
 ## Current controls
 
-Hold left mouse or LT for the left fist, right mouse or RT for the right. Drag slowly to position a hand and stop to hold it there. Sweep quickly to strike. The shoulder, elbow and wrist motors carry the fist through the sweep, then return it to the chosen position. The arm can fold against solid surfaces. With both raised, the hands move together and one leads each strike. Moving past the hand range turns the view. Lower both hands to return to normal look.
+Hold left mouse or LT for the left fist, right mouse or RT for the right. Drag slowly to position a hand and stop to hold it there. Sweep sideways for a hook, down for an overhand, up for an uppercut or diagonally for a slanted swing. Speed sets the initial angular velocity. You can curve the swing with continued input. Only a wrist moving in the strike direction can hit. The backswing and return do no damage. The shoulder, elbow and wrist motors carry the fist through the sweep, then return it to the chosen position. The arm can fold against solid surfaces. With both raised, the hands move together and one leads each strike. Moving past the hand range turns the view. Lower both hands to return to normal look.
 
 Tap G or D-pad down with a fist raised to focus a visible opponent near the center of the view within 6 m. The camera tracks them while the hands move freely. Tap again or lower both fists to leave focus. Losing sight, moving beyond 8 m or a knockdown also ends focus.
 
-With both up, flick left to swing the right fist or right to swing the left. Vertical gestures keep the selected hand. Each arm recovers for 0.45 s from the start of a swing, including a miss. The other arm stays available. Lowering a hand never clears its cooldown. R / X with hands down grabs a prop and either punch button throws it.
+With both up, flick left to swing the right fist or right to swing the left. Vertical gestures keep the selected hand. Each arm recovers for 0.45 s from the start of a swing, including a miss. A sustained turn cannot queue repeated punches. Slow down or reverse direction to start a fresh swing. The other arm stays available. Lowering a hand never clears its cooldown. R / X with hands down grabs a prop and either punch button throws it.
 
 ### Clinch
 

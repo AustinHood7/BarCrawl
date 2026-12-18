@@ -11,6 +11,7 @@ internal sealed class PhysicalArm
     readonly Collider[] shapes;
     readonly Transform owner;
     readonly HingeJoint hinge;
+    float restBend;
     readonly ConfigurableJoint wrist;
     public bool Active => root != null && root.activeSelf;
     public Vector3 Elbow => lower.position;
@@ -107,6 +108,7 @@ internal sealed class PhysicalArm
         Vector3 u = (elbow - socket).normalized, l = (Goal - elbow).normalized;
         Vector3 axis = Vector3.Cross(u, l).normalized;
         float angle = Vector3.Angle(u, l);
+        restBend = angle;
         hinge.limits = new JointLimits { min = 5f - angle, max = 148f - angle };
         hinge.useLimits = true;
         shoulder.transform.SetPositionAndRotation(socket, frame);
@@ -130,6 +132,13 @@ internal sealed class PhysicalArm
     {
         Vector3 socket = Shoulder(eye, frame);
         shoulder.MovePosition(socket);
+        // A straight elbow has little leverage for the wrist motor. Supply
+        // flexion torque at the hinge so it folds again after a wide hook.
+        float length = Forearm + Palm;
+        float cosine = ((Goal - socket).sqrMagnitude - Upper * Upper - length * length) / (2f * Upper * length);
+        float flexion = Mathf.Clamp(Mathf.Acos(Mathf.Clamp(cosine, -1f, 1f)) * Mathf.Rad2Deg, 15f, 140f);
+        hinge.spring = new JointSpring { targetPosition = flexion - restBend, spring = 13f, damper = 1.1f };
+        hinge.useSpring = true;
         // Finite motor force lets a wall pin the wrist and turn the elbow.
         Vector3 drive = (Goal - Position) * 540f - (Velocity - velocity) * 28f;
         fist.AddForce(Vector3.ClampMagnitude(drive, 135f * (1f - 0.25f * drunk)), ForceMode.Acceleration);

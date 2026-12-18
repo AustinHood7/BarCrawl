@@ -221,6 +221,16 @@ public class FirstPersonBody : MonoBehaviour
                 if (w.boneIndex2 < isArm.Length && isArm[w.boneIndex2]) s += w.weight2;
                 if (w.boneIndex3 < isArm.Length && isArm[w.boneIndex3]) s += w.weight3;
                 armW[v] = s;
+                // The first-person shoulders move independently of the torso.
+                // Keep the sleeve seam attached only to the visible arm bones.
+                if (s >= armWeightThreshold && s < 0.9999f)
+                {
+                    w.weight0 = isArm[w.boneIndex0] ? w.weight0 / s : 0f;
+                    w.weight1 = isArm[w.boneIndex1] ? w.weight1 / s : 0f;
+                    w.weight2 = isArm[w.boneIndex2] ? w.weight2 / s : 0f;
+                    w.weight3 = isArm[w.boneIndex3] ? w.weight3 / s : 0f;
+                    weights[v] = w;
+                }
             }
 
             Mesh copy = null;
@@ -243,6 +253,7 @@ public class FirstPersonBody : MonoBehaviour
                 kept += keep.Count / 3;
             }
             if (copy == null || kept == 0) { if (copy != null) Destroy(copy); continue; }
+            copy.boneWeights = weights;
             copy.UploadMeshData(true);
             _armMeshes.Add(copy);
 
@@ -381,6 +392,7 @@ public class FirstPersonBody : MonoBehaviour
             shield += Mirror(lowered, a.side) * (1f - Smooth(_raise));
             handWorld = Vector3.Lerp(handWorld, eye + frame * shield, a.cover);
         }
+        float viewScale = 1f;
         Vector3 sh = Mirror(shoulder, a.side) + Mirror(shoulderTurn, a.side) * turn;
         if (_combat != null && _combat.FistsUp)
         {
@@ -394,15 +406,27 @@ public class FirstPersonBody : MonoBehaviour
             if (striking && !_combat.LegacyGuardDrill)
             {
                 float depth = Vector3.Dot(handWorld - eye, frame * Vector3.forward);
-                span = Mathf.Lerp(0.69f, 0.96f, Mathf.InverseLerp(0.415f, 0.80f, depth));
+                span = Mathf.Lerp(0.69f, 0.94f, Mathf.InverseLerp(0.415f, 0.80f, depth));
+                // The first-person rig has a shorter reach than the physics rig.
+                // Move the rendered wrist down the same sight ray so the shoulder
+                // stays below the frustum when the arm swings over the head.
+                float reachScale = Mathf.InverseLerp(0.50f, 1.00f, reach.magnitude);
+                viewScale = Mathf.Lerp(1f, 0.56f, reachScale);
+                handWorld = eye + (handWorld - eye) * viewScale;
+                reach = Quaternion.Inverse(frame) * (handWorld - eye) - sh;
             }
             float extension = Mathf.Max(0f, reach.magnitude - (a.upperLen + a.lowerLen) * span);
             sh += reach.normalized * Mathf.Min(0.54f, extension);
+            if (striking && _combat.PhysicalFists)
+            {
+                sh.y = Mathf.Min(sh.y, -0.295f);
+                sh.z = Mathf.Min(sh.z, 0.18f);
+            }
         }
         a.upper.position = Vector3.Lerp(a.upper.position, eye + frame * sh, _w);
         a.moved = true;
         // First-person presentation only. Restore before animation and prop IK.
-        a.hand.localScale = a.restHandScale * Mathf.Lerp(1f, 1.16f, _w * _raise);
+        a.hand.localScale = a.restHandScale * Mathf.Lerp(1f, 1.16f * Mathf.Lerp(1f, viewScale, 0.6f), _w * _raise);
         Solve(a, frame, handWorld);
         if (!a.mapped) return;
 
@@ -439,7 +463,10 @@ public class FirstPersonBody : MonoBehaviour
             new Vector3(a.side, -0.18f, -0.95f), draw);
         hint = Vector3.Lerp(hint, frame * new Vector3(a.side * 0.16f, -1f, 0.6f), a.cover);
         if (_combat != null && _combat.PhysicalFists && (_combat.BothUp || _combat.FistRight == (a.side > 0f)))
-            hint = _combat.ElbowWorld(a.side > 0f) - s;
+        {
+            Vector3 simulated = _combat.ElbowWorld(a.side > 0f) - s;
+            hint = Vector3.Lerp(hint, simulated.normalized, 0.60f);
+        }
         Vector3 perp = Vector3.ProjectOnPlane(hint, dir);
         if (perp.sqrMagnitude < 1e-6f) perp = Vector3.ProjectOnPlane(Vector3.down, dir);
         perp.Normalize();

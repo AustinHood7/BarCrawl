@@ -370,15 +370,32 @@ static class FirstPersonPlayTest
                 throw new InvalidOperationException("Hit without a whip");
             float rest = cam.transform.InverseTransformPoint(combat.FistWorld).z;
             _in.LookDegreesOverride = dir * 24f;
-            double until = Now + 0.26;
+            double until = Now + 0.34;
+            float approach = 0f, follow = 0f;
+            bool setup = false, finish = false;
             bool captured = false;
             float maxDepth = 0f;
             float maxReach = 0f;
             while (Now < until)
             {
-                if (!captured && sample.Item1 == "left" && Now >= until - 0.10)
+                Vector3 point = cam.transform.InverseTransformPoint(combat.FistWorld);
+                float projected = Vector2.Dot(dir, new Vector2(point.x, point.y));
+                approach = Mathf.Min(approach, projected);
+                follow = Mathf.Max(follow, projected);
+                bool show = sample.Item1 == "left" || sample.Item1 == "down";
+                if (show && !setup && Now >= until - 0.25)
                 {
-                    Shot(cam, "Logs/fp_whip.png");
+                    Shot(cam, $"Logs/arc_{sample.Item1}_start.png");
+                    setup = true;
+                }
+                if (show && !finish && Now >= until - 0.035)
+                {
+                    Shot(cam, $"Logs/arc_{sample.Item1}_end.png");
+                    finish = true;
+                }
+                if (!captured && show && Now >= until - 0.16)
+                {
+                    Shot(cam, sample.Item1 == "left" ? "Logs/fp_whip.png" : "Logs/arc_down_mid.png");
                     captured = true;
                 }
                 maxDepth = Mathf.Max(maxDepth, cam.transform.InverseTransformPoint(combat.FistWorld).z);
@@ -387,16 +404,39 @@ static class FirstPersonPlayTest
             }
             float angle = Quaternion.Angle(start, cam.transform.rotation);
             if (angle > 1f) missed.Add(sample.Item1 + " camera rotation " + angle);
-            yield return 0.32f;
+            yield return 0.30f;
             Vector3 kick = Quaternion.Inverse(start) * rb.linearVelocity;
             float settled = cam.transform.InverseTransformPoint(combat.FistWorld).z;
-            Log($"whip: {sample.Item1}, kick {kick}, reach {maxReach:F2}, depth {rest:F2} -> {maxDepth:F2} -> {settled:F2}");
+            Log($"whip: {sample.Item1}, kick {kick}, arc {approach:F2} to {follow:F2}, reach {maxReach:F2}, depth {rest:F2} -> {maxDepth:F2} -> {settled:F2}");
+            if ((sample.Item1 == "left" || sample.Item1 == "right" || sample.Item1 == "down") &&
+                (approach > -0.14f || follow < 0.13f || follow - approach < 0.48f))
+                missed.Add(sample.Item1 + " insufficient arc");
             if (rest > 0.48f || maxDepth < rest + 0.12f || Mathf.Abs(settled - rest) > 0.06f)
                 missed.Add(sample.Item1 + " extension or return");
             if (!combat.FistsUp || combat.Guarding || Vector2.Dot(new Vector2(kick.x, kick.y), dir) <= 0f)
                 missed.Add(sample.Item1);
             UnityEngine.Object.Destroy(box);
         }
+        // A continuous mouse drag must arc from a neutral grip too. No box,
+        // hit-stop or prior upward motion to assist the descending sweep.
+        _in.PunchOverride = _in.RightPunchOverride = false;
+        yield return 0.2f;
+        _in.RightPunchOverride = true;
+        yield return 0.42f;
+        float highest = -1f, lowest = 1f, inputSoFar = 0f;
+        double startCut = Now;
+        while (Now - startCut < 0.44)
+        {
+            float total = Mathf.Min(24f, (float)(Now - startCut) * 220f);
+            _in.LookDegreesOverride = Vector2.down * (total - inputSoFar);
+            inputSoFar = total;
+            float height = cam.transform.InverseTransformPoint(combat.FistWorld).y;
+            highest = Mathf.Max(highest, height);
+            if (highest > 0f) lowest = Mathf.Min(lowest, height);
+            yield return null;
+        }
+        Log($"continuous overhand: high {highest:F2}, low {lowest:F2}");
+        if (highest < 0.10f || lowest > -0.24f) missed.Add("continuous overhand");
         // The forearm must meet the wall even when the motor aims beyond it.
         _in.PunchOverride = _in.RightPunchOverride = false;
         yield return 0.15f;
