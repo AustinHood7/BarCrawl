@@ -2,11 +2,21 @@
 
 ## Current controls
 
-Hold left mouse or LT for the left fist, right mouse or RT for the right. Drag slowly to position a hand and stop to hold it there. Sweep quickly to strike. The spring carries the wrist forward through the sweep, then returns it to the chosen position. With both raised, the hands move together and one leads each strike. Moving past the hand range turns the view. Lower both hands to return to normal look.
+Hold left mouse or LT for the left fist, right mouse or RT for the right. Drag slowly to position a hand and stop to hold it there. Sweep quickly to strike. The shoulder, elbow and wrist motors carry the fist through the sweep, then return it to the chosen position. The arm can fold against solid surfaces. With both raised, the hands move together and one leads each strike. Moving past the hand range turns the view. Lower both hands to return to normal look.
 
 Tap G or D-pad down with a fist raised to focus a visible opponent near the center of the view within 6 m. The camera tracks them while the hands move freely. Tap again or lower both fists to leave focus. Losing sight, moving beyond 8 m or a knockdown also ends focus.
 
-With both up, flick left to swing the right fist or right to swing the left. Vertical gestures keep the selected hand. Each arm recovers for 0.45 s from the start of a swing, including a miss. The other arm stays available. Lowering a hand never clears its cooldown. R / X grabs a prop and either punch button throws it.
+With both up, flick left to swing the right fist or right to swing the left. Vertical gestures keep the selected hand. Each arm recovers for 0.45 s from the start of a swing, including a miss. The other arm stays available. Lowering a hand never clears its cooldown. R / X with hands down grabs a prop and either punch button throws it.
+
+### Clinch
+
+Raise a fist, face an opponent at arm’s length and hold R / X. Steer or step back to pull them. Release Grab or lower the gripping hand to let go. F / B shoves them away. Moving into the shove increases force. The holder can dodge to disengage. A player being held can dodge out of reach. The hold breaks after three seconds, on falls, obstruction or separation. Release Grab before attempting another hold.
+
+### Physics and authority
+
+The owner simulates upper arm, forearm and fist rigid bodies connected by a shoulder socket, elbow hinge and limited wrist. Only raised hands instantiate the rig. It is separate from the character ragdoll. Arm colliders resist the environment, while the existing owner sweep and target cooldown determine combat hits. Local elbows guide the visual skeleton. Peers reconstruct the pose from the replicated hand positions.
+
+The host validates reach, facing, line of sight and exclusive holds. A server-written grip on the holder identifies the victim and hand to peers and late joiners. The host moves held pedestrians through their existing collision checks and pose stream. A held player integrates the bounded pull on their own controller and receives the host’s shove. The clinch constrains movement at the torso, with no limb ownership transfer. A missing victim invalidates the grip. Removing the holder from the spawned player list stops the pull. Clients and host need matching network builds.
 
 Tap Left Ctrl or RB to dodge along your movement input or backstep at rest. A grounded step travels about 1.35 m in 0.23 s with a 0.7 s cooldown. It uses normal collisions and grants no invulnerability. NPCs retain their guard. Older player guard drills below are historical.
 

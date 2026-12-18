@@ -579,6 +579,25 @@ public partial class PedestrianBody : MonoBehaviour
 
     void Update()
     {
+        var holder = NetworkPlayer.HolderOf(transform);
+        if (holder != null && !Hurt)
+        {
+            if (Current != State.Watch) StartWatch(holder.transform.position, holder.OwnerClientId, 1.2f, false);
+            _t = _delay = 0f;
+            _source = holder.transform.position;
+            _target = holder.OwnerClientId;
+            GuardSide = GuardDirection.None;
+            if (Host)
+            {
+                Vector3 pull = holder.PullFor(transform.position);
+                MoveFlat(pull, pull.magnitude, Time.deltaTime, false);
+            }
+            else NetCorrect(Time.deltaTime);
+            Face(Flat(_source - transform.position), Time.deltaTime, 10f);
+            Velocity = Flat(transform.position - _lastPos) / Mathf.Max(0.001f, Time.deltaTime);
+            _lastPos = transform.position;
+            return;
+        }
         UpdatePursuit();
         UpdateEquipment();
         UpdateGuard();

@@ -138,11 +138,27 @@ public class GrabHandIK : MonoBehaviour
         else
             _grip = Mathf.MoveTowards(_grip, _fist ? 1f : guard, dt * (_fist ? 16f : 8f));
         bool close = _fist && (!_net.IsOwner || (_combat != null && !_combat.Guarding));
-        _leftCurl = Mathf.MoveTowards(_leftCurl, close && (!_fistRight || _net.BothFistsUp) ? 1f : 0f, dt * 16f);
-        _rightCurl = Mathf.MoveTowards(_rightCurl, close && (_fistRight || _net.BothFistsUp) ? 1f : 0f, dt * 16f);
+        bool gripping = _fist && _net.Grappling;
+        _leftCurl = Mathf.MoveTowards(_leftCurl, gripping && !_net.GripRight ? -1f : close && (!_fistRight || _net.BothFistsUp) ? 1f : 0f, dt * 16f);
+        _rightCurl = Mathf.MoveTowards(_rightCurl, gripping && _net.GripRight ? -1f : close && (_fistRight || _net.BothFistsUp) ? 1f : 0f, dt * 16f);
         if (_grip > 0f) _hands?.Apply(_grip, _leftCurl, _rightCurl);
+        if (_fist && _net.IsOwner && _combat != null && _combat.PhysicalFists)
+        {
+            if (_fistRight || _net.BothFistsUp) AimElbow(_right, true, _w);
+            if (!_fistRight || _net.BothFistsUp) AimElbow(_left, false, _wLeft);
+        }
         if (_right != null) Reach(_right, _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? RightGrip : (Vector3?)null, _w, dt, !_fist);
         if (_left != null) Reach(_left, (_prop != null && _wLeft > 0f) || (_fist && (!_fistRight || _net.BothFistsUp)) ? LeftGrip : (Vector3?)null, _wLeft, dt, !_fist);
+    }
+
+    void AimElbow(Arm a, bool right, float weight)
+    {
+        if (a == null || weight <= 0f) return;
+        Quaternion turn = Quaternion.FromToRotation(a.lower.position - a.upper.position,
+            _combat.ElbowWorld(right) - a.upper.position);
+        a.upper.rotation = Quaternion.Slerp(Quaternion.identity, turn, weight) * a.upper.rotation;
+        Vector3 grip = right ? RightGrip : LeftGrip;
+        a.lower.rotation = Quaternion.FromToRotation(a.hand.position - a.lower.position, grip - a.lower.position) * a.lower.rotation;
     }
 
     void Reach(Arm a, Vector3? target, float w, float dt, bool canStretch = true)

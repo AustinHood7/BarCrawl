@@ -53,12 +53,14 @@ public class PlayerGrab : MonoBehaviour
     float _savedAngularDamping;
 
     /// <summary>The prop under the crosshair you could grab (null if none). Local player only.</summary>
+    PlayerCombat _combat;
     public GrabbableProp Target { get; private set; }
     public GrabbableProp Held => _held;
     public bool IsHolding => _held != null || _pending != null;
 
     void Awake()
     {
+        _combat = GetComponent<PlayerCombat>();
         _pc = GetComponent<PlayerController>();
         _drunk = GetComponent<DrunkPhysics>();
         _input = GetComponent<PlayerInputReader>();
@@ -78,7 +80,8 @@ public class PlayerGrab : MonoBehaviour
         if (!IsHolding)
         {
             Vector3 hit = default;
-            Target = canAct ? FindTarget(out hit) : null;
+            bool clinch = _combat != null && (_combat.PhysicalFists || _input.PunchHeld || _input.RightPunchHeld);
+            Target = canAct && !clinch ? FindTarget(out hit) : null;
             if (Target != null && _input.GrabPressed) BeginGrab(Target, hit);
             return;
         }

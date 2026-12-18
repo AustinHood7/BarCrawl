@@ -397,6 +397,38 @@ static class FirstPersonPlayTest
                 missed.Add(sample.Item1);
             UnityEngine.Object.Destroy(box);
         }
+        // The forearm must meet the wall even when the motor aims beyond it.
+        _in.PunchOverride = _in.RightPunchOverride = false;
+        yield return 0.15f;
+        _in.RightPunchOverride = true;
+        yield return 0.4f;
+        var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wall.name = "ArmStop";
+        wall.transform.SetPositionAndRotation(cam.transform.position + cam.transform.forward * 0.68f, cam.transform.rotation);
+        wall.transform.localScale = new Vector3(2f, 2f, 0.1f);
+        var behind = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        behind.transform.position = cam.transform.position + cam.transform.forward * 0.82f - Vector3.up * 0.1f;
+        behind.transform.localScale = Vector3.one * 0.18f;
+        var protectedBody = behind.AddComponent<Rigidbody>();
+        protectedBody.useGravity = false;
+        yield return 0.1f;
+        _in.LookDegreesOverride = Vector2.left * 24f;
+        float wallDepth = 0f;
+        double wallUntil = Now + 0.32;
+        while (Now < wallUntil)
+        {
+            wallDepth = Mathf.Max(wallDepth, cam.transform.InverseTransformPoint(combat.FistWorld).z);
+            yield return null;
+        }
+        Log($"wall: max fist depth {wallDepth:F2}, target speed {protectedBody.linearVelocity.magnitude:F2}");
+        if (wallDepth > 0.60f || wallDepth < 0.46f || protectedBody.linearVelocity.magnitude > 0.01f)
+            missed.Add("wall resistance");
+        UnityEngine.Object.Destroy(wall);
+        UnityEngine.Object.Destroy(behind);
+        _in.RightPunchOverride = false;
+        yield return 0.25f;
+        _in.RightPunchOverride = _in.PunchOverride = true;
+        yield return 0.4f;
         // Empty swing, reverse immediately with the other fist, then re-grip.
         _in.LookDegreesOverride = Vector2.left * 24f;
         yield return 0.13f;
@@ -451,6 +483,78 @@ static class FirstPersonPlayTest
                 throw new InvalidOperationException("Dodge distance or cooldown");
             yield return 0.5f;
         }
+        // Isolate one live NPC on the pad for the clinch and host shove.
+        PedestrianBody partner = null;
+        foreach (var b in PedestrianSystem.Instance.Bodies)
+            if (b != null && b.isActiveAndEnabled && !b.Busy && b.Combat == null)
+            { partner = b; break; }
+        if (partner == null) throw new InvalidOperationException("Missing grapple partner");
+        Vector3 oldSpot = partner.transform.position;
+        yaw.SetValue(cam, home);
+        pitch.SetValue(cam, 0f);
+        _in.RightPunchOverride = true;
+        yield return 0.45f;
+        Vector3 forward = cam.YawRotation * Vector3.forward;
+        Vector3 gripSpot = pc.transform.position + forward * 0.86f - Vector3.up;
+        void PlacePartner()
+        {
+            partner.transform.SetPositionAndRotation(gripSpot, Quaternion.LookRotation(-forward));
+            partner.Play(PedReaction.Watch, Vector3.zero, pc.transform.position, network.OwnerClientId, 4f, 4f);
+        }
+        PlacePartner();
+        var divider = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        divider.transform.SetPositionAndRotation(pc.transform.position + forward * 0.48f, Quaternion.LookRotation(forward));
+        divider.transform.localScale = new Vector3(2f, 2f, 0.06f);
+        Physics.SyncTransforms();
+        _in.GrabOverride = true;
+        yield return 0.25f;
+        if (network.Grappling) throw new InvalidOperationException("Grab reached through wall");
+        UnityEngine.Object.Destroy(divider);
+        _in.GrabOverride = false;
+        yield return 0.3f;
+        PlacePartner();
+        _in.GrabOverride = true;
+        yield return 0.3f;
+        Log($"grapple: held={network.Grappling} range={Vector3.Distance(combat.FistWorld, partner.transform.position + Vector3.up * 1.35f):F2}");
+        if (network.GripTarget != partner.transform) throw new InvalidOperationException("Clinch not acquired");
+        Shot(cam, "Logs/fp_grapple.png");
+        _in.MoveOverride = Vector2.down;
+        yield return 0.36f;
+        _in.MoveOverride = Vector2.zero;
+        yield return 0.2f;
+        float pulled = Vector3.Dot(gripSpot - partner.transform.position, forward);
+        Log($"grapple: dragged {pulled:F2} m");
+        if (!network.Grappling || pulled < 0.10f) throw new InvalidOperationException("Clinch did not pull");
+        _in.GrabOverride = false;
+        yield return 0.12f;
+        if (network.Grappling) throw new InvalidOperationException("Clinch did not release");
+        yield return 0.7f;
+        gripSpot = pc.transform.position + forward * 0.86f - Vector3.up;
+        PlacePartner();
+        _in.GrabOverride = true;
+        yield return 0.35f;
+        if (!network.Grappling) throw new InvalidOperationException("Clinch not reacquired");
+        _in.DodgeOverride = true;
+        yield return 0.08f;
+        _in.DodgeOverride = false;
+        if (network.Grappling) throw new InvalidOperationException("Dodge did not break clinch");
+        _in.GrabOverride = false;
+        yield return 0.85f;
+        gripSpot = pc.transform.position + forward * 0.86f - Vector3.up;
+        PlacePartner();
+        _in.GrabOverride = true;
+        yield return 0.35f;
+        if (!network.Grappling) throw new InvalidOperationException("Clinch not reacquired after dodge");
+        Log("grapple: wall rejected, dodge broke grip, re-grip passed");
+        _in.ShoveOverride = true;
+        yield return 0.08f;
+        _in.ShoveOverride = false;
+        _in.GrabOverride = false;
+        Log($"grapple: shove released={!network.Grappling}, NPC={partner.Current}");
+        if (network.Grappling || !partner.Hurt) throw new InvalidOperationException("Host shove failed");
+        _in.RightPunchOverride = false;
+        yield return 1.2f;
+        partner.transform.position = oldSpot;
         _in.LookDegreesOverride = null;
         _in.RightPunchOverride = null;
         yaw.SetValue(cam, home);

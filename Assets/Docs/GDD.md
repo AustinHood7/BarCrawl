@@ -135,7 +135,9 @@ Defined in `Assets/Input/BarCrawlControls.inputactions` (rebindable; keyboard/mo
 | Focus opponent (toggle with a fist raised) | G | D-pad down |
 | Dodge in movement direction, backstep at rest | Left Ctrl | RB / R1 |
 | Haymaker (slow, heavy punch) | F | B / Circle |
-| Grab (hold) / swing a prop, either fist button throws it | R | X / Square |
+| Grab a prop with hands down, either fist button throws it | Hold R | Hold X / Square |
+| Clinch a nearby opponent with a fist raised | Hold R | Hold X / Square |
+| Shove from the clinch | F | B / Circle |
 | Interact (order at a bar / the bartender, close the menu) | E | Y / Triangle |
 | Menu items | 1–4 | D-pad left / down / right |
 | First / third person | V | R3 |

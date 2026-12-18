@@ -385,6 +385,12 @@ public class CrawlHUD : MonoBehaviour
     {
         var combat = local != null ? local.GetComponent<PlayerCombat>() : null;
         if (combat == null || !combat.FistsUp) { _view.SetGuard(null, false); return; }
+        if (local.Grappling)
+        {
+            _view.SetGuard(local.GetComponent<PlayerInputReader>().LookFromGamepad ?
+                "B  SHOVE   /   RELEASE X TO LET GO" : "F  SHOVE   /   RELEASE R TO LET GO", false);
+            return;
+        }
         var camera = local.Controller.CameraRig;
         Transform focus = camera != null ? camera.FocusedOpponent : null;
         string text = focus != null ? "LOCKED ON" : null;

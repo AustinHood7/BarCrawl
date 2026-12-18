@@ -15,7 +15,7 @@ using UnityEngine;
 /// pings, and owner-side teleports requested by the host.
 /// </summary>
 [RequireComponent(typeof(PlayerController), typeof(DrunkPhysics))]
-public class NetworkPlayer : NetworkBehaviour
+public partial class NetworkPlayer : NetworkBehaviour
 {
     [Header("Bumps")]
     [Tooltip("Relative speed (m/s) below which bumping into another player does nothing.")]
@@ -244,6 +244,7 @@ public class NetworkPlayer : NetworkBehaviour
     {
         if (!IsSpawned) return;
         if (_applyAppearanceFrame >= 0 && Time.frameCount >= _applyAppearanceFrame) { _applyAppearanceFrame = -1; ApplyAppearance(); }
+        TickGrip();
         if (IsOwner) OwnerUpdate();
         else RemoteUpdate();
     }

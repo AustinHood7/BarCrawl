@@ -438,6 +438,8 @@ public class FirstPersonBody : MonoBehaviour
         Vector3 hint = frame * Vector3.Lerp(new Vector3(a.side * 0.55f, -0.75f, -0.1f),
             new Vector3(a.side, -0.18f, -0.95f), draw);
         hint = Vector3.Lerp(hint, frame * new Vector3(a.side * 0.16f, -1f, 0.6f), a.cover);
+        if (_combat != null && _combat.PhysicalFists && (_combat.BothUp || _combat.FistRight == (a.side > 0f)))
+            hint = _combat.ElbowWorld(a.side > 0f) - s;
         Vector3 perp = Vector3.ProjectOnPlane(hint, dir);
         if (perp.sqrMagnitude < 1e-6f) perp = Vector3.ProjectOnPlane(Vector3.down, dir);
         perp.Normalize();

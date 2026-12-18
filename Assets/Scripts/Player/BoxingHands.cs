@@ -6,6 +6,7 @@ internal sealed class BoxingHands
 {
     readonly Transform[] joints = new Transform[30];
     readonly Quaternion[] shield = new Quaternion[30];
+    readonly Quaternion[] clinch = new Quaternion[30];
     readonly Quaternion[] closed = new Quaternion[30];
 
     public BoxingHands(Animator animator)
@@ -41,11 +42,12 @@ internal sealed class BoxingHands
             WrapThumb(15, animator.GetBoneTransform(HumanBodyBones.RightHand), 1f);
             Sample(false, shield);
             Sample(true, closed);
+            Sample(false, clinch);
 
             void Sample(bool strike, Quaternion[] target)
             {
-                FitFingers(0, animator.GetBoneTransform(HumanBodyBones.LeftHand), -1f, strike);
-                FitFingers(15, animator.GetBoneTransform(HumanBodyBones.RightHand), 1f, strike);
+                FitFingers(0, animator.GetBoneTransform(HumanBodyBones.LeftHand), -1f, strike, target == clinch);
+                FitFingers(15, animator.GetBoneTransform(HumanBodyBones.RightHand), 1f, strike, target == clinch);
                 for (int i = 0; i < joints.Length; i++)
                     if (joints[i]) target[i] = joints[i].localRotation;
             }
@@ -59,7 +61,7 @@ internal sealed class BoxingHands
 
     // Fit the fingers in a common palm plane. Independent muscle limits alone
     // leave gaps between the fingers and bend the index away from the thumb.
-    void FitFingers(int offset, Transform hand, float side, bool strike)
+    void FitFingers(int offset, Transform hand, float side, bool strike, bool gripping)
     {
         var index = joints[offset + 3];
         var middle = joints[offset + 6];
@@ -79,6 +81,7 @@ internal sealed class BoxingHands
                 if (joint < 2 && joints[i + 1]) axis = joints[i + 1].localPosition.normalized;
                 // Absolute angles from the palm, not cumulative joint rotations.
                 float degrees = joint == 0 ? (strike ? 88f : 81f) : joint == 1 ? (strike ? 176f : 170f) : 230f;
+                if (gripping) degrees = joint == 0 ? 39f : joint == 1 ? 104f : 149f;
                 float angle = degrees * Mathf.Deg2Rad;
                 Vector3 dir = Mathf.Cos(angle) * along + Mathf.Sin(angle) * palm
                     + across * ((digit - 1.5f) * 0.105f + (digit == 3 ? 0.18f : 0f));
@@ -113,7 +116,8 @@ internal sealed class BoxingHands
             float grip = i < 15 ? left : right;
             if (joints[i])
                 joints[i].localRotation = Quaternion.Slerp(joints[i].localRotation,
-                    Quaternion.Slerp(shield[i], closed[i], grip), weight);
+                    grip < 0f ? Quaternion.Slerp(shield[i], clinch[i], -grip)
+                              : Quaternion.Slerp(shield[i], closed[i], grip), weight);
         }
     }
 }

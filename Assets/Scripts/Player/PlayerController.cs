@@ -461,6 +461,9 @@ public class PlayerController : MonoBehaviour
             total = _dodgeDirection * (DodgeDistance * step / dt) + _driftVel;
         }
 
+        var holder = NetworkPlayer.HolderOf(transform);
+        if (holder != null && !Dodging) total = total * 0.25f + holder.PullFor(transform.position);
+
         // --- Don't push into walls (slide along them) ---
         if (_collisionNormal.sqrMagnitude > 0.01f)
         {

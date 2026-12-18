@@ -265,6 +265,11 @@ public class PedestrianNet : MonoBehaviour
         Decide(sender, id, impulse, (PedHitKind)kind, (GuardDirection)incoming);
     }
 
+    internal void ThrowFromGrip(ulong owner, int id, Vector3 impulse)
+    {
+        if (NetworkManager.Singleton.IsServer) Decide(owner, id, impulse, PedHitKind.Body, GuardDirection.None);
+    }
+
     void Decide(ulong sender, int id, Vector3 impulse, PedHitKind kind, GuardDirection incoming)
     {
         var body = _peds != null ? _peds.Find(id) : null;
