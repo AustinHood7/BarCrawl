@@ -1,5 +1,9 @@
 # Combat pass: plan
 
+## Current controls
+
+Tap Punch (LMB or RT) for a jab. Hold to pull the fist back, flick the view in the intended direction and release. A steady release goes forward. Power fills in 0.75 seconds. The fist trails a moving anchor and only its outbound sweep can land a hit. Hold Cover (RMB or LT) to defend the front or cancel a wind-up. A released swing must finish before cover returns. Grab is R or X. Punch throws a held prop. The older directional free-swing experiment below remains available via the PlayerCombat inspector.
+
 Goal (ROADMAP M3 "drunken brawling"): fights that are clip-worthy, readable from first person, and fair online.
 Ownership stays as it is: the attacker's machine detects hits, the victim's owner applies them (balance, reactions),
 the host owns anything persistent (HP, knockouts, NPC decisions).

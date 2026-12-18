@@ -288,6 +288,84 @@ static class FirstPersonPlayTest
         finally { PedestrianBody.Shoved -= OnContact; }
     }
 
+    static IEnumerator TestChargedPunch(PlayerCombat combat, ThirdPersonCamera cam)
+    {
+        var yaw = typeof(ThirdPersonCamera).GetField("_targetYaw", BindingFlags.NonPublic | BindingFlags.Instance);
+        var pitch = typeof(ThirdPersonCamera).GetField("_targetPitch", BindingFlags.NonPublic | BindingFlags.Instance);
+        float home = (float)yaw.GetValue(cam);
+        float oldPitch = (float)pitch.GetValue(cam);
+        _in.PunchOverride = _in.GrabOverride = _in.CoverOverride = false;
+        pitch.SetValue(cam, 0f);
+        yield return 0.4f;
+        _in.GrabOverride = true;
+        yield return 0.15f;
+        if (combat.FistActive) throw new InvalidOperationException("Empty grab raised fists");
+        _in.GrabOverride = false;
+        _in.PunchOverride = true;
+        yield return 0.85f;
+        if (!combat.Charging || combat.Charge < 0.95f || combat.Guarding)
+            throw new InvalidOperationException("Wind-up missing or blocked while charging");
+        Shot(cam, "Logs/fp_charge.png");
+        _in.CoverOverride = true;
+        yield return 0.25f;
+        if (!combat.Guarding || combat.Charging || !combat.Covers(GuardDirection.Left) || !combat.Covers(GuardDirection.Low))
+            throw new InvalidOperationException("Cover did not cancel the charge and protect the front");
+        _in.CoverOverride = false;
+        yield return 0.15f;
+        _in.PunchOverride = false;
+        yield return 0.12f;
+        if (combat.FistActive) throw new InvalidOperationException("Canceled punch fired");
+        Log("charge: empty grab, wind-up, guard cancel and release passed");
+
+        float jabSpeed = 0f;
+        foreach (var sample in new[] { ("tap", Vector2.zero), ("straight", Vector2.zero),
+            ("left", Vector2.left), ("right", Vector2.right), ("up", Vector2.up), ("down", Vector2.down),
+            ("diagonal", new Vector2(1, 1).normalized) })
+        {
+            yaw.SetValue(cam, home);
+            pitch.SetValue(cam, 0f);
+            yield return 0.45f;
+            bool tap = sample.Item1 == "tap";
+            var dir = sample.Item2;
+            var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.name = "WhipTarget";
+            box.transform.position = cam.transform.position + cam.transform.forward * 1.03f - Vector3.up * 0.08f;
+            box.transform.localScale = new Vector3(0.34f, 0.34f, 0.18f);
+            var rb = box.AddComponent<Rigidbody>();
+            rb.mass = 4f;
+            rb.useGravity = false;
+            _in.PunchOverride = true;
+            yield return tap ? 0.065f : 0.86f;
+            yaw.SetValue(cam, home + dir.x * 14f);
+            pitch.SetValue(cam, -dir.y * 14f);
+            yield return 0.035f;
+            if (rb.linearVelocity.sqrMagnitude > 0.001f || combat.Swinging)
+                throw new InvalidOperationException("Hit during wind-up");
+            _in.PunchOverride = false;
+            yield return 0.14f;
+            if (dir != Vector2.zero && Vector2.Dot(combat.WhipDirection, dir) < 0.9f)
+                throw new InvalidOperationException("Wrong release direction " + sample.Item1);
+            if (sample.Item1 == "left") Shot(cam, "Logs/fp_whip.png");
+            yield return 0.75f;
+            float speed = rb.linearVelocity.magnitude;
+            Log($"charge: {sample.Item1}, box speed {speed:F2}, velocity {cam.transform.InverseTransformDirection(rb.linearVelocity):F2}, hand speed {combat.LastFistSpeed:F2}");
+            if (speed < 0.01f || combat.IsAttacking || combat.FistActive)
+                throw new InvalidOperationException("Miss or no recovery " + sample.Item1);
+            if (tap) jabSpeed = speed;
+            if (sample.Item1 == "straight" && speed <= jabSpeed)
+                throw new InvalidOperationException("Full charge weaker than tap");
+            Vector3 kick = cam.transform.InverseTransformDirection(rb.linearVelocity);
+            if (dir != Vector2.zero && Vector2.Dot(new Vector2(kick.x, kick.y), dir) <= 0f)
+                throw new InvalidOperationException("Target moved against flick " + sample.Item1);
+            UnityEngine.Object.Destroy(box);
+        }
+        yaw.SetValue(cam, home);
+        pitch.SetValue(cam, oldPitch);
+        _in.PunchOverride = _in.GrabOverride = _in.CoverOverride = null;
+        yield return 0.5f;
+    }
+
+
     static IEnumerator Script()
     {
         yield return 2f;
@@ -314,6 +392,7 @@ static class FirstPersonPlayTest
         if (SessionState.GetBool(StateKey + ".Counters", false))
         {
             SessionState.SetBool(StateKey + ".Counters", false);
+            np.GetComponent<PlayerCombat>().FreeSwing = true; // Directional counter drills.
             yield return Counters(np, cam);
             yield break;
         }
@@ -399,6 +478,10 @@ static class FirstPersonPlayTest
         pc.Teleport(new Vector3(0f, 300.1f, 0f), Quaternion.identity);
         yield return 1.5f;
 
+        combat.FreeSwing = false;
+        yield return TestChargedPunch(combat, cam);
+        // Exercise the alternate free-swing controls and the original directional blocks.
+        combat.FreeSwing = true;
         // Momentum: a jab standing vs one thrown at a sprint along the aim.
         combatBegin.Invoke(combat, new[] { jabField.GetValue(combat) });
         yield return ji + 0.3f;

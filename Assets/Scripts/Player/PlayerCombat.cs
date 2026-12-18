@@ -6,8 +6,8 @@ public enum GuardDirection : byte { None, Left, Right, High, Low }
 
 /// <summary>
 /// Drunken brawling, first pass (owner-side):
-/// Hold LMB for left, RMB for right. Swing across, up or down. F remains the preset heavy attack.
-/// Grabbing a prop takes priority over the right fist, and LMB throws a held prop.
+/// Tap Punch for a jab or hold, flick the view and release. Cover cancels a wind-up.
+/// Grab is separate. Punch throws a held prop.
 /// The fist is a weight on a spring held out along your view: it follows a swing path (wind-up, arc, strike,
 /// follow-through) in view space, so whipping the camera drags it round like a weapon you're holding close.
 /// Every frame of the live part of the swing, whatever the line from your eyes through the fist sweeps through is
@@ -18,7 +18,7 @@ public enum GuardDirection : byte { None, Left, Right, High, Low }
 /// HP damage arrives with the Health system (M2).
 /// </summary>
 [RequireComponent(typeof(PlayerController), typeof(DrunkPhysics))]
-public class PlayerCombat : MonoBehaviour
+public partial class PlayerCombat : MonoBehaviour
 {
     [System.Serializable]
     public class Attack
@@ -181,7 +181,7 @@ public class PlayerCombat : MonoBehaviour
     private readonly HashSet<PedestrianBody> _pedsThisSwing = new();
     private readonly HashSet<Rigidbody> _propsThisSwing = new();
 
-    public bool IsAttacking => _current != null;
+    public bool IsAttacking => _current != null || _released;
     /// <summary>Direction the current / last punch is aimed (where the camera looked), flat.</summary>
     public Vector3 AimDirection => Quaternion.Euler(0f, _aimYaw, 0f) * Vector3.forward;
     /// <summary>Power of the last hit landed, after drunk + momentum (tests, tuning).</summary>
@@ -222,6 +222,8 @@ public class PlayerCombat : MonoBehaviour
     {
         get
         {
+            if (!FreeSwing)
+                return _cover && _fistsUp && !Reeling && Time.time >= _guardBrokenUntil;
             if (!_fistsUp || _current != null || OpenStance || Swinging || Reeling ||
                 Time.time < _guardBrokenUntil || Time.time < _committedUntil ||
                 Time.time < _fistRecoverUntil || _fistSpeed >= blockMaxFistSpeed) return false;
@@ -271,7 +273,7 @@ public class PlayerCombat : MonoBehaviour
     }
 
     public bool Covers(GuardDirection incoming) =>
-        Guarding && (incoming == GuardDirection.None || GuardSide == incoming);
+        Guarding && (!FreeSwing || incoming == GuardDirection.None || GuardSide == incoming);
     private Vector3 _otherRel, _otherVel;
 
     private bool _armed;
@@ -416,6 +418,11 @@ public class PlayerCombat : MonoBehaviour
             if (_grab == null) _grab = GetComponent<PlayerGrab>();
             bool hands = _grab != null && _grab.IsHolding;   // hands full: LMB throws instead (PlayerGrab)
             bool ready = canAct && !hands && Time.time >= _guardBrokenUntil;
+            if (!FreeSwing)
+            {
+                HandlePunchInput(ready && !Reeling);
+                return;
+            }
             bool wasCover = _cover;
             _cover = ready && _input.CoverHeld;
             _leftFree = ready && _input.PunchHeld;
@@ -493,6 +500,7 @@ public class PlayerCombat : MonoBehaviour
 
     void LowerFists()
     {
+        _charging = _released = false;
         if (!_fistsUp) return;
         FinishSweep();
         _fistsUp = false;
@@ -835,6 +843,8 @@ public class PlayerCombat : MonoBehaviour
     void Sweep(Vector3 from, Vector3 to, Vector3 moved, float speed, float knock, bool heavyAttack, float radius, bool fists, bool otherHand = false)
     {
         var incoming = IncomingSide(moved, otherHand ? !FistRight : FistRight);
+        if (_released && Mathf.Abs(_whip.y) > 0.65f)
+            incoming = _whip.y > 0f ? GuardDirection.Low : GuardDirection.High;
         float d = _drunk.Drunk;
         Vector3 fwd = AimDirection;
         Vector3 flatMove = Vector3.ProjectOnPlane(moved, Vector3.up);
@@ -947,6 +957,7 @@ public class PlayerCombat : MonoBehaviour
         if (blockable && Covers(incoming) && TryBlock(ref impulse, heavy, attacker)) return;
         if (_drunk.IsStaggering) impulse *= staggerDodge;   // already lurching: rolls with it
         LastTakenImpulse = impulse.magnitude;
+        if (!FreeSwing) LowerFists();
         Cancel();
         // Feel (owner = the victim's own screen): head snaps away from the hit.
         var cam = _pc.CameraRig;
@@ -1043,6 +1054,7 @@ public class PlayerCombat : MonoBehaviour
             if (cam != null) cam.Kick(side * 1f, 0.5f);
             return;
         }
+        if (!FreeSwing) LowerFists();
         Cancel();
         _stunUntil = Time.time + parryLockout;
         _fistRecoverUntil = Mathf.Max(_fistRecoverUntil, _stunUntil);

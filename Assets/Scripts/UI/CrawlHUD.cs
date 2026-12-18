@@ -385,7 +385,10 @@ public class CrawlHUD : MonoBehaviour
     {
         var combat = local != null ? local.GetComponent<PlayerCombat>() : null;
         if (combat == null || !combat.FistsUp) { _view.SetGuard(null, false); return; }
-        string text = combat.Overhead ? "OVERHAND READY" : combat.GuardSide switch
+        string text = combat.Charging ? (combat.Charge >= 1f ? "FULL POWER  ·  FLICK & RELEASE" :
+            $"WIND UP  {Mathf.RoundToInt(combat.Charge * 100f)}%  ·  FLICK & RELEASE") :
+            !combat.FreeSwing && combat.Guarding ? "BLOCKING" :
+            combat.Overhead ? "OVERHAND READY" : combat.GuardSide switch
         {
             GuardDirection.Left => "GUARD LEFT",
             GuardDirection.Right => "GUARD RIGHT",
@@ -434,14 +437,14 @@ public class CrawlHUD : MonoBehaviour
         return true;
     }
 
-    /// <summary>Grab hints: "[F] Grab plank" when looking at a prop, throw / drop hints while holding.</summary>
+    /// <summary>Show grab and throw hints for the current input device.</summary>
     void GrabPrompt(NetworkPlayer local)
     {
         var grab = local != null ? local.GetComponent<PlayerGrab>() : null;
         if (grab != null && grab.Held != null)
-            _view.SetPrompt($"Swing it! Click to throw, let go to drop", new Color(1f, 0.55f, 0.2f), "LMB");
+            _view.SetPrompt("Throw or release grab to drop", new Color(1f, 0.55f, 0.2f), local.GetComponent<PlayerInputReader>().LookFromGamepad ? "RT" : "LMB");
         else if (grab != null && grab.Target != null)
-            _view.SetPrompt($"Hold to grab {grab.Target.DisplayName.ToLowerInvariant()}", new Color(1f, 0.75f, 0.25f), "RMB");
+            _view.SetPrompt($"Hold to grab {grab.Target.DisplayName.ToLowerInvariant()}", new Color(1f, 0.75f, 0.25f), local.GetComponent<PlayerInputReader>().LookFromGamepad ? "X" : "R");
         else _view.SetPrompt(null, Color.white);
     }
 }

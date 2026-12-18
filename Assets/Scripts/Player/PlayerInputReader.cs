@@ -36,7 +36,7 @@ public class PlayerInputReader : MonoBehaviour
     /// <summary>Test hook (editor play tests): when set, replaces the move stick / sprint button.</summary>
     public Vector2? MoveOverride { get; set; }
     public bool? SprintOverride { get; set; }
-    /// <summary>Tests: hold Grab (fists up when nothing is grabbable).</summary>
+    /// <summary>Tests: hold Grab.</summary>
     public bool? GrabOverride { get; set; }
     public bool JumpPressed => Pressed(_jump);
     public bool JumpHeld => IsHeld(_jump);
@@ -46,7 +46,7 @@ public class PlayerInputReader : MonoBehaviour
     public bool? CoverOverride { get; set; }
     public bool CoverHeld => CoverOverride ?? IsHeld(_cover);
     public bool PunchHeld => PunchOverride ?? IsHeld(_punch);
-    public bool PunchPressed => Pressed(_punch);
+    public bool PunchPressed => !PunchOverride.HasValue && Pressed(_punch);
     public bool ShovePressed => Pressed(_shove);
     public bool GrabPressed => Pressed(_grab);
     public bool GrabHeld => GrabOverride ?? IsHeld(_grab);

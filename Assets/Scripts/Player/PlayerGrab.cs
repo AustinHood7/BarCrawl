@@ -2,9 +2,9 @@ using UnityEngine;
 
 /// <summary>
 /// Physics grabbing (R.E.P.O.-style), owner only. Look at a loose prop (<see cref="GrabbableProp"/>) and
-/// hold Grab (RMB / RT): the prop hangs on a spring at the point you grabbed it, held out in front of you
+/// hold Grab (R / X): the prop hangs on a spring at the point you grabbed it, held out in front of you
 /// along the camera's aim. Turn the camera to whip it around: it lags, swings and hits as hard as it's
-/// actually moving. Let go of Grab to drop it; Punch (LMB) while holding throws it.
+/// actually moving. Let go of Grab to drop it; Punch (LMB / RT) while holding throws it.
 ///
 /// Drunk: the hold point wobbles and your grip gets weaker, and swinging heavy things pulls on your balance
 /// (small impulses, below the impact window: it can throw you about, never knock you over by itself).

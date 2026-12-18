@@ -329,7 +329,7 @@
                 {
                     "name": "",
                     "id": "7b865b2a-a4cd-496a-9698-71e0e7dd3a79",
-                    "path": "<Gamepad>/leftTrigger",
+                    "path": "<Gamepad>/leftShoulder",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
@@ -373,7 +373,7 @@
                 {
                     "name": "",
                     "id": "bb7836b5-ae4a-456d-8503-d4442a8eaf36",
-                    "path": "<Keyboard>/r",
+                    "path": "<Mouse>/rightButton",
                     "interactions": "",
                     "processors": "",
                     "groups": "Keyboard&Mouse",
@@ -384,7 +384,7 @@
                 {
                     "name": "",
                     "id": "e73ae931-4779-46a0-8bf7-4a0351367b63",
-                    "path": "<Gamepad>/buttonWest",
+                    "path": "<Gamepad>/rightTrigger",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
@@ -395,7 +395,7 @@
                 {
                     "name": "",
                     "id": "3b33698d-7122-49b3-8756-8ea5b0d50fea",
-                    "path": "<Gamepad>/leftShoulder",
+                    "path": "<Gamepad>/leftTrigger",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
@@ -428,7 +428,7 @@
                 {
                     "name": "",
                     "id": "feb372d2-1a94-435c-b2be-ffda1597fa6f",
-                    "path": "<Mouse>/rightButton",
+                    "path": "<Keyboard>/r",
                     "interactions": "",
                     "processors": "",
                     "groups": "Keyboard&Mouse",
@@ -439,7 +439,7 @@
                 {
                     "name": "",
                     "id": "a0c4c5d4-85c5-4f9b-8a69-8df4071a753f",
-                    "path": "<Gamepad>/rightTrigger",
+                    "path": "<Gamepad>/buttonWest",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
