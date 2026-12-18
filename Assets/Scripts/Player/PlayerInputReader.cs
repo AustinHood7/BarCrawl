@@ -46,6 +46,7 @@ public class PlayerInputReader : MonoBehaviour
     public bool? CoverOverride { get; set; }
     public bool? RightPunchOverride { get; set; }
     public bool RightPunchHeld => RightPunchOverride ?? IsHeld(_rightPunch);
+    public Vector2? LookDegreesOverride { get; set; }
     public bool DodgeOverride { get; set; }
     public bool DodgePressed => DodgeOverride || Pressed(_dodge);
     public bool PunchHeld => PunchOverride ?? IsHeld(_leftPunch);
@@ -86,6 +87,12 @@ public class PlayerInputReader : MonoBehaviour
     /// </summary>
     public Vector2 ReadLookDegrees(float dt, float mouseDegreesPerCount)
     {
+        if (LookDegreesOverride.HasValue)
+        {
+            Vector2 step = LookDegreesOverride.Value;
+            LookDegreesOverride = Vector2.zero;
+            return step;
+        }
         Vector2 v = Read2(_look);
         if (v == Vector2.zero) return Vector2.zero;
         if (!LookFromGamepad) return v * mouseDegreesPerCount;

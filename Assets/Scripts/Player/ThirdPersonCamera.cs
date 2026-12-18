@@ -125,6 +125,7 @@ public class ThirdPersonCamera : MonoBehaviour
     private DrunkPhysics _drunk;
     private Rigidbody _targetRb;
     private PlayerInputReader _input;
+    private PlayerCombat _combat;
 
     private float _targetYaw, _yaw, _yawVel;
     private float _targetPitch = 15f, _pitch = 15f, _pitchVel;
@@ -173,6 +174,7 @@ public class ThirdPersonCamera : MonoBehaviour
         _player = target != null ? target.GetComponent<PlayerController>() : null;
         _drunk = target != null ? target.GetComponent<DrunkPhysics>() : null;
         _targetRb = target != null ? target.GetComponent<Rigidbody>() : null;
+        _combat = target != null ? target.GetComponent<PlayerCombat>() : null;
         _input = target != null ? target.GetComponent<PlayerInputReader>() : null;
         // First-person body (local player only: the camera adds it to the model it follows).
         var anim = target != null ? target.GetComponentInChildren<Animator>(true) : null;
@@ -249,9 +251,10 @@ public class ThirdPersonCamera : MonoBehaviour
             _targetYaw = _yaw + Mathf.DeltaAngle(_yaw, front);
             _targetPitch = 6f;
         }
-        else if (_input != null && (Cursor.lockState == CursorLockMode.Locked || _input.LookFromGamepad))
+        else if (_input != null && (Cursor.lockState == CursorLockMode.Locked || _input.LookFromGamepad || _input.LookDegreesOverride.HasValue))
         {
             Vector2 md = _input.ReadLookDegrees(dt, lookSensitivity);
+            if (_combat != null) md = _combat.SteerFist(md, dt);
             _targetYaw += md.x;
             _targetPitch -= md.y;
         }

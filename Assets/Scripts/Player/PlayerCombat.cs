@@ -278,6 +278,21 @@ public class PlayerCombat : MonoBehaviour
         Guarding && (incoming == GuardDirection.None || GuardSide == incoming);
     private Vector3 _otherRel, _otherVel;
 
+    [SerializeField, Min(0.25f)] float handRecovery = 0.45f;
+    float _nextLeft, _nextRight;
+    Vector2 _handDelta;
+    public float RecoveryRemaining(bool right) => Mathf.Max(0f, (right ? _nextRight : _nextLeft) - Time.time);
+
+    // The camera reads look once, after combat Update. Reserve most of a fast
+    // stroke for the wrist, while slow tracking stays at normal sensitivity.
+    public Vector2 SteerFist(Vector2 delta, float dt)
+    {
+        if (LegacyGuardDrill || !_fistsUp || _current != null || dt <= 0f) return delta;
+        _handDelta += delta;
+        float share = Mathf.InverseLerp(60f, 175f, delta.magnitude / dt);
+        return delta * (1f - 0.65f * share);
+    }
+
     private bool _armed;
     public enum HookStyle { Quick, Planted, StepIn, Running, Retreat, Sidestep }
     public HookStyle LastHook { get; private set; }
@@ -301,6 +316,12 @@ public class PlayerCombat : MonoBehaviour
         _forwardAtStart = Vector3.Dot(velocity, AimDirection);
         _lateral = Vector3.Dot(velocity, Vector3.Cross(Vector3.up, AimDirection));
         _armed = true;
+        if (!LegacyGuardDrill)
+        {
+            if (_right) _nextRight = Time.time + handRecovery;
+            else _nextLeft = Time.time + handRecovery;
+            _fistCooldown.Clear();
+        }
         _touched = false;
         _missUntil = 0f;
         if (Mathf.Abs(_lateral) > Mathf.Max(0.9f, Mathf.Abs(_forwardAtStart)))
@@ -494,10 +515,10 @@ public class PlayerCombat : MonoBehaviour
         _right = _rightFree;
         ResetFlick();
         float side = _right ? 1f : -1f;
+        _otherVel = _fistVel = Vector3.zero;
         _fistPrev = _fistRel = GripAnchor(Frame(), side);
         _otherRel = GripAnchor(Frame(), -side);
         _reachPrev = ReachRel(_fistRel);
-        _otherVel = _fistVel = Vector3.zero;
         _fistSpeed = FistTurn = 0f;
         _swingVel = Vector3.zero;
         _whooshed = false;
@@ -535,6 +556,7 @@ public class PlayerCombat : MonoBehaviour
         FinishSweep();
         // Keep both masses moving on reversal. Never sweep across the gap between hands.
         _right = right;
+        _swingReach = 0f;
         _lastInwardTurn = -10f;
         (_fistRel, _otherRel) = (_otherRel, _fistRel);
         (_fistVel, _otherVel) = (_otherVel, _fistVel);
@@ -550,6 +572,9 @@ public class PlayerCombat : MonoBehaviour
         _bigSwing = false;
         _lastAim = GripAngles();
         _aimRate = Vector2.zero;
+        _swingReach = 0f;
+        _handDelta = Vector2.zero;
+        _strokeDirection = Vector2.zero;
         _rightDraw = _leftDraw = 0f;
         _rightSlack = _leftSlack = 0f;
         _rightHigh = _leftHigh = 0f;
@@ -616,7 +641,13 @@ public class PlayerCombat : MonoBehaviour
         Vector2 delta = aim - _lastAim;
         delta.x = Mathf.DeltaAngle(_lastAim.x, aim.x);
         _lastAim = aim;
-        _aimRate = Vector2.Lerp(_aimRate, delta / dt, 1f - Mathf.Exp(-dt / 0.045f));
+        if (!LegacyGuardDrill)
+        {
+            delta = _handDelta;
+            _handDelta = Vector2.zero;
+        }
+        float response = LegacyGuardDrill ? 0.045f : 0.065f;
+        _aimRate = Vector2.Lerp(_aimRate, delta / dt, 1f - Mathf.Exp(-dt / response));
         if (_cover) { _aimRate = Vector2.zero; return; }
         if (LegacyGuardDrill)
         {
@@ -632,10 +663,27 @@ public class PlayerCombat : MonoBehaviour
             bool right = _aimRate.x < 0f;
             if (right != _right) SelectHand(right);
         }
+        if (!LegacyGuardDrill)
+        {
+            float drive = Mathf.InverseLerp(60f, 165f, _aimRate.magnitude);
+            _swingReach *= Mathf.Exp(-dt / 0.095f);
+            if (drive > _swingReach && (RecoveryRemaining(_right) <= 0f || _armed))
+            {
+                _strokeDirection = _aimRate.normalized;
+                _swingReach = drive;
+            }
+        }
     }
 
     // A short, firm version of PlayerGrab's camera-relative spring.
-    static readonly Vector3 swingGrip = new Vector3(0.245f, -0.145f, 0.72f);
+    static readonly Vector3 swingGrip = new Vector3(0.225f, -0.175f, 0.415f);
+    static readonly Vector3 extendedGrip = new Vector3(0.135f, -0.09f, 0.93f);
+
+    // Drive reach from the turn and let the wrist spring carry it through.
+    // Feeding the spring's own return speed back into reach would pump the arm.
+    float _swingReach;
+    Vector2 _strokeDirection;
+
     Vector3 GripAnchor(Quaternion frame, float side)
     {
         if (_cover)
@@ -643,7 +691,13 @@ public class PlayerCombat : MonoBehaviour
         if (!LegacyGuardDrill)
         {
             bool raised = side > 0f ? _rightFree : _leftFree;
-            return frame * Mirror(raised ? swingGrip : new Vector3(0.38f, -0.65f, 0.18f), side);
+            if (!raised) return frame * Mirror(new Vector3(0.38f, -0.65f, 0.18f), side);
+            if ((side > 0f) != _right) return frame * Mirror(swingGrip, side);
+            Vector3 target = Vector3.Lerp(swingGrip, extendedGrip, _swingReach);
+            float lateral = side * _strokeDirection.x;
+            target.x += lateral * (lateral > 0f ? 0.18f : 0.36f) * _swingReach;
+            target.y += _strokeDirection.y * 0.26f * _swingReach;
+            return frame * Mirror(target, side);
         }
         if (!BothUp && (side > 0f) != _right)
             return frame * new Vector3(side * 0.35f, -0.24f, 0.395f);
@@ -676,7 +730,7 @@ public class PlayerCombat : MonoBehaviour
     {
         float reach = fistMaxReach + freeHandExtension;
         float stiffness = LegacyGuardDrill ? handSpring : 285f;
-        float drag = LegacyGuardDrill ? handDrag : 22f;
+        float drag = LegacyGuardDrill ? handDrag : 16f;
         float limit = maxHandAcceleration * (1f - 0.25f * _drunk.Drunk);
         int steps = Mathf.Max(1, Mathf.CeilToInt(dt * 120f));
         float h = dt / steps;
@@ -742,7 +796,10 @@ public class PlayerCombat : MonoBehaviour
         {
             // A single fist can strike on either pass. Reject passive spring return.
             Vector3 whip = frame * new Vector3(_aimRate.x, _aimRate.y, 0f);
-            deliberate = whip.sqrMagnitude > 75f * 75f && Vector3.Dot(whip.normalized, _fistVel) > 0.65f;
+            deliberate = RecoveryRemaining(_right) <= 0f && whip.sqrMagnitude > 65f * 65f &&
+                Vector3.Dot(whip.normalized, _fistVel) > 0.35f;
+            if (_armed && (RecoveryRemaining(_right) < handRecovery - 0.22f ||
+                Vector3.Dot(_fistVel, frame * Vector3.forward) < -0.4f)) _armed = false;
         }
         if (_armed && (speed < 0.8f || (LegacyGuardDrill && !vertical && across < -0.4f))) _armed = false;
         // A lightly damped wrist can overshoot during slow aim. Only classify a
@@ -780,11 +837,11 @@ public class PlayerCombat : MonoBehaviour
         // extrapolate an invisible second fist beyond the wrist.
         if (speed >= contactSpeed)
             Sweep(eye + _fistRel - travel, eye + _fistRel, travel, speed, fistsKnock, false, fistsRadius, true);
-        if (BothUp && _armed && (!LegacyGuardDrill || vertical || Mathf.Abs(_fistVel.y) > Mathf.Abs(across)))
+        if (LegacyGuardDrill && BothUp && _armed && (vertical || Mathf.Abs(_fistVel.y) > Mathf.Abs(across)))
         {
             Vector3 otherTravel = _otherRel - otherPrev;
             float otherSpeed = otherTravel.magnitude / dt;
-            if (otherSpeed >= contactSpeed && (LegacyGuardDrill || Vector3.Dot(_fistVel, _otherVel) > 0f))
+            if (otherSpeed >= contactSpeed)
             {
                 (_fistVel, _otherVel) = (_otherVel, _fistVel);
                 Sweep(eye + otherPrev, eye + _otherRel, otherTravel, otherSpeed, fistsKnock, false, fistsRadius, true, true);
@@ -957,7 +1014,7 @@ public class PlayerCombat : MonoBehaviour
         _bigSwing = false;
         if (fists)
         {
-            _fistRecoverUntil = Time.time + (OpenStance ? 0.12f : LastHook == HookStyle.Quick ? 0.15f : fistsRecover + 0.075f);
+            if (LegacyGuardDrill) _fistRecoverUntil = Time.time + (OpenStance ? 0.12f : LastHook == HookStyle.Quick ? 0.15f : fistsRecover + 0.075f);
             _armed = false;
             if (!blocked) _fistVel *= 0.76f;
         }

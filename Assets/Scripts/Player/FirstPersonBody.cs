@@ -390,7 +390,12 @@ public class FirstPersonBody : MonoBehaviour
             // visible hand to the end of an arm rooted at its original corner.
             Vector3 reach = Quaternion.Inverse(frame) * (handWorld - eye) - sh;
             // Leave a slight bend in a held elbow without changing the hit position.
-            float span = striking && !_combat.LegacyGuardDrill ? 0.90f : 0.98f;
+            float span = 0.98f;
+            if (striking && !_combat.LegacyGuardDrill)
+            {
+                float depth = Vector3.Dot(handWorld - eye, frame * Vector3.forward);
+                span = Mathf.Lerp(0.69f, 0.96f, Mathf.InverseLerp(0.415f, 0.80f, depth));
+            }
             float extension = Mathf.Max(0f, reach.magnitude - (a.upperLen + a.lowerLen) * span);
             sh += reach.normalized * Mathf.Min(0.54f, extension);
         }

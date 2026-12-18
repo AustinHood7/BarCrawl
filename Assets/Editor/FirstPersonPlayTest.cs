@@ -318,6 +318,7 @@ static class FirstPersonPlayTest
             throw new InvalidOperationException("Right grip incorrect");
         Shot(cam, "Logs/fp_right.png");
         var missed = new List<string>();
+        _in.LookDegreesOverride = Vector2.zero;
         // Single-hand sweeps in both directions, then continuous two-hand tracking.
         foreach (var sample in new[] {
             ("right-out", Vector2.right), ("left", Vector2.left),
@@ -341,26 +342,58 @@ static class FirstPersonPlayTest
             yield return 0.1f;
             if (rb.linearVelocity.sqrMagnitude > 0.001f || combat.Swinging)
                 throw new InvalidOperationException("Hit without a whip");
-            yaw.SetValue(cam, home + dir.x * 24f);
-            pitch.SetValue(cam, -dir.y * 24f);
-            double until = Now + 0.14;
+            float rest = cam.transform.InverseTransformPoint(combat.FistWorld).z;
+            _in.LookDegreesOverride = dir * 24f;
+            double until = Now + 0.26;
+            bool captured = false;
+            float maxDepth = 0f;
             float maxReach = 0f;
             while (Now < until)
             {
+                if (!captured && sample.Item1 == "left" && Now >= until - 0.10)
+                {
+                    Shot(cam, "Logs/fp_whip.png");
+                    captured = true;
+                }
+                maxDepth = Mathf.Max(maxDepth, cam.transform.InverseTransformPoint(combat.FistWorld).z);
                 maxReach = Mathf.Max(maxReach, Vector3.Distance(cam.transform.position, combat.FistWorld));
                 yield return null;
             }
-            if (sample.Item1 == "left") Shot(cam, "Logs/fp_whip.png");
-            yield return 0.38f;
+            float angle = Quaternion.Angle(start, cam.transform.rotation);
+            if (angle > 12f) missed.Add(sample.Item1 + " camera rotation " + angle);
+            yield return 0.32f;
             Vector3 kick = Quaternion.Inverse(start) * rb.linearVelocity;
-            Log($"whip: {sample.Item1}, kick {kick}, reach {maxReach:F2}, still held {combat.FistsUp}");
+            float settled = cam.transform.InverseTransformPoint(combat.FistWorld).z;
+            Log($"whip: {sample.Item1}, kick {kick}, reach {maxReach:F2}, depth {rest:F2} -> {maxDepth:F2} -> {settled:F2}");
+            if (rest > 0.48f || maxDepth < rest + 0.12f || Mathf.Abs(settled - rest) > 0.06f)
+                missed.Add(sample.Item1 + " extension or return");
             if (!combat.FistsUp || combat.Guarding || Vector2.Dot(new Vector2(kick.x, kick.y), dir) <= 0f)
                 missed.Add(sample.Item1);
             UnityEngine.Object.Destroy(box);
         }
+        // Empty swing, reverse immediately with the other fist, then re-grip.
+        _in.LookDegreesOverride = Vector2.left * 24f;
+        yield return 0.13f;
+        if (combat.RecoveryRemaining(true) <= 0f || combat.RecoveryRemaining(false) > 0f)
+            missed.Add("right miss did not recover independently");
+        _in.LookDegreesOverride = Vector2.right * 24f;
+        yield return 0.14f;
+        float rightRemaining = combat.RecoveryRemaining(true);
+        if (combat.RecoveryRemaining(false) <= 0f || rightRemaining <= 0f)
+            missed.Add("left follow-up failed");
+        _in.PunchOverride = _in.RightPunchOverride = false;
+        yield return 0.04f;
+        _in.RightPunchOverride = true;
+        yield return 0.03f;
+        _in.LookDegreesOverride = Vector2.left * 24f;
+        yield return 0.08f;
+        if (combat.Swinging || combat.RecoveryRemaining(true) > rightRemaining)
+            missed.Add("release bypassed cooldown");
+        _in.PunchOverride = true;
         cam.FirstPerson = false;
         yield return 0.7f;
-        yaw.SetValue(cam, home - 15f);
+        Shot(cam, "Logs/third_ready.png");
+        _in.LookDegreesOverride = Vector2.left * 28f;
         yield return 0.15f;
         Shot(cam, "Logs/third_whip.png");
         cam.FirstPerson = true;
@@ -392,6 +425,7 @@ static class FirstPersonPlayTest
                 throw new InvalidOperationException("Dodge distance or cooldown");
             yield return 0.5f;
         }
+        _in.LookDegreesOverride = null;
         _in.RightPunchOverride = null;
         yaw.SetValue(cam, home);
         pitch.SetValue(cam, oldPitch);

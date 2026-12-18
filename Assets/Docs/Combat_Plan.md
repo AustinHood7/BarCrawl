@@ -2,7 +2,9 @@
 
 ## Current controls
 
-Hold left mouse or LT for the left fist, right mouse or RT for the right. Each wrist follows a short camera-relative spring like a grabbed prop. Swing either way while holding. Holding both raises both hands. Letting go lowers that hand. R / X grabs a prop and either punch button throws it.
+Hold left mouse or LT for the left fist, right mouse or RT for the right. Both can be raised. Use a short, quick mouse or stick movement. Slow movement aims normally. On fast gestures 35% of the usual turn reaches the camera, while the wrist follows the full gesture through a spring. At rest the elbows bend and the wrists sit about 42 cm in front of the eye. The arm extends through the swing, then returns without another attack.
+
+With both up, flick left to swing the right fist or right to swing the left. Vertical gestures keep the selected hand. Each arm recovers for 0.45 s from the start of a swing, including a miss. The other arm stays available. Lowering a hand never clears its cooldown. R / X grabs a prop and either punch button throws it.
 
 Tap Left Ctrl or RB to dodge along your movement input or backstep at rest. A grounded step travels about 1.35 m in 0.23 s with a 0.7 s cooldown. It uses normal collisions and grants no invulnerability. NPCs retain their guard. Older player guard drills below are historical.
 
