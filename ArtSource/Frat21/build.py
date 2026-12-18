@@ -1,5 +1,5 @@
 """Run in Blender --background --factory-startup --python build.py after downloading Rig.glb."""
-import bpy, pathlib
+import bpy, pathlib, runpy
 if not bpy.app.background:
     raise RuntimeError('Run in a fresh background process')
 p=pathlib.Path(__file__).resolve().parent
@@ -17,6 +17,7 @@ for o in bpy.context.scene.objects:
     o.animation_data_clear()
 arm.data.pose_position='REST'
 bpy.context.view_layer.update()
+runpy.run_path(str(p/'hands.py'))['fit_hands'](arm, meshes[0])
 mat=meshes[0].active_material
 img=next(n.image for n in mat.node_tree.nodes if n.type=='TEX_IMAGE' and n.image.colorspace_settings.name=='sRGB')
 img.save(filepath=str(out/'Frat21_BaseColor.png'))

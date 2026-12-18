@@ -78,10 +78,10 @@ internal sealed class BoxingHands
                 if (!bone) break;
                 if (joint < 2 && joints[i + 1]) axis = joints[i + 1].localPosition.normalized;
                 // Absolute angles from the palm, not cumulative joint rotations.
-                float degrees = joint == 0 ? (strike ? 88f : 77f) : joint == 1 ? (strike ? 176f : 163f) : 219f;
+                float degrees = joint == 0 ? (strike ? 88f : 81f) : joint == 1 ? (strike ? 176f : 170f) : 230f;
                 float angle = degrees * Mathf.Deg2Rad;
                 Vector3 dir = Mathf.Cos(angle) * along + Mathf.Sin(angle) * palm
-                    + across * ((digit - 1.5f) * 0.1f);
+                    + across * ((digit - 1.5f) * 0.105f + (digit == 3 ? 0.18f : 0f));
                 bone.rotation = Quaternion.FromToRotation(bone.TransformDirection(axis), dir) * bone.rotation;
             }
         }
@@ -98,7 +98,10 @@ internal sealed class BoxingHands
         if (!hand || !thumb || !index || !middle || !little) return;
         Vector3 along = (middle.position - hand.position).normalized;
         Vector3 across = (index.position - little.position).normalized;
-        thumb.rotation = Quaternion.AngleAxis(18f * side, along)
+        // Clear the fitted index fingertip before folding over the middle finger.
+        thumb.rotation = Quaternion.AngleAxis(-15f * side, across)
+            * Quaternion.AngleAxis(8f, Vector3.Cross(along, across))
+            * Quaternion.AngleAxis(18f * side, along)
             * Quaternion.AngleAxis(-16f * side, across)
             * Quaternion.AngleAxis(-30f, Vector3.Cross(along, across)) * thumb.rotation;
     }

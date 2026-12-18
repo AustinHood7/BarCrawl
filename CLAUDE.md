@@ -52,6 +52,8 @@ All on the `Player` GameObject unless noted.
 
 `Assets/Prefabs/Player.prefab` uses `Assets/Characters/Frat21/Frat21.prefab` as its visual child. The player root still owns movement, combat, collision and network state. The humanoid avatar drives foot placement, first-person arms and ragdoll construction. Frat21 has a fixed outfit and face. Saved appearances remain available with Lanky. Pedestrians use the modular bartender fallback when the player lacks CharacterOutfit.
 
+Rebuild Frat21 from the unmodified Rig.glb with Blender 5.3 in background mode using ArtSource/Frat21/build.py. It calls hands.py once to repair the scanned hand surfaces, refine the knuckles, fit the finger hinges and isolate the skin weights. The measurements are specific to Frat21 in metres. Do not rerun the repair on the finished .blend. Check the finger curl and thumb clearance in first person after any changes to the hand rig or BoxingHands.
+
 Use **BarCrawl → Character → Swap In Frat21** or **Swap In Lanky** outside Play Mode to change the shared prefab for all players. Auto-setup preserves the checked-in choice.
 
 ### Optional modular player (`Assets/Characters/Lanky/`)
