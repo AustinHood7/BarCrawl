@@ -368,7 +368,7 @@ public class FirstPersonBody : MonoBehaviour
         bool lead = active && (a.side > 0f) == _combat.FistRight;
         bool defending = active && _combat.Guarding;
         bool covering = defending && (lead || _combat.BothUp);
-        bool striking = lead && !defending;
+        bool striking = active && !defending && (lead || _combat.BothUp);
         a.cover = Mathf.MoveTowards(a.cover, covering ? 1f : 0f, Time.deltaTime * (covering ? 10f : 18f));
         a.strike = Mathf.MoveTowards(a.strike, striking ? 1f : 0f, Time.deltaTime * 14f);
 
@@ -389,7 +389,9 @@ public class FirstPersonBody : MonoBehaviour
             // Let the shoulder follow a cross-body reach instead of pinning the
             // visible hand to the end of an arm rooted at its original corner.
             Vector3 reach = Quaternion.Inverse(frame) * (handWorld - eye) - sh;
-            float extension = Mathf.Max(0f, reach.magnitude - (a.upperLen + a.lowerLen) * 0.98f);
+            // Leave a slight bend in a held elbow without changing the hit position.
+            float span = striking && !_combat.LegacyGuardDrill ? 0.90f : 0.98f;
+            float extension = Mathf.Max(0f, reach.magnitude - (a.upperLen + a.lowerLen) * span);
             sh += reach.normalized * Mathf.Min(0.54f, extension);
         }
         a.upper.position = Vector3.Lerp(a.upper.position, eye + frame * sh, _w);

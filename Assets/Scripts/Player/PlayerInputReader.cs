@@ -25,7 +25,7 @@ public class PlayerInputReader : MonoBehaviour
     [SerializeField] private float stickLookExponent = 2f;
 
     private InputActionAsset _asset;
-    private InputAction _move, _look, _sprint, _jump, _cover, _punch, _shove, _grab, _interact, _ping;
+    private InputAction _move, _look, _sprint, _jump, _rightPunch, _leftPunch, _dodge, _shove, _grab, _interact, _ping;
     private InputAction _toggleView, _cursor, _wardrobe;
     private readonly InputAction[] _menu = new InputAction[4];
     private InputAction _soberUp, _soberDown;
@@ -44,9 +44,12 @@ public class PlayerInputReader : MonoBehaviour
     // ── Actions (wired up as combat / carry / interaction systems land) ──
     public bool? PunchOverride { get; set; }
     public bool? CoverOverride { get; set; }
-    public bool CoverHeld => CoverOverride ?? IsHeld(_cover);
-    public bool PunchHeld => PunchOverride ?? IsHeld(_punch);
-    public bool PunchPressed => !PunchOverride.HasValue && Pressed(_punch);
+    public bool? RightPunchOverride { get; set; }
+    public bool RightPunchHeld => RightPunchOverride ?? IsHeld(_rightPunch);
+    public bool DodgeOverride { get; set; }
+    public bool DodgePressed => DodgeOverride || Pressed(_dodge);
+    public bool PunchHeld => PunchOverride ?? IsHeld(_leftPunch);
+    public bool PunchPressed => !PunchOverride.HasValue && !RightPunchOverride.HasValue && (Pressed(_leftPunch) || Pressed(_rightPunch));
     public bool ShovePressed => Pressed(_shove);
     public bool GrabPressed => Pressed(_grab);
     public bool GrabHeld => GrabOverride ?? IsHeld(_grab);
@@ -110,8 +113,9 @@ public class PlayerInputReader : MonoBehaviour
         _look     = player.FindAction("Look", true);
         _sprint   = player.FindAction("Sprint", true);
         _jump     = player.FindAction("Jump", true);
-        _cover    = player.FindAction("Cover");
-        _punch    = player.FindAction("Punch");
+        _rightPunch = player.FindAction("RightPunch", true);
+        _dodge = player.FindAction("Dodge", true);
+        _leftPunch = player.FindAction("LeftPunch", true);
         _shove    = player.FindAction("Shove");
         _grab     = player.FindAction("Grab");
         _interact = player.FindAction("Interact");

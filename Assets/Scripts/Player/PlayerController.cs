@@ -175,7 +175,11 @@ public class PlayerController : MonoBehaviour
     private bool _wasGrounded;
     private float _lastVerticalSpeed;
     private Vector3 _collisionNormal;
-    private bool _jumpQueued;
+    private bool _jumpQueued, _dodgeQueued;
+    private Vector3 _dodgeDirection;
+    private float _dodgeRemaining, _nextDodge;
+    const float DodgeDuration = 0.23f, DodgeCooldown = 0.7f, DodgeDistance = 1.35f;
+    public bool Dodging => _dodgeRemaining > 0f;
 
     // Movement
     private Vector2 _smoothedInput;
@@ -266,7 +270,8 @@ public class PlayerController : MonoBehaviour
     void Update()
     {
         if (_isFallen) return;
-        if (_input.JumpPressed && !InputBlocked) _jumpQueued = true;
+        if (_input.DodgePressed && !InputBlocked && !_isRemote) _dodgeQueued = true;
+        if (_input.JumpPressed && !InputBlocked && !Dodging) _jumpQueued = true;
     }
 
     void FixedUpdate()
@@ -437,6 +442,24 @@ public class PlayerController : MonoBehaviour
             if (outward > 0f) _driftVel -= outDir * outward;
         }
         Vector3 total = _controlVel + _driftVel;
+        // Commit once in camera space. Move through the same collision path as walking.
+        if (_dodgeQueued && !InputBlocked && _isGrounded && !_jumpQueued &&
+            !_drunk.IsStaggering && Time.time >= _nextDodge)
+        {
+            _dodgeDirection = hasInput ? intent.normalized : basis * Vector3.back;
+            _dodgeRemaining = DodgeDuration;
+            _nextDodge = Time.time + DodgeCooldown;
+        }
+        _dodgeQueued = false;
+        if (InputBlocked || _drunk.IsStaggering) _dodgeRemaining = 0f;
+        if (Dodging)
+        {
+            float before = _dodgeRemaining / DodgeDuration;
+            _dodgeRemaining = Mathf.Max(0f, _dodgeRemaining - dt);
+            float after = _dodgeRemaining / DodgeDuration;
+            float step = Mathf.SmoothStep(0f, 1f, before) - Mathf.SmoothStep(0f, 1f, after);
+            total = _dodgeDirection * (DodgeDistance * step / dt) + _driftVel;
+        }
 
         // --- Don't push into walls (slide along them) ---
         if (_collisionNormal.sqrMagnitude > 0.01f)
@@ -513,6 +536,8 @@ public class PlayerController : MonoBehaviour
     {
         if (_isFallen) return;
 
+        _dodgeRemaining = 0f;
+        _dodgeQueued = false;
         _isFallen = true;
         _isGettingUp = false;
         _fallTimer = 0f;
@@ -871,6 +896,8 @@ public class PlayerController : MonoBehaviour
     /// <summary>Owner-side teleport (spawn points, run start).</summary>
     public void Teleport(Vector3 position, Quaternion rotation)
     {
+        _dodgeRemaining = _nextDodge = 0f;
+        _dodgeQueued = false;
         _rb.position = position;
         _rb.rotation = rotation;
         transform.SetPositionAndRotation(position, rotation);

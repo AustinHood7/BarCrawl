@@ -130,10 +130,11 @@ Defined in `Assets/Input/BarCrawlControls.inputactions` (rebindable; keyboard/mo
 | Look | Mouse | Right stick |
 | Sprint | Left Shift | L3 or LB |
 | Jump (standing or running jump, by speed) | Space | A / Cross |
-| Punch (hold and whip the view to swing, release to lower hands) | Left mouse | RT / R2 |
-| Block frontal hits, overriding Punch | Right mouse | LT / L2 |
-| Haymaker (slow, heavy punch; temporary until shove exists) | F | B / Circle |
-| Grab (hold) / swing a prop, Punch throws it | R | X / Square |
+| Left fist (hold and swing the view) | Left mouse | LT / L2 |
+| Right fist (hold and swing the view) | Right mouse | RT / R2 |
+| Dodge in movement direction, backstep at rest | Left Ctrl | RB / R1 |
+| Haymaker (slow, heavy punch) | F | B / Circle |
+| Grab (hold) / swing a prop, either fist button throws it | R | X / Square |
 | Interact (order at a bar / the bartender, close the menu) | E | Y / Triangle |
 | Menu items | 1–4 | D-pad left / down / right |
 | First / third person | V | R3 |
@@ -141,7 +142,7 @@ Defined in `Assets/Input/BarCrawlControls.inputactions` (rebindable; keyboard/mo
 | Ping | Middle mouse or Q | D-pad up |
 | _Debug: sobriety −/+_ | `[` / `]` | — |
 
-Jump, punch and haymaker are wired (`PlayerCombat`; hits knock the victim's balance and play a hit reaction; a drunk whiff lurches you forward). Ping works. Interact orders drinks. Grab picks up loose props (bottles, planks, pipes, cones, crates, chairs, stools) R.E.P.O.-style: they hang on a springy grip you whip around with the camera; LMB / RT throws. A hard enough hit knocks the victim down limp; props break.
+Jump, punch and haymaker are wired (`PlayerCombat`; hits knock the victim's balance and play a hit reaction; a drunk whiff lurches you forward). Ping works. Interact orders drinks. Grab picks up loose props (bottles, planks, pipes, cones, crates, chairs, stools) R.E.P.O.-style: they hang on a springy grip you whip around with the camera; either fist button throws. A hard enough hit knocks the victim down limp; props break.
 
 ---
 

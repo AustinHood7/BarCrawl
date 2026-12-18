@@ -385,16 +385,7 @@ public class CrawlHUD : MonoBehaviour
     {
         var combat = local != null ? local.GetComponent<PlayerCombat>() : null;
         if (combat == null || !combat.FistsUp) { _view.SetGuard(null, false); return; }
-        string text = !combat.IndependentHands && combat.Guarding ? "BLOCKING" :
-            !combat.IndependentHands && combat.OpenStance && !combat.Swinging ? "WHIP TO PUNCH" :
-            combat.Overhead ? "OVERHAND READY" : combat.GuardSide switch
-        {
-            GuardDirection.Left => "GUARD LEFT",
-            GuardDirection.Right => "GUARD RIGHT",
-            GuardDirection.High => "GUARD HIGH",
-            GuardDirection.Low => "GUARD LOW",
-            _ => null
-        };
+        string text = null;
         var system = PedestrianSystem.Instance;
         PedestrianBody closest = null;
         float nearest = 12.25f;

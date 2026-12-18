@@ -137,9 +137,9 @@ public class GrabHandIK : MonoBehaviour
             _grip = 0f;
         else
             _grip = Mathf.MoveTowards(_grip, _fist ? 1f : guard, dt * (_fist ? 16f : 8f));
-        bool close = _fist && (_net.IsOwner ? _combat != null && !_combat.Guarding : !_net.BothFistsUp);
-        _leftCurl = Mathf.MoveTowards(_leftCurl, close && !_fistRight ? 1f : 0f, dt * 16f);
-        _rightCurl = Mathf.MoveTowards(_rightCurl, close && _fistRight ? 1f : 0f, dt * 16f);
+        bool close = _fist && (!_net.IsOwner || (_combat != null && !_combat.Guarding));
+        _leftCurl = Mathf.MoveTowards(_leftCurl, close && (!_fistRight || _net.BothFistsUp) ? 1f : 0f, dt * 16f);
+        _rightCurl = Mathf.MoveTowards(_rightCurl, close && (_fistRight || _net.BothFistsUp) ? 1f : 0f, dt * 16f);
         if (_grip > 0f) _hands?.Apply(_grip, _leftCurl, _rightCurl);
         if (_right != null) Reach(_right, _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? RightGrip : (Vector3?)null, _w, dt, !_fist);
         if (_left != null) Reach(_left, (_prop != null && _wLeft > 0f) || (_fist && (!_fistRight || _net.BothFistsUp)) ? LeftGrip : (Vector3?)null, _wLeft, dt, !_fist);

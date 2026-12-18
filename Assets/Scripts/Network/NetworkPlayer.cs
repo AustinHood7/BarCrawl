@@ -262,7 +262,7 @@ public class NetworkPlayer : NetworkBehaviour
         if (_pc.IsFallen && _pc.FallRagdolls) flags |= FlagRagdoll;
         bool fist = _combat != null && _combat.FistActive;
         if (fist) flags |= FlagFists;
-        if (fist && _combat.FistsUp) flags |= FlagBothFists;
+        if (fist && _combat.BothUp) flags |= FlagBothFists;
         if (fist && !_combat.FistRight) flags |= FlagFistLeft;
 
         // Only actually sent at the network tick rate, and only when it changed.
@@ -280,7 +280,7 @@ public class NetworkPlayer : NetworkBehaviour
             HookPitch = (sbyte)Mathf.RoundToInt(pose.x),
             HookTwist = (sbyte)Mathf.RoundToInt(pose.y),
             HookBank = (sbyte)Mathf.RoundToInt(pose.z),
-            OtherFist = fist && _combat.FistsUp ? transform.InverseTransformPoint(_combat.OtherFistWorld) : Vector3.zero,
+            OtherFist = fist && _combat.BothUp ? transform.InverseTransformPoint(_combat.OtherFistWorld) : Vector3.zero,
             Fist = fist ? transform.InverseTransformPoint(_combat.FistWorld) : Vector3.zero,
         };
 
@@ -361,7 +361,7 @@ public class NetworkPlayer : NetworkBehaviour
     public bool FistRightHand => IsOwner ? _combat == null || _combat.FistRight : (_state.Value.Flags & FlagFistLeft) == 0;
     public Vector3 HookPose => IsOwner ? _combat.HookPose :
         new Vector3(_state.Value.HookPitch, _state.Value.HookTwist, _state.Value.HookBank);
-    public bool BothFistsUp => IsOwner ? _combat != null && _combat.FistsUp : (_state.Value.Flags & FlagBothFists) != 0;
+    public bool BothFistsUp => IsOwner ? _combat != null && _combat.BothUp : (_state.Value.Flags & FlagBothFists) != 0;
     public Vector3 OffHandGuard => IsOwner ? _combat.OtherFistWorld :
         transform.TransformPoint(_remoteOtherFist);
     private bool _remoteRight;

@@ -6,7 +6,7 @@ public enum GuardDirection : byte { None, Left, Right, High, Low }
 
 /// <summary>
 /// Drunken brawling, first pass (owner-side):
-/// Hold Punch and whip the view to swing. Cover takes priority.
+/// Hold either mouse button and whip the view to swing that hand.
 /// Grab is separate. Punch throws a held prop.
 /// The fist is a weight on a spring held out along your view: it follows a swing path (wind-up, arc, strike,
 /// follow-through) in view space, so whipping the camera drags it round like a weapon you're holding close.
@@ -181,8 +181,8 @@ public class PlayerCombat : MonoBehaviour
     private readonly HashSet<PedestrianBody> _pedsThisSwing = new();
     private readonly HashSet<Rigidbody> _propsThisSwing = new();
 
-    [Tooltip("Alternate controls: Punch and empty Grab control separate hands with directional defense.")]
-    public bool IndependentHands;
+    // Only the editor's historical directional defense drills enable this.
+    [System.NonSerialized] public bool LegacyGuardDrill;
     public bool IsAttacking => _current != null || Swinging;
     /// <summary>Direction the current / last punch is aimed (where the camera looked), flat.</summary>
     public Vector3 AimDirection => Quaternion.Euler(0f, _aimYaw, 0f) * Vector3.forward;
@@ -224,8 +224,8 @@ public class PlayerCombat : MonoBehaviour
     {
         get
         {
-            if (!IndependentHands)
-                return _cover && _fistsUp && !Reeling && Time.time >= _guardBrokenUntil;
+            if (!LegacyGuardDrill)
+                return false;
             if (!_fistsUp || _current != null || OpenStance || Swinging || Reeling ||
                 Time.time < _guardBrokenUntil || Time.time < _committedUntil ||
                 Time.time < _fistRecoverUntil || _fistSpeed >= blockMaxFistSpeed) return false;
@@ -275,7 +275,7 @@ public class PlayerCombat : MonoBehaviour
     }
 
     public bool Covers(GuardDirection incoming) =>
-        Guarding && (!IndependentHands || incoming == GuardDirection.None || GuardSide == incoming);
+        Guarding && (incoming == GuardDirection.None || GuardSide == incoming);
     private Vector3 _otherRel, _otherVel;
 
     private bool _armed;
@@ -416,24 +416,28 @@ public class PlayerCombat : MonoBehaviour
 
         if (_current == null)
         {
-            bool canAct = !_pc.IsFallen && _input != null && !_pc.InputBlocked && (Cursor.lockState == CursorLockMode.Locked || _input.GrabOverride.HasValue || _input.PunchOverride.HasValue || _input.CoverOverride.HasValue);   // (tests drive Grab without a locked cursor) // no punches while clicking UI
+            bool canAct = !_pc.IsFallen && _input != null && !_pc.InputBlocked && (Cursor.lockState == CursorLockMode.Locked || _input.GrabOverride.HasValue || _input.PunchOverride.HasValue || _input.CoverOverride.HasValue || _input.RightPunchOverride.HasValue);   // (tests drive Grab without a locked cursor) // no punches while clicking UI
             if (_grab == null) _grab = GetComponent<PlayerGrab>();
             bool hands = _grab != null && _grab.IsHolding;   // hands full: LMB throws instead (PlayerGrab)
             bool ready = canAct && !hands && Time.time >= _guardBrokenUntil;
-            if (!IndependentHands) ready &= !Reeling;
-            bool cover = ready && _input.CoverHeld;
-            if (_cover != cover && _fistsUp)
-            {
-                if (IndependentHands) ResetFlick();
-                else LowerFists(); // Clear velocity before changing between cover and swinging.
-            }
+            if (!LegacyGuardDrill) ready &= !Reeling;
+            bool cover = ready && LegacyGuardDrill && _input.CoverOverride == true;
+            bool left = ready && _input.PunchHeld && (LegacyGuardDrill || !_input.GrabHeld);
+            bool right = ready && (LegacyGuardDrill ? _input.GrabHeld : !_input.GrabHeld && _input.RightPunchHeld);
+            if (_cover != cover && _fistsUp) ResetFlick();
             _cover = cover;
-            _leftFree = ready && _input.PunchHeld && (IndependentHands || (!_cover && !_input.GrabHeld));
-            _rightFree = IndependentHands ? ready && _input.GrabHeld : _leftFree;
+            if (!LegacyGuardDrill && _fistsUp && (left != _leftFree || right != _rightFree))
+            {
+                // Never sweep from a lowered wrist to the newly pressed grip.
+                if (left && !_leftFree) ResetGrip(false);
+                if (right && !_rightFree) ResetGrip(true);
+            }
+            _leftFree = left;
+            _rightFree = right;
             if (!_cover && !_leftFree && !_rightFree) LowerFists();
             else if (!_fistsUp) RaiseFists();
             else if (!_cover && (_right ? !_rightFree : !_leftFree)) SelectHand(!_right);
-            bool canShove = IndependentHands || (ready && !cover && !_input.GrabHeld && Time.time >= _fistRecoverUntil);
+            bool canShove = LegacyGuardDrill || (ready && !cover && !_input.GrabHeld && Time.time >= _fistRecoverUntil);
             if (canAct && !hands && canShove && _input.ShovePressed && !Reeling) { Begin(haymaker); return; }
             if (_fistsUp) FistsUpdate();
             return;
@@ -508,6 +512,22 @@ public class PlayerCombat : MonoBehaviour
         HookPose = Vector3.zero;
         ResetFlick();
         if (_current == null && _pc != null) _pc.ActionSpeedMultiplier = 1f;
+    }
+
+    void ResetGrip(bool right)
+    {
+        Vector3 grip = Frame() * Mirror(swingGrip, right ? 1f : -1f);
+        if (right == _right)
+        {
+            _fistPrev = _fistRel = grip;
+            _fistVel = Vector3.zero;
+            _armed = false;
+        }
+        else
+        {
+            _otherRel = grip;
+            _otherVel = Vector3.zero;
+        }
     }
 
     void SelectHand(bool right)
@@ -598,7 +618,7 @@ public class PlayerCombat : MonoBehaviour
         _lastAim = aim;
         _aimRate = Vector2.Lerp(_aimRate, delta / dt, 1f - Mathf.Exp(-dt / 0.045f));
         if (_cover) { _aimRate = Vector2.zero; return; }
-        if (IndependentHands)
+        if (LegacyGuardDrill)
         {
             _rightHigh = UpdateOverhead(_rightHigh, ref _rightDescending, _rightFree, aim.y, delta.y);
             _leftHigh = UpdateOverhead(_leftHigh, ref _leftDescending, _leftFree, aim.y, delta.y);
@@ -606,7 +626,7 @@ public class PlayerCombat : MonoBehaviour
             _rightDraw = UpdateDraw(_rightDraw, ref _rightSlack, _rightFree, yaw, dt);
             _leftDraw = UpdateDraw(_leftDraw, ref _leftSlack, _leftFree, -yaw, dt);
         }
-        float lateralThreshold = Mathf.Abs(_aimRate.y) * (IndependentHands ? 1f : 0.4f);
+        float lateralThreshold = Mathf.Abs(_aimRate.y) * (LegacyGuardDrill ? 1f : 0.4f);
         if (BothUp && Mathf.Abs(_aimRate.x) > Mathf.Max(60f, lateralThreshold))
         {
             bool right = _aimRate.x < 0f;
@@ -614,22 +634,16 @@ public class PlayerCombat : MonoBehaviour
         }
     }
 
+    // A short, firm version of PlayerGrab's camera-relative spring.
+    static readonly Vector3 swingGrip = new Vector3(0.245f, -0.145f, 0.72f);
     Vector3 GripAnchor(Quaternion frame, float side)
     {
         if (_cover)
             return frame * new Vector3(side * 0.16f, _lastAim.y < -16f ? -0.245f : 0.015f, 0.44f);
-        if (!IndependentHands)
+        if (!LegacyGuardDrill)
         {
-            // Reach across the view with the trailing hand. The spring keeps moving
-            // after the turn slows, but a stationary view never stores a wind-up.
-            Vector3 rest = new Vector3(side * 0.30f, -0.17f, 0.49f);
-            if ((side > 0f) != _right) return frame * rest;
-            float reach = Mathf.InverseLerp(65f, 175f, _aimRate.magnitude);
-            Vector2 offset = _aimRate.normalized * (0.24f * reach);
-            // The wrist starts below eye level. On a downward cut the view already
-            // supplies the drop, so bring the knuckles up toward the sight line.
-            if (offset.y < 0f) offset.y *= -0.68f;
-            return frame * (rest + new Vector3(offset.x - side * reach * 0.14f, offset.y, 0.42f * reach));
+            bool raised = side > 0f ? _rightFree : _leftFree;
+            return frame * Mirror(raised ? swingGrip : new Vector3(0.38f, -0.65f, 0.18f), side);
         }
         if (!BothUp && (side > 0f) != _right)
             return frame * new Vector3(side * 0.35f, -0.24f, 0.395f);
@@ -661,8 +675,8 @@ public class PlayerCombat : MonoBehaviour
     void PullHand(ref Vector3 pos, ref Vector3 vel, Vector3 anchor, Vector3 forward, float dt)
     {
         float reach = fistMaxReach + freeHandExtension;
-        float stiffness = handSpring * (IndependentHands ? 1f : 2.2f);
-        float drag = handDrag + (IndependentHands ? 0f : 8f);
+        float stiffness = LegacyGuardDrill ? handSpring : 285f;
+        float drag = LegacyGuardDrill ? handDrag : 22f;
         float limit = maxHandAcceleration * (1f - 0.25f * _drunk.Drunk);
         int steps = Mathf.Max(1, Mathf.CeilToInt(dt * 120f));
         float h = dt / steps;
@@ -724,7 +738,13 @@ public class PlayerCombat : MonoBehaviour
         bool deliberate = vertical
             ? _aimRate.y * _fistVel.y > 0f && !(Overhead && _aimRate.y > 0f)
             : across > 0.65f && _aimRate.x * side < -12f && Time.time - _lastInwardTurn < 0.14f;
-        if (_armed && (speed < 0.8f || (!vertical && across < -0.4f))) _armed = false;
+        if (!LegacyGuardDrill)
+        {
+            // A single fist can strike on either pass. Reject passive spring return.
+            Vector3 whip = frame * new Vector3(_aimRate.x, _aimRate.y, 0f);
+            deliberate = whip.sqrMagnitude > 75f * 75f && Vector3.Dot(whip.normalized, _fistVel) > 0.65f;
+        }
+        if (_armed && (speed < 0.8f || (LegacyGuardDrill && !vertical && across < -0.4f))) _armed = false;
         // A lightly damped wrist can overshoot during slow aim. Only classify a
         // swing when motion is fast enough to make contact. Never add velocity here.
         if (!_cover && !_armed && deliberate && speed >= contactSpeed && !Reeling && Time.time >= _fistRecoverUntil)
@@ -760,11 +780,11 @@ public class PlayerCombat : MonoBehaviour
         // extrapolate an invisible second fist beyond the wrist.
         if (speed >= contactSpeed)
             Sweep(eye + _fistRel - travel, eye + _fistRel, travel, speed, fistsKnock, false, fistsRadius, true);
-        if (IndependentHands && BothUp && _armed && (vertical || Mathf.Abs(_fistVel.y) > Mathf.Abs(across)))
+        if (BothUp && _armed && (!LegacyGuardDrill || vertical || Mathf.Abs(_fistVel.y) > Mathf.Abs(across)))
         {
             Vector3 otherTravel = _otherRel - otherPrev;
             float otherSpeed = otherTravel.magnitude / dt;
-            if (otherSpeed >= contactSpeed)
+            if (otherSpeed >= contactSpeed && (LegacyGuardDrill || Vector3.Dot(_fistVel, _otherVel) > 0f))
             {
                 (_fistVel, _otherVel) = (_otherVel, _fistVel);
                 Sweep(eye + otherPrev, eye + _otherRel, otherTravel, otherSpeed, fistsKnock, false, fistsRadius, true, true);
@@ -975,7 +995,7 @@ public class PlayerCombat : MonoBehaviour
         if (blockable && Covers(incoming) && TryBlock(ref impulse, heavy, attacker)) return;
         if (_drunk.IsStaggering) impulse *= staggerDodge;   // already lurching: rolls with it
         LastTakenImpulse = impulse.magnitude;
-        if (!IndependentHands) LowerFists();
+        if (!LegacyGuardDrill) LowerFists();
         Cancel();
         // Feel (owner = the victim's own screen): head snaps away from the hit.
         var cam = _pc.CameraRig;
@@ -1072,7 +1092,7 @@ public class PlayerCombat : MonoBehaviour
             if (cam != null) cam.Kick(side * 1f, 0.5f);
             return;
         }
-        if (!IndependentHands) LowerFists();
+        if (!LegacyGuardDrill) LowerFists();
         Cancel();
         _stunUntil = Time.time + parryLockout;
         _fistRecoverUntil = Mathf.Max(_fistRecoverUntil, _stunUntil);

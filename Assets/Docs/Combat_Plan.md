@@ -2,7 +2,9 @@
 
 ## Current controls
 
-Hold Punch (LMB or RT) and whip the view to swing. Turning left brings the right fist across and turning right brings the left across. Pitch steers vertical swings. The wrist follows on a spring and actual wrist travel drives hits. Keep holding through repeated swings. Holding still builds no power and releasing lowers the hands. Hold Cover (RMB or LT) to defend the front, including while Punch is down. Grab is R or X. Punch throws a held prop. The older directional experiment below remains available via Independent Hands in the PlayerCombat inspector.
+Hold left mouse or LT for the left fist, right mouse or RT for the right. Each wrist follows a short camera-relative spring like a grabbed prop. Swing either way while holding. Holding both raises both hands. Letting go lowers that hand. R / X grabs a prop and either punch button throws it.
+
+Tap Left Ctrl or RB to dodge along your movement input or backstep at rest. A grounded step travels about 1.35 m in 0.23 s with a 0.7 s cooldown. It uses normal collisions and grants no invulnerability. NPCs retain their guard. Older player guard drills below are historical.
 
 Goal (ROADMAP M3 "drunken brawling"): fights that are clip-worthy, readable from first person, and fair online.
 Ownership stays as it is: the attacker's machine detects hits, the victim's owner applies them (balance, reactions),

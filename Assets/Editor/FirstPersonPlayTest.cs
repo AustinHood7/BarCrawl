@@ -303,20 +303,29 @@ static class FirstPersonPlayTest
         _in.GrabOverride = false;
         _in.PunchOverride = true;
         yield return 0.85f;
-        if (!combat.OpenStance || combat.IsAttacking || combat.Guarding)
-            throw new InvalidOperationException("Stationary hold must only ready the hands");
+        var network = combat.GetComponent<NetworkPlayer>();
+        if (network.BothFistsUp || network.FistRightHand || !combat.FistsUp || combat.FistRight || combat.BothUp || combat.IsAttacking || combat.Guarding)
+            throw new InvalidOperationException("Left grip incorrect");
         Shot(cam, "Logs/fp_hold.png");
-        _in.CoverOverride = true;
-        yield return 0.25f;
-        if (!combat.Guarding || combat.Swinging || !combat.Covers(GuardDirection.Left) || !combat.Covers(GuardDirection.Low))
-            throw new InvalidOperationException("Cover did not override punch and protect the front");
-        _in.CoverOverride = false;
+        _in.RightPunchOverride = true;
+        yield return 0.3f;
+        if (!network.BothFistsUp || !combat.OpenStance || combat.Guarding || combat.Swinging)
+            throw new InvalidOperationException("Second grip blocked or fired");
+        Shot(cam, "Logs/fp_both.png");
+        _in.PunchOverride = false;
+        yield return 0.35f;
+        if (network.BothFistsUp || !network.FistRightHand || !combat.FistsUp || !combat.FistRight || combat.BothUp || combat.Guarding || combat.IsAttacking)
+            throw new InvalidOperationException("Right grip incorrect");
+        Shot(cam, "Logs/fp_right.png");
         var missed = new List<string>();
-        // One continuous hold through all five contacts.
+        // Single-hand sweeps in both directions, then continuous two-hand tracking.
         foreach (var sample in new[] {
-            ("left", Vector2.left), ("right", Vector2.right), ("up", Vector2.up), ("down", Vector2.down),
+            ("right-out", Vector2.right), ("left", Vector2.left),
+            ("left-out", Vector2.left), ("right", Vector2.right), ("up", Vector2.up), ("down", Vector2.down),
             ("diagonal", new Vector2(1, 1).normalized) })
         {
+            if (sample.Item1 == "left-out") { _in.PunchOverride = true; _in.RightPunchOverride = false; }
+            if (sample.Item1 == "up") _in.RightPunchOverride = true;
             yaw.SetValue(cam, home);
             pitch.SetValue(cam, 0f);
             yield return 0.45f;
@@ -344,8 +353,8 @@ static class FirstPersonPlayTest
             if (sample.Item1 == "left") Shot(cam, "Logs/fp_whip.png");
             yield return 0.38f;
             Vector3 kick = Quaternion.Inverse(start) * rb.linearVelocity;
-            Log($"whip: {sample.Item1}, kick {kick}, reach {maxReach:F2}, still held {combat.OpenStance}");
-            if (!combat.OpenStance || Vector2.Dot(new Vector2(kick.x, kick.y), dir) <= 0f)
+            Log($"whip: {sample.Item1}, kick {kick}, reach {maxReach:F2}, still held {combat.FistsUp}");
+            if (!combat.FistsUp || combat.Guarding || Vector2.Dot(new Vector2(kick.x, kick.y), dir) <= 0f)
                 missed.Add(sample.Item1);
             UnityEngine.Object.Destroy(box);
         }
@@ -355,12 +364,35 @@ static class FirstPersonPlayTest
         yield return 0.15f;
         Shot(cam, "Logs/third_whip.png");
         cam.FirstPerson = true;
-        _in.PunchOverride = false;
+        _in.PunchOverride = _in.RightPunchOverride = false;
         yield return 0.1f;
         if (combat.FistActive || combat.IsAttacking)
             throw new InvalidOperationException("Release fired a punch");
         if (missed.Count > 0) throw new InvalidOperationException("Miss or wrong impulse: " + string.Join(", ", missed));
-        Log("whip: empty grab, idle hold, block priority, repeated hits and release passed");
+        Log("whip: independent grips, both held, no guard, repeated hits and release passed");
+        yield return 0.5f;
+        var pc = combat.GetComponent<PlayerController>();
+        foreach (Vector2 move in new[] { Vector2.zero, Vector2.right })
+        {
+            Vector3 origin = pc.transform.position;
+            Vector3 direction = cam.YawRotation * (move == Vector2.zero ? Vector3.back : Vector3.right);
+            _in.MoveOverride = move;
+            _in.DodgeOverride = true;
+            yield return 0.06f;
+            _in.DodgeOverride = false;
+            _in.MoveOverride = Vector2.zero;
+            if (!pc.Dodging) throw new InvalidOperationException("Dodge did not start");
+            yield return 0.28f;
+            float travel = Vector3.Dot(pc.transform.position - origin, direction);
+            Log($"dodge: {move} moved {travel:F2}m");
+            _in.DodgeOverride = true;
+            yield return 0.06f;
+            _in.DodgeOverride = false;
+            if (pc.Dodging || travel < 1f || travel > 1.8f)
+                throw new InvalidOperationException("Dodge distance or cooldown");
+            yield return 0.5f;
+        }
+        _in.RightPunchOverride = null;
         yaw.SetValue(cam, home);
         pitch.SetValue(cam, oldPitch);
         _in.PunchOverride = _in.GrabOverride = _in.CoverOverride = null;
@@ -394,7 +426,7 @@ static class FirstPersonPlayTest
         if (SessionState.GetBool(StateKey + ".Counters", false))
         {
             SessionState.SetBool(StateKey + ".Counters", false);
-            np.GetComponent<PlayerCombat>().IndependentHands = true; // Directional counter drills.
+            np.GetComponent<PlayerCombat>().LegacyGuardDrill = true; // Directional counter drills.
             yield return Counters(np, cam);
             yield break;
         }
@@ -480,10 +512,10 @@ static class FirstPersonPlayTest
         pc.Teleport(new Vector3(0f, 300.1f, 0f), Quaternion.identity);
         yield return 1.5f;
 
-        combat.IndependentHands = false;
+        combat.LegacyGuardDrill = false;
         yield return TestWhipPunch(combat, cam);
-        // Exercise the alternate free-swing controls and the original directional blocks.
-        combat.IndependentHands = true;
+        // Keep historical directional block drills isolated from playable controls.
+        combat.LegacyGuardDrill = true;
         // Momentum: a jab standing vs one thrown at a sprint along the aim.
         combatBegin.Invoke(combat, new[] { jabField.GetValue(combat) });
         yield return ji + 0.3f;
