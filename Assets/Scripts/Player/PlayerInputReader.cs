@@ -25,7 +25,7 @@ public class PlayerInputReader : MonoBehaviour
     [SerializeField] private float stickLookExponent = 2f;
 
     private InputActionAsset _asset;
-    private InputAction _move, _look, _sprint, _jump, _rightPunch, _leftPunch, _dodge, _shove, _grab, _interact, _ping;
+    private InputAction _move, _look, _sprint, _jump, _rightPunch, _leftPunch, _focusOpponent, _dodge, _shove, _grab, _interact, _ping;
     private InputAction _toggleView, _cursor, _wardrobe;
     private readonly InputAction[] _menu = new InputAction[4];
     private InputAction _soberUp, _soberDown;
@@ -47,6 +47,16 @@ public class PlayerInputReader : MonoBehaviour
     public bool? RightPunchOverride { get; set; }
     public bool RightPunchHeld => RightPunchOverride ?? IsHeld(_rightPunch);
     public Vector2? LookDegreesOverride { get; set; }
+    public bool FocusOverride { get; set; }
+    public bool FocusPressed
+    {
+        get
+        {
+            if (!FocusOverride) return Pressed(_focusOpponent);
+            FocusOverride = false;
+            return true;
+        }
+    }
     public bool DodgeOverride { get; set; }
     public bool DodgePressed => DodgeOverride || Pressed(_dodge);
     public bool PunchHeld => PunchOverride ?? IsHeld(_leftPunch);
@@ -121,6 +131,7 @@ public class PlayerInputReader : MonoBehaviour
         _sprint   = player.FindAction("Sprint", true);
         _jump     = player.FindAction("Jump", true);
         _rightPunch = player.FindAction("RightPunch", true);
+        _focusOpponent = player.FindAction("FocusOpponent", true);
         _dodge = player.FindAction("Dodge", true);
         _leftPunch = player.FindAction("LeftPunch", true);
         _shove    = player.FindAction("Shove");

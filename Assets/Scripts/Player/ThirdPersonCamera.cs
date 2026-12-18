@@ -126,6 +126,8 @@ public class ThirdPersonCamera : MonoBehaviour
     private Rigidbody _targetRb;
     private PlayerInputReader _input;
     private PlayerCombat _combat;
+    public Transform FocusedOpponent { get; private set; }
+    readonly RaycastHit[] _focusHits = new RaycastHit[12];
 
     private float _targetYaw, _yaw, _yawVel;
     private float _targetPitch = 15f, _pitch = 15f, _pitchVel;
@@ -174,6 +176,7 @@ public class ThirdPersonCamera : MonoBehaviour
         _player = target != null ? target.GetComponent<PlayerController>() : null;
         _drunk = target != null ? target.GetComponent<DrunkPhysics>() : null;
         _targetRb = target != null ? target.GetComponent<Rigidbody>() : null;
+        FocusedOpponent = null;
         _combat = target != null ? target.GetComponent<PlayerCombat>() : null;
         _input = target != null ? target.GetComponent<PlayerInputReader>() : null;
         // First-person body (local player only: the camera adds it to the model it follows).
@@ -225,6 +228,46 @@ public class ThirdPersonCamera : MonoBehaviour
         _pitchVel += pitchDeg * k;
     }
 
+    // Local framing only. Never turn wrist input into automatic hits.
+    bool CanFocus(Transform opponent, float range, out Vector3 direction)
+    {
+        Vector3 origin = target.position + Vector3.up * 1.55f;
+        direction = opponent.position + Vector3.up * 1.4f - origin;
+        if (!opponent.gameObject.activeInHierarchy || direction.sqrMagnitude > range * range ||
+            direction.sqrMagnitude < 0.04f || Mathf.Abs(direction.y) > 1.6f) return false;
+        if (opponent.TryGetComponent(out NetworkPlayer player) &&
+            (!player.IsSpawned || player.Controller.IsFallen)) return false;
+        if (opponent.TryGetComponent(out PedestrianBody ped) && ped.Current == PedestrianBody.State.Down) return false;
+        int count = Physics.RaycastNonAlloc(origin, direction.normalized, _focusHits, direction.magnitude,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; ++i)
+        {
+            Transform hit = _focusHits[i].transform;
+            if (!hit.IsChildOf(target) && !hit.IsChildOf(opponent)) return false;
+        }
+        return true;
+    }
+
+    Transform FindOpponent()
+    {
+        Transform best = null;
+        float score = float.NegativeInfinity;
+        void Consider(Transform candidate)
+        {
+            if (candidate == target || (candidate.position - target.position).sqrMagnitude > 36f) return;
+            if (!CanFocus(candidate, 6f, out Vector3 direction)) return;
+            float alignment = Vector3.Dot(transform.forward, direction.normalized);
+            float rank = alignment - 0.035f * direction.magnitude;
+            if (alignment < 0.65f || rank <= score) return;
+            best = candidate;
+            score = rank;
+        }
+        foreach (var p in NetworkPlayer.All) if (p != null) Consider(p.transform);
+        if (PedestrianSystem.Instance != null)
+            foreach (var p in PedestrianSystem.Instance.Bodies) if (p != null) Consider(p.transform);
+        return best;
+    }
+
     void LateUpdate()
     {
         if (target == null) return;
@@ -245,6 +288,10 @@ public class ThirdPersonCamera : MonoBehaviour
 
         // ── Orbit input from the target's PlayerInputReader (mouse ignored while the cursor is
         //    free for UI; the gamepad stick always works) ──
+        if (_combat == null || !_combat.FistsUp || _combat.LegacyGuardDrill || fallen || _showcase || _player.InputBlocked)
+            FocusedOpponent = null;
+        else if (_input != null && _input.FocusPressed)
+            FocusedOpponent = FocusedOpponent == null ? FindOpponent() : null;
         if (_showcase)
         {
             float front = target.eulerAngles.y + 180f;
@@ -255,8 +302,22 @@ public class ThirdPersonCamera : MonoBehaviour
         {
             Vector2 md = _input.ReadLookDegrees(dt, lookSensitivity);
             if (_combat != null) md = _combat.SteerFist(md, dt);
-            _targetYaw += md.x;
-            _targetPitch -= md.y;
+            if (FocusedOpponent == null)
+            {
+                _targetYaw += md.x;
+                _targetPitch -= md.y;
+            }
+        }
+        if (FocusedOpponent != null)
+        {
+            if (!CanFocus(FocusedOpponent, 8f, out Vector3 to)) FocusedOpponent = null;
+            else
+            {
+                float heading = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+                _targetYaw += Mathf.DeltaAngle(_targetYaw, heading) * (1f - Mathf.Exp(-dt * 15f));
+                float pitch = -Mathf.Asin(to.normalized.y) * Mathf.Rad2Deg;
+                _targetPitch = Mathf.Lerp(_targetPitch, pitch, 1f - Mathf.Exp(-dt * 10f));
+            }
         }
         _targetPitch = Mathf.Clamp(_targetPitch, pMin, pMax);
 

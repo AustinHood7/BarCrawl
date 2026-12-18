@@ -130,8 +130,9 @@ Defined in `Assets/Input/BarCrawlControls.inputactions` (rebindable; keyboard/mo
 | Look | Mouse | Right stick |
 | Sprint | Left Shift | L3 or LB |
 | Jump (standing or running jump, by speed) | Space | A / Cross |
-| Left fist (hold and swing the view) | Left mouse | LT / L2 |
-| Right fist (hold and swing the view) | Right mouse | RT / R2 |
+| Left fist (hold and drag to swing) | Left mouse | LT / L2 |
+| Right fist (hold and drag to swing) | Right mouse | RT / R2 |
+| Focus opponent (toggle with a fist raised) | G | D-pad down |
 | Dodge in movement direction, backstep at rest | Left Ctrl | RB / R1 |
 | Haymaker (slow, heavy punch) | F | B / Circle |
 | Grab (hold) / swing a prop, either fist button throws it | R | X / Square |

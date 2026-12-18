@@ -283,14 +283,20 @@ public class PlayerCombat : MonoBehaviour
     Vector2 _handDelta;
     public float RecoveryRemaining(bool right) => Mathf.Max(0f, (right ? _nextRight : _nextLeft) - Time.time);
 
-    // The camera reads look once, after combat Update. Reserve most of a fast
-    // stroke for the wrist, while slow tracking stays at normal sensitivity.
+    // Degrees of input held by the hands. The view only receives overflow.
+    // Keep the grip where the player left it until they move or lower the hand.
+    static readonly Vector2 handRange = new Vector2(32f, 28f);
+    Vector2 _handOffset;
     public Vector2 SteerFist(Vector2 delta, float dt)
     {
         if (LegacyGuardDrill || !_fistsUp || _current != null || dt <= 0f) return delta;
-        _handDelta += delta;
-        float share = Mathf.InverseLerp(60f, 175f, delta.magnitude / dt);
-        return delta * (1f - 0.65f * share);
+        Vector2 next = _handOffset + delta;
+        next.x = Mathf.Clamp(next.x, -handRange.x, handRange.x);
+        next.y = Mathf.Clamp(next.y, -handRange.y, handRange.y);
+        Vector2 travel = next - _handOffset;
+        _handOffset = next;
+        _handDelta += travel;
+        return delta - travel;
     }
 
     private bool _armed;
@@ -450,6 +456,7 @@ public class PlayerCombat : MonoBehaviour
             if (!LegacyGuardDrill && _fistsUp && (left != _leftFree || right != _rightFree))
             {
                 // Never sweep from a lowered wrist to the newly pressed grip.
+                if ((!_leftFree || !left) && (!_rightFree || !right)) ResetFlick();
                 if (left && !_leftFree) ResetGrip(false);
                 if (right && !_rightFree) ResetGrip(true);
             }
@@ -573,7 +580,7 @@ public class PlayerCombat : MonoBehaviour
         _lastAim = GripAngles();
         _aimRate = Vector2.zero;
         _swingReach = 0f;
-        _handDelta = Vector2.zero;
+        _handOffset = _handDelta = Vector2.zero;
         _strokeDirection = Vector2.zero;
         _rightDraw = _leftDraw = 0f;
         _rightSlack = _leftSlack = 0f;
@@ -692,11 +699,17 @@ public class PlayerCombat : MonoBehaviour
         {
             bool raised = side > 0f ? _rightFree : _leftFree;
             if (!raised) return frame * Mirror(new Vector3(0.38f, -0.65f, 0.18f), side);
-            if ((side > 0f) != _right) return frame * Mirror(swingGrip, side);
-            Vector3 target = Vector3.Lerp(swingGrip, extendedGrip, _swingReach);
-            float lateral = side * _strokeDirection.x;
-            target.x += lateral * (lateral > 0f ? 0.18f : 0.36f) * _swingReach;
-            target.y += _strokeDirection.y * 0.26f * _swingReach;
+            // Drag a resting hand around the shoulder. Outward travel draws the
+            // elbow back, inward travel brings the opposite fist across the body.
+            float x = side * _handOffset.x / handRange.x;
+            float y = _handOffset.y / handRange.y;
+            Vector3 ready = swingGrip + new Vector3(0.245f * x, 0.265f * y, -0.07f * Mathf.Max(0f, x));
+            if ((side > 0f) != _right) return frame * Mirror(ready, side);
+            // Drive across the chosen point, with a little tangential follow-through.
+            Vector3 extended = extendedGrip;
+            extended.x += x * 0.12f + side * _strokeDirection.x * 0.14f;
+            extended.y += y * 0.12f + _strokeDirection.y * 0.16f;
+            Vector3 target = Vector3.Lerp(ready, extended, _swingReach);
             return frame * Mirror(target, side);
         }
         if (!BothUp && (side > 0f) != _right)

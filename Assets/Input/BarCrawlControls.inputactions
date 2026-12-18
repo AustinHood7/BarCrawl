@@ -70,6 +70,15 @@
                     "initialStateCheck": false
                 },
                 {
+                    "name": "FocusOpponent",
+                    "type": "Button",
+                    "id": "fe58500c-0854-46c2-9a0e-d7915410a7bb",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                },
+                {
                     "name": "Shove",
                     "type": "Button",
                     "id": "365cd5a6-6cf0-4c57-a9e7-83439ee9948b",
@@ -403,6 +412,17 @@
                 },
                 {
                     "name": "",
+                    "id": "5d8715fd-1038-407f-bda5-ae7c1ccc6559",
+                    "path": "<Keyboard>/g",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Keyboard&Mouse",
+                    "action": "FocusOpponent",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
                     "id": "e73ae931-4779-46a0-8bf7-4a0351367b63",
                     "path": "<Gamepad>/leftTrigger",
                     "interactions": "",
@@ -431,6 +451,17 @@
                     "processors": "",
                     "groups": "Gamepad",
                     "action": "Dodge",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "0eff46a1-abe0-4384-bdd4-b3791f7c340f",
+                    "path": "<Gamepad>/dpad/down",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Gamepad",
+                    "action": "FocusOpponent",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },

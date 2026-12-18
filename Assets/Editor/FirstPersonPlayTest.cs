@@ -319,6 +319,32 @@ static class FirstPersonPlayTest
         Shot(cam, "Logs/fp_right.png");
         var missed = new List<string>();
         _in.LookDegreesOverride = Vector2.zero;
+        Quaternion steady = cam.transform.rotation;
+        float startX = cam.transform.InverseTransformPoint(combat.FistWorld).x;
+        double dragStart = Now;
+        float dragged = 0f;
+        while (dragged < 18f)
+        {
+            float amount = Mathf.Min(18f, (float)(Now - dragStart) * 35f);
+            _in.LookDegreesOverride = Vector2.right * (amount - dragged);
+            dragged = amount;
+            yield return null;
+        }
+        yield return 0.38f;
+        float heldX = cam.transform.InverseTransformPoint(combat.FistWorld).x;
+        Log($"hand placement: {startX:F2} to {heldX:F2}, camera {Quaternion.Angle(steady, cam.transform.rotation):F2}");
+        if (heldX - startX < 0.10f || Quaternion.Angle(steady, cam.transform.rotation) > 1f ||
+            combat.Swinging || combat.RecoveryRemaining(true) > 0f)
+            missed.Add("slow hand placement");
+        Shot(cam, "Logs/fp_drawn.png");
+        _in.LookDegreesOverride = Vector2.right * 24f;
+        yield return 0.4f;
+        float overflow = Quaternion.Angle(steady, cam.transform.rotation);
+        Log($"edge turn: {overflow:F2}");
+        if (overflow < 8f || overflow > 12f) missed.Add("edge turn");
+        _in.RightPunchOverride = false;
+        yield return 0.15f;
+        _in.RightPunchOverride = true;
         // Single-hand sweeps in both directions, then continuous two-hand tracking.
         foreach (var sample in new[] {
             ("right-out", Vector2.right), ("left", Vector2.left),
@@ -360,7 +386,7 @@ static class FirstPersonPlayTest
                 yield return null;
             }
             float angle = Quaternion.Angle(start, cam.transform.rotation);
-            if (angle > 12f) missed.Add(sample.Item1 + " camera rotation " + angle);
+            if (angle > 1f) missed.Add(sample.Item1 + " camera rotation " + angle);
             yield return 0.32f;
             Vector3 kick = Quaternion.Inverse(start) * rb.linearVelocity;
             float settled = cam.transform.InverseTransformPoint(combat.FistWorld).z;
@@ -1017,7 +1043,23 @@ static class FirstPersonPlayTest
         PedestrianNet.ReportHit(defender.Id, shove, PedHitKind.Punch, open);
         Log($"defender blocked {covered}, open {open} -> {defender.Current}");
         if (defender.Current != PedestrianBody.State.Stagger) throw new InvalidOperationException("Open NPC hit blocked");
-        _in.GrabOverride = null;
+        _in.GrabOverride = false;
+        combat.LegacyGuardDrill = false;
+        _in.RightPunchOverride = true;
+        _in.LookDegreesOverride = Vector2.zero;
+        yawField.SetValue(cam, Quaternion.LookRotation(defender.transform.position - pc.transform.position).eulerAngles.y);
+        typeof(ThirdPersonCamera).GetField("_targetPitch", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(cam, 0f);
+        yield return 0.35f;
+        _in.FocusOverride = true;
+        yield return 0.25f;
+        if (cam.FocusedOpponent == null) throw new InvalidOperationException("No visible opponent acquired");
+        Log($"focus: locked on {cam.FocusedOpponent.name}");
+        Shot(cam, "Logs/fp_focus.png");
+        _in.RightPunchOverride = false;
+        yield return 0.1f;
+        if (cam.FocusedOpponent != null) throw new InvalidOperationException("Focus persisted after lowering hands");
+        _in.GrabOverride = _in.RightPunchOverride = null;
+        _in.LookDegreesOverride = null;
     }
 
     static void Shot(ThirdPersonCamera tpc, string path)

@@ -2,7 +2,9 @@
 
 ## Current controls
 
-Hold left mouse or LT for the left fist, right mouse or RT for the right. Both can be raised. Use a short, quick mouse or stick movement. Slow movement aims normally. On fast gestures 35% of the usual turn reaches the camera, while the wrist follows the full gesture through a spring. At rest the elbows bend and the wrists sit about 42 cm in front of the eye. The arm extends through the swing, then returns without another attack.
+Hold left mouse or LT for the left fist, right mouse or RT for the right. Drag slowly to position a hand and stop to hold it there. Sweep quickly to strike. The spring carries the wrist forward through the sweep, then returns it to the chosen position. With both raised, the hands move together and one leads each strike. Moving past the hand range turns the view. Lower both hands to return to normal look.
+
+Tap G or D-pad down with a fist raised to focus a visible opponent near the center of the view within 6 m. The camera tracks them while the hands move freely. Tap again or lower both fists to leave focus. Losing sight, moving beyond 8 m or a knockdown also ends focus.
 
 With both up, flick left to swing the right fist or right to swing the left. Vertical gestures keep the selected hand. Each arm recovers for 0.45 s from the start of a swing, including a miss. The other arm stays available. Lowering a hand never clears its cooldown. R / X grabs a prop and either punch button throws it.
 

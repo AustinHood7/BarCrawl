@@ -385,7 +385,9 @@ public class CrawlHUD : MonoBehaviour
     {
         var combat = local != null ? local.GetComponent<PlayerCombat>() : null;
         if (combat == null || !combat.FistsUp) { _view.SetGuard(null, false); return; }
-        string text = null;
+        var camera = local.Controller.CameraRig;
+        Transform focus = camera != null ? camera.FocusedOpponent : null;
+        string text = focus != null ? "LOCKED ON" : null;
         var system = PedestrianSystem.Instance;
         PedestrianBody closest = null;
         float nearest = 12.25f;
@@ -393,7 +395,7 @@ public class CrawlHUD : MonoBehaviour
         {
             foreach (var ped in system.Bodies)
             {
-                if (ped == null || ped.GuardSide == GuardDirection.None) continue;
+                if (ped == null || ped.GuardSide == GuardDirection.None || (focus != null && focus != ped.transform)) continue;
                 Vector3 to = ped.transform.position - local.transform.position;
                 if (to.sqrMagnitude >= nearest || Vector3.Dot(to.normalized, combat.AimDirection) < 0.55f) continue;
                 nearest = to.sqrMagnitude;
