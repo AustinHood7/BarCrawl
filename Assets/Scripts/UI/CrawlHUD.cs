@@ -385,9 +385,8 @@ public class CrawlHUD : MonoBehaviour
     {
         var combat = local != null ? local.GetComponent<PlayerCombat>() : null;
         if (combat == null || !combat.FistsUp) { _view.SetGuard(null, false); return; }
-        string text = combat.Charging ? (combat.Charge >= 1f ? "FULL POWER  ·  FLICK & RELEASE" :
-            $"WIND UP  {Mathf.RoundToInt(combat.Charge * 100f)}%  ·  FLICK & RELEASE") :
-            !combat.FreeSwing && combat.Guarding ? "BLOCKING" :
+        string text = !combat.IndependentHands && combat.Guarding ? "BLOCKING" :
+            !combat.IndependentHands && combat.OpenStance && !combat.Swinging ? "WHIP TO PUNCH" :
             combat.Overhead ? "OVERHAND READY" : combat.GuardSide switch
         {
             GuardDirection.Left => "GUARD LEFT",

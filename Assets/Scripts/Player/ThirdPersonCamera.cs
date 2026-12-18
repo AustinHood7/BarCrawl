@@ -93,13 +93,6 @@ public class ThirdPersonCamera : MonoBehaviour
     // ── Public read-outs ──
     /// <summary>Camera heading in degrees: movement input is relative to this.</summary>
     public float Yaw => _yaw;
-    // Before camera smoothing, drunken sway and hit shake. Positive Y means look up.
-    public Vector2 AimAngles => new Vector2(_targetYaw, -_targetPitch);
-    // Combat updates before the camera. Include the release frame's flick once,
-    // using the same sensitivity and device filtering as LateUpdate.
-    public Vector2 PendingAim => AimAngles + (_input != null && (Cursor.lockState == CursorLockMode.Locked || _input.LookFromGamepad)
-        ? _input.ReadLookDegrees(Time.deltaTime, lookSensitivity) : Vector2.zero);
-
     /// <summary>
     /// Wardrobe view: third person, swung round to face the character from the front with it on the left of
     /// the screen (the UI is on the right); look input ignored. Restores the previous view when cleared.

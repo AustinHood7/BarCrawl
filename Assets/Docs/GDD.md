@@ -130,8 +130,8 @@ Defined in `Assets/Input/BarCrawlControls.inputactions` (rebindable; keyboard/mo
 | Look | Mouse | Right stick |
 | Sprint | Left Shift | L3 or LB |
 | Jump (standing or running jump, by speed) | Space | A / Cross |
-| Punch (tap for jab, hold to wind up, flick the view and release to swing) | Left mouse | RT / R2 |
-| Block frontal hits or cancel the wind-up | Right mouse | LT / L2 |
+| Punch (hold and whip the view to swing, release to lower hands) | Left mouse | RT / R2 |
+| Block frontal hits, overriding Punch | Right mouse | LT / L2 |
 | Haymaker (slow, heavy punch; temporary until shove exists) | F | B / Circle |
 | Grab (hold) / swing a prop, Punch throws it | R | X / Square |
 | Interact (order at a bar / the bartender, close the menu) | E | Y / Triangle |
