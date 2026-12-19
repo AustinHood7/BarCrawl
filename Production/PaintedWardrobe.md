@@ -1,20 +1,28 @@
 # Painted wardrobe
 
-Press **C** during a city briefing or on the results screen. **Face / Full outfit** changes framing. The arrows apply immediately. **Done** or C closes the wardrobe. A hat hides hair additions. Changing the hair removes the hat. Returning every slot to Original or None restores the source look.
+Press **C** during a city briefing or on the results screen. **Face / Full outfit** changes framing. The arrows save immediately. **Done** or C closes the wardrobe. Hats use the cropped scalp. Changing the hair removes the hat. The first entry of every row returns that feature to its native state.
 
 ## Current collection
 
-Frat21, Denim and Bomber use the same choices with separate fittings. The bartender retains his uniform. The quiff and top knot change the crown over existing side hair. The dock beanie and bucket hat replace that crown. Wire frames, shades, a bandana and a chain have separate meshes. Shirt fabric, top and bottom dyes, hair and iris tints use the painted UV atlas. Clothing and faces remain part of each underlying rig. Different jackets, body shapes and eye geometry would require additional modeling.
+Frat21, Denim and Bomber retain their own skeletons, hands and default heads. Each can wear all three shirts, legwear sets and shoes independently. Shirt fabric and dyes are separate from the shirt cut. Each head offers all eight cuts. The three original styles are the backward cap, waves and high fade. The additional styles are quiff, knot, buzz, mohawk and curls. The backward cap is part of its hairstyle. Wire frames, shades, a bandana and a chain are bone attachments. The bartender retains his uniform.
 
-## Adding parts
+The stocky, wiry and bouncer builds are Blender shape keys on the upper and lower body meshes. Square, hollow and crooked face shapes act on Skin and Original. These variations reuse the original limb lengths and animations. The wardrobe does not change the player's underlying avatar. The pieces meet at fitted openings. The shirt includes the arms to the wrists, legwear includes the exposed legs to the ankles, and shoes include the feet. There is no separate undressed body.
 
-1. Keep source rigs in the same bind pose. The gear is defined in metres by `Assets/Editor/PaintedKitBuilder.cs`. Add the choices in identical order on all supported bases. Index zero means no added geometry. Keep existing indices stable for saved looks.
-2. From Edit Mode run **BarCrawl → Art → Bake painted wardrobe** with the three source prefabs available. This regenerates region maps and the kits in Assets/Resources/PaintedKit. The builder converts rest-pose vertices into bone-local coordinates. The Frat21 kit records sparse vertex changes to tuck its cap under alternate crowns. Its source mesh must remain readable and retain the same vertex order until rebaked.
-3. Run **BarCrawl → Art → Wardrobe portraits**. Compare Logs/ward-*-plain.png, styled, turn, wire, sun, knit, quiff and bun shots. Check the collar, hairline and temples in the animated wardrobe too. Play Solo and look at raised fists before and after switching V. Run the pedestrian test for ragdolls.
-4. Keep socket renderers in place before the camera and crowd collect them. Switch meshes and property blocks on those renderers. The first-person arm copies inherit the body's material block.
+## Editing in Blender 5.3
+
+1. Open the corresponding `ArtSource/Wardrobe/*Fits.blend`. Only the native set is visible initially. Toggle the alternatives in the Outliner. Keep Skin enabled. Show one hair mesh (Original, Borrowed plus a donor number, Crop, Knot, Hawk, Quiff or Curls), one Top, one Bottom and one Shoes mesh. Suffixes 0, 1 and 2 designate the rugby, denim and varsity outfits across all files.
+2. Work on the Basis and check the other keys at weight 1 individually. Keep the cut boundaries, armature rest pose, vertex groups, object names and key order. Set all non-Basis keys back to zero before saving. The scene retains the source's normalized units. Unity import scales are 1, 1.7758445 and 1.9868671 respectively. The final dimensions are in metres.
+3. Run `blender -b --factory-startup --python-exit-code 1 --python ArtSource/Wardrobe/export_fits.py -- --verify-only`. Check Logs/verify-fits.txt. Omit the final `-- --verify-only` to export all three files including hidden options. This does not write to the Blender scenes.
+4. Only to recreate the procedural sources from scratch, run `ArtSource/Wardrobe/tailor.py` using the same Blender background flags. **This replaces all three Fits files and FBXs**, including manual sculpt edits. It reads the original Frat21 and NightPeople Blender files. The latter are local source dependencies. The fitted scenes can be re-exported independently. Preserve custom edits before regenerating.
+
+## Unity
+
+Retain the FBX metadata in Assets/Resources/Fitted. Import readable meshes with blend shapes, no materials or animation. The bone array must match the original prefab. PaintedOutfit shares mesh assets, uses five skinned renderers per dressed character and sets the same torso shape on both garments. FirstPersonBody extracts only the hands and sleeves and rebuilds when the shirt changes. Profile large crowds before raising population limits.
+
+The original painted UVs are retained. UVs two tiles to the right mark exposed skin on a transferred garment for colour balancing. Negative U on hair selects a faceted pigment. The two Borrowed meshes per head combine a fitted crop and the donor's painted locks. Their Blender material preview omits the Unity shader's UV-based colour corrections. **BarCrawl → Art → Bake painted wardrobe** rebuilds paint masks and accessories from the original prefabs. It does not export Blender clothing. **BarCrawl → Art → Wardrobe portraits** renders the native and changed sets plus profile and back views under Logs. Inspect the collar, hairline, wrists, waistband and ankles. Run the pedestrian and first-person tests, then change shirts in Solo and toggle V with raised fists.
 
 ## Save and replication
 
-PlayerAppearance appends eyes after the original 12 slots. Old saves use the painted eyes. New saves contain 13 values. The owner changes the same saved network variable as the existing wardrobe. Remote watchers and late joiners apply the current values. No gear has a separate network lifetime. Disconnecting removes the avatar and attached parts. Use matching game builds for the new wire format.
+The 15-slot PlayerAppearance format appends jacket and face to the 13-slot layout. Old 12- and 13-slot saves load with missing options set to zero. The player owner writes the replicated appearance. Remote players and late joiners apply its current value. Disconnect removes the avatar and its parts. Use matching builds for the wire format.
 
-Crowd clothing is local and deterministic from the existing per-person spawn seed. It uses a private random stream and does not advance the layout generator. No extra host messages or state are required. The kits are visual only and keep the existing collision, IK and ragdoll ownership.
+Crowd appearance is local and deterministic from the existing per-person spawn seed with a private random stream. It does not advance the city layout generator. The changes are visual only. Existing movement, collision, IK, ragdoll and host authority remain unchanged.

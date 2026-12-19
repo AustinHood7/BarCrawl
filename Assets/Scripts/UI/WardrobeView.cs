@@ -14,7 +14,14 @@ public class WardrobeView : MonoBehaviour
     public event Action<AppearanceSlot, int> Step;   // slot, -1 / +1
     public event Action RandomClicked, DoneClicked;
 
-    static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra", "Eyes" };
+    static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra", "Eyes", "Shirt", "Face" };
+
+    static readonly AppearanceSlot[] PaintedOrder = {
+        AppearanceSlot.Body, AppearanceSlot.Face, AppearanceSlot.Skin, AppearanceSlot.Eyes,
+        AppearanceSlot.Hair, AppearanceSlot.HairColor, AppearanceSlot.Hat, AppearanceSlot.Glasses,
+        AppearanceSlot.Accessory, AppearanceSlot.Jacket, AppearanceSlot.Top, AppearanceSlot.TopColor,
+        AppearanceSlot.Bottom, AppearanceSlot.BottomColor, AppearanceSlot.Shoes
+    };
 
     RectTransform _panel, _rows, _hint;
     CanvasGroup _panelGroup, _hintGroup;
@@ -114,25 +121,27 @@ public class WardrobeView : MonoBehaviour
         for (int i=0; i<PlayerAppearance.SlotCount; i++)
             if (target.OptionCount((AppearanceSlot)i)>0) visible++;
         float rowH = Mathf.Min(58f,480f/Mathf.Max(1,visible));
-        for (int i = 0; i < PlayerAppearance.SlotCount; i++)
+        for (int index = 0; index < PlayerAppearance.SlotCount; index++)
         {
-            var slot = (AppearanceSlot)i;
+            var slot = target is PaintedOutfit ? PaintedOrder[index] : (AppearanceSlot)index;
+            int i = (int)slot;
             if (target.OptionCount(slot) <= 0) continue;
             var row = UIKit.Node(slot.ToString(), _rows).At(UIKit.TopLeft, new Vector2(0f, -y), new Vector2(492f, rowH - 4f));
             string title = target is PaintedOutfit ? slot switch
             {
                 AppearanceSlot.Accessory => "NECKWEAR",
                 AppearanceSlot.Top => "FABRIC",
+                AppearanceSlot.Bottom => "LEGWEAR",
                 _ => SlotNames[i].ToUpperInvariant()
             } : SlotNames[i].ToUpperInvariant();
             UIKit.Label(row, "Name", title, UIKit.Face.Display, 26f, UIKit.Muted).rectTransform.At(UIKit.Left, new Vector2(0f, 0f), new Vector2(174f, 40f));
             var prev = UIKit.MakeButton(row, "Prev", "<", UIKit.ButtonStyle.Ghost, () => Step?.Invoke(slot, -1), 28f);
-            prev.root.At(UIKit.Left, new Vector2(180f, 0f), new Vector2(44f, 38f));
+            prev.root.At(UIKit.Left, new Vector2(180f, 0f), new Vector2(44f, Mathf.Min(rowH-2,38f)));
             var val = UIKit.Label(row, "Value", "", UIKit.Face.Bold, 24f, UIKit.Text, TextAlignmentOptions.Center);
             val.rectTransform.At(UIKit.Left, new Vector2(224f, 0f), new Vector2(220f, 40f));
             val.overflowMode = TextOverflowModes.Ellipsis;
             var next = UIKit.MakeButton(row, "Next", ">", UIKit.ButtonStyle.Ghost, () => Step?.Invoke(slot, +1), 28f);
-            next.root.At(UIKit.Left, new Vector2(448f, 0f), new Vector2(44f, 38f));
+            next.root.At(UIKit.Left, new Vector2(448f, 0f), new Vector2(44f, Mathf.Min(rowH-2,38f)));
             _values[slot] = val;
             if (IsColourSlot(slot) && target is CharacterOutfit)
             {

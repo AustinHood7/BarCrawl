@@ -134,9 +134,13 @@ public class FirstPersonBody : MonoBehaviour
         RestoreShoulders();
     }
 
-    void OnDestroy()
+    void OnDestroy() => ResetSleeves();
+
+    public void ResetSleeves()
     {
-        foreach (var (_, copy) in _arms) if (copy != null) Destroy(copy.gameObject);
+        _armsBuilt = false;
+        foreach (var (_, copy) in _arms)
+            if (copy != null) { copy.enabled = false; Destroy(copy.gameObject); }
         foreach (var m in _armMeshes) if (m != null) Destroy(m);
         _arms.Clear(); _armMeshes.Clear();
     }
@@ -284,6 +288,9 @@ public class FirstPersonBody : MonoBehaviour
             if (src == null || copy == null) continue;
             bool show = on && src.gameObject.activeInHierarchy && src.enabled;
             copy.enabled = show;
+            if (show && src.sharedMesh.blendShapeCount > 0)
+                for (int i = 0; i < src.sharedMesh.blendShapeCount; i++)
+                    copy.SetBlendShapeWeight(i, src.GetBlendShapeWeight(i));
             if (!show) continue;
             // Same colours as the worn piece (CharacterOutfit sets per-material blocks).
             int n = src.sharedMaterials.Length;

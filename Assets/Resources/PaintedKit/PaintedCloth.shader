@@ -9,6 +9,7 @@ Shader "BarCrawl/PaintedCloth"
         _HairTint("Hair",Color)=(0,0,0,0)
         _ShirtTint("Top",Color)=(0,0,0,0)
         _PantsTint("Pants",Color)=(0,0,0,0)
+        _SkinBalance("Skin balance",Vector)=(1,1,1,0)
         _EyeTint("Eyes",Color)=(0,0,0,0)
         _Smoothness("Rough paint",Range(0,1))=0.13
         _Metallic("Metal",Range(0,1))=0
@@ -37,14 +38,28 @@ Shader "BarCrawl/PaintedCloth"
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
             TEXTURE2D(_Regions); SAMPLER(sampler_Regions);
             half _ShirtStyle;
+            half4 _SkinBalance;
             half4 _HairTint, _ShirtTint, _PantsTint, _EyeTint;
             void PaintedSurface(float2 uv, out SurfaceData s)
             {
+                // Blender offsets exposed skin two UV tiles on transferred garments.
+                bool exposed = uv.x > 1.5;
+                if (exposed) uv.x -= 2;
                 InitializeStandardLitSurfaceData(uv,s);
                 #if defined(_TRIM)
                     // UV.x selects pigment, UV.y varies between hand-cut facets.
                     s.albedo = (uv.x < 0 ? _HairTint.rgb : s.albedo) * uv.y;
                 #else
+                    if (uv.x < -0.05)
+                    {
+                        s.albedo = _HairTint.rgb * uv.y;
+                        return;
+                    }
+                    if (exposed)
+                    {
+                        s.albedo *= _SkinBalance.rgb;
+                        return;
+                    }
                     half4 mask = SAMPLE_TEXTURE2D(_Regions,sampler_Regions,uv);
                     half2 printMasks = mask.rb;
                     mask.rb *= 1-mask.g;

@@ -10,7 +10,7 @@ using Object = UnityEngine.Object;
 static class PaintedKitBuilder
 {
     const string Folder = "Assets/Resources/PaintedKit/";
-    const int Ink=0, Gold=1, Cream=2, Wine=3, Wool=4, Lens=5, Stitch=6, Hair=-1;
+    const int Ink=0, Gold=1, Cream=2, Wine=3, Wool=4, Lens=5, Stitch=6;
     static readonly string[] Pigments = { "211c28","ce8b39","f3d6a3","a13737","365153","282136","88402c" };
 
     [MenuItem("BarCrawl/Art/Bake painted wardrobe")]
@@ -188,77 +188,6 @@ static class PaintedKitBuilder
         Band(-.04f,.02f,1.51f,.96f,Ink);
         kit.hats[2]=Part("Bucket hat",head);
 
-        // Tuck the original backwards bill and flyaway spikes under replacement crowns.
-        // Sparse bind-pose deltas keep the source rig, weights, UVs and hands intact.
-        if (frat)
-        {
-            var indices = new List<int>();
-            var adjusted = new List<Vector3>();
-            var original = skin.sharedMesh.vertices;
-            for (int i=0;i<points.Length;i++)
-            {
-                var p=points[i];
-                Vector3 dest=p;
-                if (p.y>1.394f && p.y<1.542f && p.z<-.149f)
-                {
-                    dest.z=-.149f+(p.z+.149f)*.11f;
-                    dest.y+=(-.149f-p.z)*.65f;
-                }
-                if (p.y>1.57f)
-                {
-                    float k=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.57f,1.61f,p.y));
-                    var radial = new Vector2((p.x-cx)/.104f,(p.z-z0)/.125f);
-                    radial = Vector2.ClampMagnitude(radial,1);
-                    dest.x=Mathf.Lerp(p.x,cx+radial.x*.104f,k);
-                    dest.z=Mathf.Lerp(p.z,z0+radial.y*.125f,k);
-                }
-                if ((dest-p).sqrMagnitude < .0000001f) continue;
-                indices.Add(i);
-                adjusted.Add(original[i]+skin.transform.InverseTransformVector(dest-p));
-            }
-            kit.tuckedIndices=indices.ToArray();
-            kit.tuckedPositions=adjusted.ToArray();
-        }
-        // Locks follow a broken sweep, with a few flyaways and an uneven part.
-        void Lock(Vector3 root, Vector3 bend, Vector3 tip, float radius)
-        {
-            head.Curl(root,bend,tip,radius);
-        }
-        void Fringe()
-        {
-            for(int j=0;j<17;j++)
-            {
-                float a=j*2*Mathf.PI/17;
-                Vector3 d=new(Mathf.Sin(a)*rx,0,Mathf.Cos(a)*rz);
-                float drop=.016f+.018f*Mathf.Sin(17*j);
-                Lock(Up(.10f)+d*.71f,Up(.034f)+d*1.52f,Up(-drop)+d*.97f+Vector3.right*.027f,.033f);
-            }
-        }
-        kit.hair=new Mesh[3];
-        Cap(Hair);
-        Fringe();
-        for(int j=0;j<8;j++)
-        {
-            float q=(j-3.5f)/3.5f;
-            float h=.142f-.055f*q*q+.018f*Mathf.Sin(j*1.7f);
-            Vector3 root=Up(.012f)+new Vector3(q*rx*.75f,0,rz*.70f);
-            Vector3 curl=root+new Vector3(.068f,h*1.4f,.085f);
-            Lock(root,curl,root+new Vector3(-.042f-.024f*Mathf.Sin(j),h,-.033f),.042f);
-        }
-        kit.hair[1]=Part("Swept quiff",head);
-        Cap(Hair);
-        Fringe();
-        head.Bead(Up(.156f)+Vector3.back*.032f,new(.068f,.024f,.074f),Wine);
-        head.Bead(Up(.2f)+Vector3.back*.041f,new(.076f,.060f,.077f),Hair);
-        for(int j=0;j<9;j++)
-        {
-            float t=j*2*Mathf.PI/9;
-            var offset=new Vector3(Mathf.Sin(t),0,Mathf.Cos(t));
-            Lock(Up(.149f)+Vector3.back*.04f,Up(.234f)+offset*.092f+Vector3.back*.04f,
-                Up(.239f+.017f*Mathf.Cos(14*j))+offset*.051f+Vector3.back*.08f,.031f);
-        }
-        kit.hair[2]=Part("Top knot",head);
-
         kit.collars=new Mesh[3];
         float neck=frat?1.297f:denim?1.36f:1.407f;
         float bib=frat?.127f:denim?.112f:.137f;
@@ -318,37 +247,6 @@ static class PaintedKitBuilder
                 var s=Radial(i+1);
                 Face(a+r*start,b+r*end,b+s*end,paint,r+s);
                 Face(a+r*start,b+s*end,a+s*start,paint,r+s);
-            }
-        }
-        public void Curl(Vector3 root,Vector3 bend,Vector3 tip,float radius)
-        {
-            // Transport the cross section along a quadratic curve, tapering to the tip.
-            Vector3 u=Vector3.right;
-            var prev=new Vector3[7];
-            var next=new Vector3[7];
-            for(int i=0;i<=6;i++)
-            {
-                float t=i/6f;
-                var a=Vector3.Lerp(root,bend,t);
-                var b=Vector3.Lerp(bend,tip,t);
-                var center=Vector3.Lerp(a,b,t);
-                var tangent=(b-a).normalized;
-                u=Vector3.ProjectOnPlane(u,tangent).normalized;
-                var v=Vector3.Cross(tangent,u);
-                float width=radius*(.62f+.62f*Mathf.Sin(t*Mathf.PI)-.61f*t);
-                for(int j=0;j<7;j++)
-                {
-                    float angle=2*Mathf.PI*j/7;
-                    next[j]=center+(u*Mathf.Cos(angle)+v*(.77f*Mathf.Sin(angle)))*width;
-                }
-                if(i>0) for(int j=0;j<7;j++)
-                {
-                    int k=(j+1)%7;
-                    Vector3 normal=next[j]+next[k]-center*2;
-                    Face(prev[j],prev[k],next[k],Hair,normal);
-                    Face(prev[j],next[k],next[j],Hair,normal);
-                }
-                (prev,next)=(next,prev);
             }
         }
         public void Rod(Vector3 a,Vector3 b,float radius,int paint,float end=-1)

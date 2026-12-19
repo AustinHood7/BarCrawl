@@ -1,13 +1,34 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
 {
     PaintedKit kit;
     SkinnedMeshRenderer skin;
-    Mesh original;
-    MeshFilter hair, hat, glasses, collar;
+    SkinnedMeshRenderer crown, shirt, legs, feet;
+    Dictionary<string, Mesh> parts;
+    static readonly Dictionary<string, Mesh>[] Libraries = new Dictionary<string, Mesh>[3];
+    readonly PaintedKit[] textiles = new PaintedKit[3];
+    int model;
+    static readonly string[] Models = { "Frat21", "Denim", "Bomber" };
+    static readonly Vector3[] SkinPaint = { new(.8f,.32f,.19f), new(.77f,.225f,.104f), new(.29f,.108f,.055f) };
+    Vector4 Balance(int donor)
+    {
+        var a=SkinPaint[model];
+        var b=SkinPaint[donor];
+        return new Vector4(a.x/b.x,a.y/b.y,a.z/b.z,0);
+    }
+    static readonly string[] Jackets = { "Rugby", "Denim", "Varsity" };
+    static readonly string[] Shoes = { "High tops", "Canvas", "Trainers" };
+    static readonly string[] Pants = { "Shorts", "Cuffed jeans", "Baggy jeans" };
+    static readonly string[] Builds = { "Original", "Stocky", "Wiry", "Bouncer" };
+    static readonly string[] Faces = { "Original", "Square jaw", "Hollow cheeks", "Crooked nose" };
+    static readonly string[] Crowns = { "Original", "Quiff", "Knot", "Crop", "Hawk", "Curls" };
+    MeshFilter hat, glasses, collar;
     MaterialPropertyBlock block;
-    static readonly string[] Hair = { "Original", "Quiff", "Top knot" };
+    static readonly string[] Hair = { "Original", "Quiff", "Top knot", "Buzz cut", "Mohawk", "Wild curls" };
+    int HairDonor(int index) => (model + 1 + index - Crowns.Length) % Models.Length;
+    static readonly string[] NativeHair = { "Backwards cap", "Waves", "High fade" };
     static readonly string[] Hats = { "Original", "Dock beanie", "Bucket hat" };
     static readonly string[] Frames = { "None", "Wire rounds", "Shades" };
     static readonly string[] Shirts = { "Original", "Bar league", "Flannel" };
@@ -33,7 +54,36 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         var outfit = anim.gameObject.AddComponent<PaintedOutfit>();
         outfit.kit = data;
         outfit.skin = renderer;
-        outfit.original = renderer.sharedMesh;
+        outfit.model = System.Array.IndexOf(Models,id);
+        var library = Libraries[outfit.model];
+        if (library == null || !library["Skin"])
+        {
+            library = new();
+            foreach (var mesh in Resources.LoadAll<Mesh>("Fitted/" + id)) library.Add(mesh.name,mesh);
+            Libraries[outfit.model] = library;
+        }
+        outfit.parts = library;
+        for (int i=0; i<Models.Length; i++)
+            outfit.textiles[i] = Resources.Load<PaintedKit>("PaintedKit/" + Models[i]);
+        // FBXs use the source skeleton's rest matrices and ordered bone list.
+        var bones = renderer.bones;
+        var bounds = renderer.localBounds;
+        SkinnedMeshRenderer Layer(string label)
+        {
+            var go = new GameObject(label) { layer = renderer.gameObject.layer };
+            go.transform.SetParent(renderer.transform,false);
+            var layer = go.AddComponent<SkinnedMeshRenderer>();
+            layer.bones = bones;
+            layer.rootBone = renderer.rootBone;
+            layer.localBounds = bounds;
+            layer.updateWhenOffscreen = renderer.updateWhenOffscreen;
+            return layer;
+        }
+        outfit.crown = Layer("Hairstyle");
+        outfit.shirt = Layer("Jacket");
+        outfit.legs = Layer("Legwear");
+        outfit.feet = Layer("Shoes");
+        renderer.sharedMesh = outfit.parts["Skin"];
         renderer.sharedMaterial = data.body;
         Transform head = anim.GetBoneTransform(HumanBodyBones.Head);
         // Create sockets before first-person and pedestrian culling collect renderers.
@@ -44,10 +94,10 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
             go.AddComponent<MeshRenderer>().sharedMaterial = data.trim;
             return go.AddComponent<MeshFilter>();
         }
-        outfit.hair = Socket(head,"Hair");
         outfit.hat = Socket(head,"Hat");
         outfit.glasses = Socket(head,"Glasses");
         outfit.collar = Socket(anim.GetBoneTransform(HumanBodyBones.Chest),"Collar");
+        outfit.Apply(new PlayerAppearance { valid=true });
         return outfit;
     }
 
@@ -59,7 +109,7 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         var a = PlayerAppearance.Random(seed ^ 0x5a796);
         // Keep enough bare faces and original silhouettes in a group.
         a.hat = (byte)(rng.Next(4) == 0 ? rng.Next(1,3) : 0);
-        a.hair = (byte)(rng.Next(3) == 0 ? rng.Next(1,3) : 0);
+        a.hair = (byte)(rng.Next(3) == 0 ? 0 : rng.Next(1, outfit.OptionCount(AppearanceSlot.Hair)));
         a.glasses = (byte)(rng.Next(3) == 0 ? rng.Next(1,3) : 0);
         a.accessory = (byte)(rng.Next(3) == 0 ? rng.Next(1,3) : 0);
         a.top = (byte)(rng.Next(3) == 0 ? rng.Next(1,3) : 0);
@@ -68,14 +118,27 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
 
     static string[] Options(AppearanceSlot slot) => slot switch
     {
+        AppearanceSlot.Body => Builds, AppearanceSlot.Face => Faces,
+        AppearanceSlot.Jacket => Jackets, AppearanceSlot.Bottom => Pants, AppearanceSlot.Shoes => Shoes,
         AppearanceSlot.Hair => Hair, AppearanceSlot.HairColor => HairTones,
         AppearanceSlot.Hat => Hats, AppearanceSlot.Glasses => Frames,
         AppearanceSlot.Accessory => Collars, AppearanceSlot.Top => Shirts, AppearanceSlot.Eyes => Eyes,
         AppearanceSlot.TopColor or AppearanceSlot.BottomColor => Dyes,
         _ => System.Array.Empty<string>()
     };
-    public int OptionCount(AppearanceSlot slot) => Options(slot).Length;
-    public string OptionName(AppearanceSlot slot, int i) => Options(slot)[i];
+    public int OptionCount(AppearanceSlot slot) => slot == AppearanceSlot.Hair ? Hair.Length + Models.Length - 1 : Options(slot).Length;
+    public string OptionName(AppearanceSlot slot, int i)
+    {
+        if (slot == AppearanceSlot.Hair && i >= Crowns.Length)
+            return NativeHair[HairDonor(i)];
+        return Options(slot)[slot is AppearanceSlot.Jacket or AppearanceSlot.Bottom or AppearanceSlot.Shoes ? (model+i)%3 : i];
+    }
+
+    static void Sculpt(SkinnedMeshRenderer layer, int choice)
+    {
+        for (int i=0;i<layer.sharedMesh.blendShapeCount;i++)
+            layer.SetBlendShapeWeight(i,choice%(layer.sharedMesh.blendShapeCount+1) == i+1 ? 100f : 0f);
+    }
 
     public void Apply(PlayerAppearance a)
     {
@@ -86,8 +149,28 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
             socket.gameObject.SetActive(socket.sharedMesh != null);
         }
         Wear(hat,kit.hats,a.hat);
-        Wear(hair,kit.hair,hat.sharedMesh ? (byte)0 : a.hair);
-        skin.sharedMesh = hat.sharedMesh || hair.sharedMesh ? kit.TuckCap(original) : original;
+        int cut = hat.sharedMesh ? 3 : a.hair % OptionCount(AppearanceSlot.Hair);
+        bool borrowed = cut >= Crowns.Length;
+        int donor = borrowed ? HairDonor(cut) : model;
+        crown.sharedMesh = parts[borrowed ? "Borrowed"+donor : Crowns[cut]];
+        crown.sharedMaterial = borrowed || cut==0 ? textiles[donor].body : kit.trim;
+        int upper=(model+a.jacket)%3, lower=(model+a.bottom)%3;
+        var sleeves=parts["Top"+upper];
+        if (shirt.sharedMesh != sleeves)
+        {
+            if (shirt.sharedMesh && Application.isPlaying) GetComponentInParent<FirstPersonBody>()?.ResetSleeves();
+            shirt.sharedMesh = sleeves;
+            shirt.sharedMaterial = textiles[upper].body;
+        }
+        legs.sharedMesh = parts["Bottom"+lower];
+        legs.sharedMaterial = textiles[lower].body;
+        int footwear=(model+a.shoes)%3;
+        feet.sharedMesh = parts["Shoes"+footwear];
+        feet.sharedMaterial = textiles[footwear].body;
+        Sculpt(legs,a.body);
+        Sculpt(shirt,a.body);
+        Sculpt(skin,a.face);
+        Sculpt(crown,a.face);
         Wear(glasses,kit.frames,a.glasses);
         Wear(collar,kit.collars,a.accessory);
         Color tint = HairColors[a.hairColor % HairColors.Length];
@@ -98,7 +181,11 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         block.SetColor("_PantsTint",DyeColors[a.bottomColor % DyeColors.Length]);
         block.SetColor("_EyeTint",EyeColors[a.eyes % EyeColors.Length]);
         skin.SetPropertyBlock(block,0);
-        block.SetColor("_HairTint",tint.a == 0 ? kit.originalHair : tint);
-        hair.GetComponent<MeshRenderer>().SetPropertyBlock(block);
+        block.SetVector("_SkinBalance", Balance(upper));
+        shirt.SetPropertyBlock(block,0);
+        block.SetVector("_SkinBalance", Balance(lower));
+        legs.SetPropertyBlock(block,0);
+        if (cut!=0 && tint.a==0) block.SetColor("_HairTint",textiles[donor].originalHair);
+        crown.SetPropertyBlock(block,0);
     }
 }

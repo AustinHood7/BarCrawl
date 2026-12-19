@@ -96,20 +96,32 @@ public static class PaintedWardrobeStudio
                     var look = new PlayerAppearance { valid=true, hair=1, hairColor=4, accessory=2, top=2, topColor=1,
                         bottomColor=4, eyes=1, glasses=1 };
                     outfit.Apply(look);
-                    var fit=new Mesh();
-                    skin.BakeMesh(fit);
-                    // Force the baked pose into the same render frame in Edit Mode.
-                    var frozen = Node("Fitted");
-                    frozen.transform.SetParent(skin.transform,false);
-                    frozen.AddComponent<MeshFilter>().sharedMesh=fit;
-                    var proxy=frozen.AddComponent<MeshRenderer>();
-                    proxy.sharedMaterial=skin.sharedMaterial;
-                    skin.enabled=false;
+                    // Freeze every layer after each swap so previews include the current blend shapes.
+                    var layers=go.GetComponentsInChildren<SkinnedMeshRenderer>();
+                    var proxies=new MeshRenderer[layers.Length];
+                    var baked=new Mesh[layers.Length];
+                    for (int k=0;k<layers.Length;k++)
+                    {
+                        var layer=layers[k];
+                        var frozen=Node("Fitted");
+                        frozen.transform.SetParent(layer.transform,false);
+                        baked[k]=new Mesh();
+                        frozen.AddComponent<MeshFilter>().sharedMesh=baked[k];
+                        proxies[k]=frozen.AddComponent<MeshRenderer>();
+                        layer.enabled=false;
+                    }
                     var block=new MaterialPropertyBlock();
                     void Refresh()
                     {
-                        skin.GetPropertyBlock(block,0);
-                        proxy.SetPropertyBlock(block);
+                        for (int k=0;k<layers.Length;k++)
+                        {
+                            layers[k].BakeMesh(baked[k]);
+                            baked[k].RecalculateBounds();
+                            proxies[k].ResetLocalBounds();
+                            layers[k].GetPropertyBlock(block,0);
+                            proxies[k].sharedMaterial=layers[k].sharedMaterial;
+                            proxies[k].SetPropertyBlock(block);
+                        }
                     }
                     Refresh();
                     Shoot("quiff",0,1.60f,.72f);
@@ -139,7 +151,34 @@ public static class PaintedWardrobeStudio
                     Refresh();
                     Shoot("styled",0,1.465f,.97f);
                     Shoot("turn",-35,1.465f,.97f);
-                    Object.DestroyImmediate(fit);
+                    for (byte i=0;i<4;i++)
+                    {
+                        outfit.Apply(new PlayerAppearance {valid=true, jacket=(byte)(i==3?1:i), bottom=(byte)(i==3?1:(3-i)%3),
+                            hair=(byte)(i==0?0:i==1?3:i==2?4:5), body=i, face=i, shoes=(byte)(i==3?2:i) });
+                        Refresh();
+                        Shoot("kit"+i,0,.95f,2f);
+                        Shoot("head"+i,0,1.51f,.80f);
+                        Shoot("profile"+i,85,1.51f,.80f);
+                        Shoot("back"+i,155,.95f,2f);
+                    }
+                    for (byte i=6;i<=7;i++)
+                    {
+                        outfit.Apply(new PlayerAppearance {valid=true, hair=i, jacket=(byte)(i-5)});
+                        Refresh();
+                        Shoot("swap"+i,0,1.51f,.84f);
+                        Shoot("side"+i,80,1.51f,.84f);
+                    }
+                    outfit.Apply(new PlayerAppearance {
+                        valid=true, jacket=1, bottom=2, shoes=1,
+                        body=(byte)(n==0?3:n==1?2:1), face=(byte)(n==0?1:n==1?3:2),
+                        hair=(byte)(n==0?1:n==1?2:4), hairColor=(byte)(n==0?1:n==1?3:4),
+                        topColor=(byte)(n==0?1:n==1?2:5), glasses=(byte)(n==1?1:0)
+                    });
+                    Refresh();
+                    Shoot("collection",0,1.465f,.97f);
+                    Shoot("outfit",0,.95f,2f);
+                    Shoot("reverse",-36,.95f,2f);
+                    foreach (var fit in baked) Object.DestroyImmediate(fit);
                 }
                 Object.DestroyImmediate(go);
             }
