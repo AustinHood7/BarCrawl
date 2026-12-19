@@ -179,6 +179,12 @@ public class PlayerController : MonoBehaviour
     private Vector3 _dodgeDirection;
     private float _dodgeRemaining, _nextDodge;
     const float DodgeDuration = 0.23f, DodgeCooldown = 0.7f, DodgeDistance = 1.35f;
+    const float RollDuration = 0.58f, RollDistance = 3.25f;
+    bool _wasSprinting, _rollQueued, _longDodge;
+    float _firstTap = -1f;
+    public Vector3 RollDirection => _dodgeDirection;
+    public float RollPhase { get; private set; }
+    public bool Rolling => RollPhase > 0;
     public bool Dodging => _dodgeRemaining > 0f;
 
     // Movement
@@ -269,6 +275,19 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
+        if (_isRemote) return;
+        // Detect edges on the bound sprint action, without delaying normal sprint.
+        bool sprint = _input.SprintHeld;
+        bool pressed = sprint && !_wasSprinting;
+        _wasSprinting = sprint;
+        if (_isFallen || InputBlocked || Dodging || !_isGrounded)
+            _firstTap = -1f;
+        else if (pressed)
+        {
+            float now = Time.unscaledTime;
+            _rollQueued = now - _firstTap <= 0.30f;
+            _firstTap = _rollQueued ? -1f : now;
+        }
         if (_isFallen) return;
         if (_input.DodgePressed && !InputBlocked && !_isRemote) _dodgeQueued = true;
         if (_input.JumpPressed && !InputBlocked && !Dodging) _jumpQueued = true;
@@ -443,22 +462,26 @@ public class PlayerController : MonoBehaviour
         }
         Vector3 total = _controlVel + _driftVel;
         // Commit once in camera space. Move through the same collision path as walking.
-        if (_dodgeQueued && !InputBlocked && _isGrounded && !_jumpQueued &&
+        if ((_dodgeQueued || _rollQueued) && !InputBlocked && _isGrounded && !_jumpQueued &&
             !_drunk.IsStaggering && Time.time >= _nextDodge)
         {
-            _dodgeDirection = hasInput ? intent.normalized : basis * Vector3.back;
-            _dodgeRemaining = DodgeDuration;
-            _nextDodge = Time.time + DodgeCooldown;
+            _longDodge = _rollQueued;
+            _dodgeDirection = hasInput ? intent.normalized : basis * (_longDodge ? Vector3.forward : Vector3.back);
+            _dodgeRemaining = _longDodge ? RollDuration : DodgeDuration;
+            _nextDodge = Time.time + (_longDodge ? 1.05f : DodgeCooldown);
         }
-        _dodgeQueued = false;
+        _rollQueued = _dodgeQueued = false;
+        RollPhase = 0;
         if (InputBlocked || _drunk.IsStaggering) _dodgeRemaining = 0f;
         if (Dodging)
         {
-            float before = _dodgeRemaining / DodgeDuration;
+            float duration = _longDodge ? RollDuration : DodgeDuration;
+            float before = _dodgeRemaining / duration;
             _dodgeRemaining = Mathf.Max(0f, _dodgeRemaining - dt);
-            float after = _dodgeRemaining / DodgeDuration;
+            float after = _dodgeRemaining / duration;
+            if (_longDodge && Dodging) RollPhase = 1f - after;
             float step = Mathf.SmoothStep(0f, 1f, before) - Mathf.SmoothStep(0f, 1f, after);
-            total = _dodgeDirection * (DodgeDistance * step / dt) + _driftVel;
+            total = _dodgeDirection * ((_longDodge ? RollDistance : DodgeDistance) * step / dt) + _driftVel;
         }
 
         var holder = NetworkPlayer.HolderOf(transform);
@@ -540,7 +563,9 @@ public class PlayerController : MonoBehaviour
         if (_isFallen) return;
 
         _dodgeRemaining = 0f;
-        _dodgeQueued = false;
+        _rollQueued = _dodgeQueued = false;
+        _firstTap = -1f;
+        RollPhase = 0;
         _isFallen = true;
         _isGettingUp = false;
         _fallTimer = 0f;
@@ -744,6 +769,13 @@ public class PlayerController : MonoBehaviour
 
         // Only big things at body height can stagger or floor you; bins, hydrants and curbs just bounce you.
         bool big = ped == null && IsBig(collision);
+        // A committed roll into a wall backfires even when sober. Glances still slide.
+        if (big && Rolling && !_isRemote && !_drunk.InGrace && approach >= 3f && square >= 0.65f)
+        {
+            _rb.linearVelocity = n * 3f + Vector3.up * 1.5f;
+            _drunk.ForceFall(n, true);
+            return;
+        }
         float k = Mathf.InverseLerp(hardImpactMinDrunk, 1f, d);
         float hardSpeed = Mathf.Lerp(hardImpactSpeedTipsy, hardImpactSpeedWasted, k);
         if (big && d >= hardImpactMinDrunk && !_drunk.InGrace)
@@ -862,9 +894,11 @@ public class PlayerController : MonoBehaviour
     /// Multiplayer: this player is simulated on another machine. Keep the component disabled and
     /// feed it the owner's state so the animator reads it like a local player.
     /// </summary>
-    public void ApplyRemoteState(bool fallen, bool gettingUp, float intendedSpeed, Vector3 velocity, bool grounded, bool ragdoll = false)
+    public void ApplyRemoteState(bool fallen, bool gettingUp, float intendedSpeed, Vector3 velocity, bool grounded, bool ragdoll = false, float roll = 0, Vector3 direction = default)
     {
         _isRemote = true;
+        RollPhase = fallen ? 0 : roll;
+        _dodgeDirection = direction;
         if (fallen && !_isFallen) FallRagdolls = ragdoll;
         _isFallen = fallen;
         _isGettingUp = gettingUp;
@@ -899,6 +933,9 @@ public class PlayerController : MonoBehaviour
     /// <summary>Owner-side teleport (spawn points, run start).</summary>
     public void Teleport(Vector3 position, Quaternion rotation)
     {
+        _firstTap = -1f;
+        _rollQueued = false;
+        RollPhase = 0;
         _dodgeRemaining = _nextDodge = 0f;
         _dodgeQueued = false;
         _rb.position = position;

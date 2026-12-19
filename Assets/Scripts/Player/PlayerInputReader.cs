@@ -42,7 +42,16 @@ public class PlayerInputReader : MonoBehaviour
     public bool? SprintOverride { get; set; }
     /// <summary>Tests: hold Grab.</summary>
     public bool? GrabOverride { get; set; }
-    public bool JumpPressed => Pressed(_jump);
+    public bool JumpOverride { get; set; }
+    public bool JumpPressed
+    {
+        get
+        {
+            if (!JumpOverride) return Pressed(_jump);
+            JumpOverride = false;
+            return true;
+        }
+    }
     public bool JumpHeld => IsHeld(_jump);
 
     // ── Actions (wired up as combat / carry / interaction systems land) ──

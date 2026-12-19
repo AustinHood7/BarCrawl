@@ -24,6 +24,8 @@ Check makes a live read-only Unity MCP scene request and queries the Blender add
 
 With Night_Greybox open in Unity, press Play and click **Combat Playground** beside **Play Solo**. Wait for the hanging red bag and mode label. Play Solo takes you to the regular city where the training switches are inactive. To leave either session, stop Play Mode. The alternative shortcut from Edit Mode is **BarCrawl → Test → Combat Playground** with only the saved Night_Greybox scene open.
 
+Assisted starts selected. Double-tap Shift in an open lane to roll, then try it toward the back wall from two meters away. Ctrl still steps. Hold both fists and alternate left and right sweeps at the dummy to see the contact count. Sprint or jump before swinging to test the two moving attacks.
+
 Hold RMB, draw right, pause, sweep left. Try stopping halfway and reversing, then repeat against the fixed dummy on the left. Use R to grab the loose props on the right. Keep the same distance and drunkenness when comparing modes.
 
 | Key | Effect |
@@ -39,7 +41,7 @@ Wrist speed is relative to the player. Peak covers the current comparison since 
 
 This is an editor-only loopback solo host. The owner drives both arms. The bag, dummy and tuning are local. Existing host rules govern NPCs and spawned props. A second client ends the test, so no late join or profile replication is supported. Stopping Play Mode discards the arena and unsaved adjustments.
 
-**BarCrawl → Test → Combat Playground Check** runs a separate automated session with factory profiles. Look for three heavy bag contacts and `Combat Playground check passed` in Editor.log and inspect Logs/lab-*.png. Also check the normal First Person Play Test when changing the arm motors.
+**BarCrawl → Test → Combat Playground Check** runs a separate automated session with factory profiles. Look for three heavy bag contacts, running and airborne swings, a clean roll, wall recovery, a three-contact chain and `Combat Playground check passed` in Editor.log and inspect Logs/lab-*.png. Also check the normal First Person Play Test when changing the arm motors.
 
 ### Standard checks
 

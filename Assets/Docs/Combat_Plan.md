@@ -2,6 +2,12 @@
 
 ## Current controls
 
+Assisted is the default in the city and at playground startup. It supports elbow flare and shoulder rotation while you trace the strike. The playground's saved profiles stay local to that tool.
+
+For a combination hold both buttons and reverse across the same opponent. Alternate hands within 0.85 seconds of the last contact. The second impact gets 8% more power and the third and later alternating contacts get 16%. Returning to the same hand or changing targets restarts the count. This counts physical contacts, including blocked hits, before the victim resolves defense. Rolling or falling clears the count. Each hand still needs to recover.
+
+Sprint forward and swing to put your shoulder into a running hit. Swing after leaving the ground for a jumping attack. A downward drag in the air adds up to 15 cm of downward wrist travel. You still have to reach the target. Neither running nor jumping fires a punch on its own.
+
 Hold left mouse or LT for the left fist, right mouse or RT for the right. Drag the fist out to its side to bend the elbow and pull it back. Move across your opponent to make a hook. Lift your hand first and sweep down for an overhand, or start low and sweep up for an uppercut. You supply the path, including the wind-up and follow-through. You can pause, change direction or stop short. Releasing lowers the hand.
 
 The hand retains its horizontal and vertical position within the aiming range. Faster movement opens the elbow for reach. The physical joints lag the moving grip and resist solid surfaces. Only a moving wrist traveling with the input can register a punch. Motion beyond the hand range turns the camera. Lower both hands to return to normal look.
@@ -14,13 +20,21 @@ With both up, sweep left to lead with the right fist or right to lead with the l
 
 Raise a fist, face an opponent at arm’s length and hold R / X. Steer or step back to pull them. Release Grab or lower the gripping hand to let go. F / B shoves them away. Moving into the shove increases force. The holder can dodge to disengage. A player being held can dodge out of reach. The hold breaks after three seconds, on falls, obstruction or separation. Release Grab before attempting another hold.
 
+### Evasion
+
+Tap Left Ctrl or RB for a 1.35 m step along your movement direction, or a backstep at rest. A step takes 0.23 s and has a 0.7 s cooldown. Double-tap the sprint binding (Left Shift by default) within 0.30 s for a 3.25 m roll. Holding sprint still runs. Rolls take 0.58 s with a 1.05 s cooldown shared with the step. Both require ground contact.
+
+Use movement to aim the roll. At rest it goes forward. The camera briefly pulls outside the body and restores your view choice. Rolling drops props and lowers fists. You keep your normal collision capsule and can still be hit. A square impact at speed against a substantial wall can ragdoll even a sober player. Existing fall grace still applies.
+
 ### Physics and authority
+
+Owners drive the roll and resolve their own falls. Two bytes in DrunkState carry current roll phase and world yaw for peers and late joiners. The existing fall flags take over on impact. Despawning removes the pose. The contact chain lives on the attacking owner and modifies the existing outgoing hit strength. NPC reactions remain host decisions. No chain history is replayed on join or retained after owner disconnect. Use matching client and host builds.
 
 The owner simulates upper arm, forearm and fist rigid bodies connected by a shoulder socket, elbow hinge and limited wrist. Only raised hands instantiate the rig. It is separate from the character ragdoll. Arm colliders resist the environment, while the existing owner sweep and target cooldown determine combat hits. Local elbows guide the visual skeleton. Peers reconstruct the pose from the replicated hand positions.
 
 The host validates reach, facing, line of sight and exclusive holds. A server-written grip on the holder identifies the victim and hand to peers and late joiners. The host moves held pedestrians through their existing collision checks and pose stream. A held player integrates the bounded pull on their own controller and receives the host’s shove. The clinch constrains movement at the torso, with no limb ownership transfer. A missing victim invalidates the grip. Removing the holder from the spawned player list stops the pull. Clients and host need matching network builds.
 
-Tap Left Ctrl or RB to dodge along your movement input or backstep at rest. A grounded step travels about 1.35 m in 0.23 s with a 0.7 s cooldown. It uses normal collisions and grants no invulnerability. NPCs retain their guard. Older player guard drills below are historical.
+NPCs retain their guard. Older player guard drills below are historical.
 
 Goal (ROADMAP M3 "drunken brawling"): fights that are clip-worthy, readable from first person, and fair online.
 Ownership stays as it is: the attacker's machine detects hits, the victim's owner applies them (balance, reactions),

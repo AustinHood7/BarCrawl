@@ -76,7 +76,7 @@ public class PlayerGrab : MonoBehaviour
         if (!IsLocal || _pc == null || !_pc.enabled) { Target = null; return; }
         RestoreCollisionsIfDue();
 
-        bool canAct = !_pc.IsFallen && !_pc.InputBlocked && Cursor.lockState == CursorLockMode.Locked;
+        bool canAct = !_pc.IsFallen && !_pc.Rolling && !_pc.InputBlocked && Cursor.lockState == CursorLockMode.Locked;
         if (!IsHolding)
         {
             Vector3 hit = default;

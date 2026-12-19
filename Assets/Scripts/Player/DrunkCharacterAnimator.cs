@@ -334,6 +334,9 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _rArm       = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
 
         // The old procedural bean body is replaced by this character.
+        _rollContacts = new[] { _lFoot, _rFoot, _chest, _lArm, _rArm,
+            animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg), animator.GetBoneTransform(HumanBodyBones.RightLowerLeg),
+            animator.GetBoneTransform(HumanBodyBones.LeftHand), animator.GetBoneTransform(HumanBodyBones.RightHand) };
         _spineChain = new[] { _spine, _chest, _upperChest };
         var bean = GetComponent<DrunkBodyAnimator>();
         if (bean != null) bean.enabled = false;
@@ -412,7 +415,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
 
         UpdateJump(dt, fallen);
         // Foot IK only when standing or landing: mid-stride it fights the run cycle (visible hitch).
-        if (_feet != null) _feet.Active = !fallen && !_pc.IsGettingUp &&
+        if (_feet != null) _feet.Active = !_pc.Rolling && !fallen && !_pc.IsGettingUp &&
             (_inJump || new Vector2(_pc.Velocity.x, _pc.Velocity.z).magnitude < 0.8f);
         UpdateActionLayer(dt);
 
@@ -475,6 +478,38 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _hookPose = Vector3.zero;
     }
 
+    // Curl the animated skeleton around the hips. Keep the motor and camera upright.
+    void RollPose(float phase)
+    {
+        float tuck = Mathf.SmoothStep(0, 1, Mathf.Min(phase, 1-phase) / 0.24f);
+        Vector3 forward = _pc.RollDirection;
+        Vector3 axis = Vector3.Cross(Vector3.up, forward).normalized;
+        _hips.rotation = Quaternion.AngleAxis(360f * Mathf.SmoothStep(0,1,phase), axis) *
+            Quaternion.Slerp(_hips.rotation, Quaternion.LookRotation(forward) *
+                Quaternion.Inverse(transform.rotation) * _hips.rotation, tuck);
+        void Curl(Transform joint, float angle)
+        {
+            if (joint) joint.rotation = Quaternion.AngleAxis(angle * tuck, axis) * joint.rotation;
+        }
+        Curl(_spine, 36);
+        Curl(_chest, 32);
+        Curl(_neck, 30);
+        Curl(_head, 14);
+        Curl(_lArm, -55);
+        Curl(_rArm, -55);
+        Curl(animator.GetBoneTransform(HumanBodyBones.LeftLowerArm), -78);
+        Curl(animator.GetBoneTransform(HumanBodyBones.RightLowerArm), -78);
+        Curl(animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg), -104);
+        Curl(animator.GetBoneTransform(HumanBodyBones.RightUpperLeg), -104);
+        Curl(animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg), 117);
+        Curl(animator.GetBoneTransform(HumanBodyBones.RightLowerLeg), 117);
+        float low = Mathf.Min(_hips.position.y - 0.17f, _head.position.y - 0.16f);
+        foreach (var bone in _rollContacts)
+            if (bone) low = Mathf.Min(low, bone.position.y - 0.09f);
+        _hips.position += Vector3.up * ((_capsule.bounds.min.y - low) * tuck);
+    }
+
+    Transform[] _rollContacts;
     void LateUpdate()
     {
         float dt = Time.deltaTime;
@@ -496,6 +531,11 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _runPitch = Mathf.Lerp(_runPitch, _pc.IsGrounded ? runTarget : 0f, 1f - Mathf.Exp(-4f * dt));
         _model.localRotation = Quaternion.Euler((_lean.x * bl + _runPitch) * w, 0f, -_lean.y * bl * w);
         PlaceModel(dt);
+        if (_pc.Rolling && _hips && _lFoot && _rFoot && _head)
+        {
+            RollPose(_pc.RollPhase);
+            return;
+        }
 
         if (w <= 0.001f) { ResetPoseMotion(); return; }
 

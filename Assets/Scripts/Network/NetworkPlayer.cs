@@ -37,7 +37,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         public float Sobriety;
         public float SwayPhase;       // radians, wrapped to [0, 2π)
         public float IntendedSpeed;
-        public byte Flags;
+        public byte Flags, RollPhase, RollYaw;
         public GuardDirection ExposedSide;
         public PlayerCombat.SwingRead Swing;
         public sbyte HookPitch, HookTwist, HookBank; // whole degrees, packed beside Flags
@@ -45,7 +45,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         public Vector3 Fist;          // fists up: the held fist, local to the player root
 
         public bool Equals(DrunkState o) =>
-            Lean == o.Lean && Velocity == o.Velocity && Sobriety == o.Sobriety &&
+            RollPhase == o.RollPhase && RollYaw == o.RollYaw && Lean == o.Lean && Velocity == o.Velocity && Sobriety == o.Sobriety &&
             SwayPhase == o.SwayPhase && IntendedSpeed == o.IntendedSpeed && Flags == o.Flags && Swing == o.Swing && ExposedSide == o.ExposedSide && Fist == o.Fist && OtherFist == o.OtherFist &&
             HookPitch == o.HookPitch && HookTwist == o.HookTwist && HookBank == o.HookBank;
     }
@@ -276,6 +276,9 @@ public partial class NetworkPlayer : NetworkBehaviour
             SwayPhase = Mathf.Repeat(_drunk.SwayPhase, TwoPi),
             IntendedSpeed = _pc.IntendedSpeed,
             Flags = flags,
+            RollPhase = (byte)Mathf.RoundToInt(_pc.RollPhase * 255),
+            RollYaw = _pc.Rolling ? (byte)Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(_pc.RollDirection.x,
+                _pc.RollDirection.z) * Mathf.Rad2Deg, 360) * (255f / 360)) : (byte)0,
             Swing = _combat != null ? _combat.ReadSwing : PlayerCombat.SwingRead.None,
             ExposedSide = fist ? _combat.ExposedSide : GuardDirection.None,
             HookPitch = (sbyte)Mathf.RoundToInt(pose.x),
@@ -389,7 +392,8 @@ public partial class NetworkPlayer : NetworkBehaviour
         bool fallen = (s.Flags & FlagFallen) != 0;
         _drunk.ApplyRemoteState(_lean, s.Sobriety, (s.Flags & FlagStaggering) != 0, _phase);
         _pc.ApplyRemoteState(fallen, (s.Flags & FlagGettingUp) != 0, s.IntendedSpeed,
-                             new Vector3(s.Velocity.x, 0f, s.Velocity.y), (s.Flags & FlagGrounded) != 0, (s.Flags & FlagRagdoll) != 0);
+                             new Vector3(s.Velocity.x, 0f, s.Velocity.y), (s.Flags & FlagGrounded) != 0, (s.Flags & FlagRagdoll) != 0,
+                             s.RollPhase / 255f, Quaternion.Euler(0, s.RollYaw * (360f / 255), 0) * Vector3.forward);
 
         UpdateNameTag();
     }

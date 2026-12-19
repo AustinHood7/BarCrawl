@@ -275,7 +275,8 @@ public class ThirdPersonCamera : MonoBehaviour
         float d = _drunk != null ? _drunk.Drunk : 0f;
         bool fallen = _player != null && _player.IsFallen;
         if (_input != null && _input.ToggleViewPressed) FirstPerson = !firstPerson;
-        bool fp = firstPerson && !fallen && !_showcase && (_player == null || !_player.IsGettingUp);
+        bool rolling = _player != null && _player.Rolling;
+        bool fp = firstPerson && !fallen && !rolling && !_showcase && (_player == null || !_player.IsGettingUp);
         if (fp != _fpActive)
         {
             _fpActive = fp;
@@ -340,8 +341,15 @@ public class ThirdPersonCamera : MonoBehaviour
 
         // ── Pivot follows the body (and a little of its lean) ──
         Vector3 desiredPivot = target.position + Vector3.up * pivotHeight + lean * leanFollow;
+        // A rolling body sits below the standing eye line. Follow the capsule directly
+        // so the opening frames and sideways rolls stay in shot. Keep wall casts active.
+        if (rolling)
+        {
+            desiredPivot = target.position - Vector3.up * 0.14f;
+            _currentDistance = Mathf.Max(_currentDistance, 2.65f);
+        }
         float follow = Mathf.Lerp(soberFollow, wastedFollow, d);
-        _pivot = Vector3.Lerp(_pivot, desiredPivot, 1f - Mathf.Exp(-follow * dt));
+        _pivot = rolling ? desiredPivot : Vector3.Lerp(_pivot, desiredPivot, 1f - Mathf.Exp(-follow * dt));
 
         // ── Orientation: orbit + gaze wander ──
         float m = motionScale * d;
@@ -349,7 +357,8 @@ public class ThirdPersonCamera : MonoBehaviour
         _gazeT += dt * 0.25f;
         float wanderYaw   = (Mathf.PerlinNoise(_gazeT, 11.3f) * 2f - 1f) * gazeWander * m;
         float wanderPitch = (Mathf.PerlinNoise(47.7f, _gazeT) * 2f - 1f) * gazeWander * 0.6f * m;
-        Quaternion orbit = Quaternion.Euler(_pitch + wanderPitch, _yaw + wanderYaw, 0f);
+        float orbitPitch = rolling ? Mathf.Clamp(_pitch, 12f, 45f) : _pitch;
+        Quaternion orbit = Quaternion.Euler(orbitPitch + wanderPitch, _yaw + wanderYaw, 0f);
         // ── Distance + collision ──
         float wantDistance = fallen ? fallenDistance : _showcase ? 2.6f : distance;
         _currentDistance = Mathf.Lerp(_currentDistance, wantDistance, 1f - Mathf.Exp(-distanceSmoothing * dt));

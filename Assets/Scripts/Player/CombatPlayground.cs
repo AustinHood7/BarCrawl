@@ -112,7 +112,7 @@ public sealed class CombatPlayground : MonoBehaviour
                 JsonUtility.FromJsonOverwrite(EditorPrefs.GetString(KeyRoot + i), profiles[i]);
         }
         Build();
-        SelectMode(0);
+        SelectMode(checking ? 0 : 2);
         combat.PracticeHit += Record;
         drunk.SetSobriety(1f);
         ready = true;
@@ -131,7 +131,7 @@ public sealed class CombatPlayground : MonoBehaviour
     static Tuning Defaults(int i) => i switch
     {
         1 => new Tuning { mass = 1.16f, spring = 385, damping = 17, rotation = 1 },
-        2 => new Tuning { mass = 0.60f, spring = 665, damping = 34, rotation = 0.85f, assist = 1 },
+        2 => PlayerCombat.Assisted(),
         _ => new Tuning()
     };
 
@@ -171,7 +171,7 @@ public sealed class CombatPlayground : MonoBehaviour
 
     void Update()
     {
-        if (!ready) return;
+        if (!ready || !combat || !player || !input) return;
         if (NetworkManager.Singleton.ConnectedClientsIds.Count > 1) { Fail("Solo host only"); return; }
         if (input.LabPressed(Key.Tab)) Open(!panel);
         if (input.LabPressed(Key.Digit1) || input.LabPressed(Key.Numpad1)) SelectMode(0);
@@ -191,7 +191,7 @@ public sealed class CombatPlayground : MonoBehaviour
 
     void LateUpdate()
     {
-        if (!ready) return;
+        if (!ready || !combat || !trail || !player) return;
         peak = Mathf.Max(peak, combat.WristSpeed);
         if (lastRight != combat.FistRight || !traces) trail.Clear();
         lastRight = combat.FistRight;
@@ -365,6 +365,7 @@ public sealed class CombatPlayground : MonoBehaviour
 
     void OnGUI()
     {
+        if (ready && (!combat || !drunk)) return;
         if (!ready)
         {
             Fill(new(0,0,Screen.width,Screen.height), Ink);
@@ -384,6 +385,10 @@ public sealed class CombatPlayground : MonoBehaviour
             Label(32,54,$"Wrist  {combat.WristSpeed:0.0} m/s       Peak  {peak:0.0} m/s",Color.white);
             Label(32,78,last,Cream);
             Label(32,100,$"Drunk  {drunk.Drunk:P0}     •     {(spar ? "Sparring" : "Practice")}     •     Tab  Tune",Gold,13);
+            Fill(new(16,155,370,29),Ink);
+            string read = player.Controller.Rolling ? "ROLL" : combat.Chain > 0 ?
+                $"{combat.LastContact}    /    {combat.Chain}x chain" : "Shift twice  Roll      Ctrl  Dodge";
+            Label(32,155,read,Gold);
             Fill(new(16,height-48,748,34),Ink);
             Label(30,height-43,"1–3  Mode      Tab  Tune      V  View      F6  Slow      F7  Trail      F8  Reset      F9  Spar",Cream,14);
             Fill(new(width/2-1.5f,height/2-1.5f,3,3), Cream);
@@ -436,6 +441,119 @@ public sealed class CombatPlayground : MonoBehaviour
         GUI.matrix = before;
     }
 
+    // Drive the same sprint edges, movement and hand deltas used in play.
+    IEnumerator MobilityCheck()
+    {
+        var pc = player.Controller;
+        input.MoveOverride = Vector2.zero;
+        input.SprintOverride = false;
+        input.RightPunchOverride = false;
+        input.LookDegreesOverride = Vector2.zero;
+        var wait = new WaitForSeconds(0.07f);
+        IEnumerator TapTwice()
+        {
+            input.SprintOverride = true;
+            yield return wait;
+            input.SprintOverride = false;
+            yield return wait;
+            input.SprintOverride = true;
+            yield return wait;
+            input.SprintOverride = false;
+        }
+
+        pc.Teleport(Origin + new Vector3(-5,0.03f,-4), Quaternion.identity);
+        yield return new WaitForSeconds(0.4f);
+        input.MoveOverride = Vector2.up;
+        input.SprintOverride = true;
+        input.RightPunchOverride = true;
+        yield return new WaitForSeconds(0.7f);
+        if (pc.Dodging || pc.Velocity.z < 3f) { Fail("Held sprint"); yield break; }
+        yield return Drag(-36,0.14f);
+        Debug.Log($"Playground sprint swing {combat.LastHook}, {pc.Velocity.z:F1} m/s");
+        if (combat.LastHook != PlayerCombat.HookStyle.Running) { Fail("Running attack"); yield break; }
+        input.SprintOverride = false;
+        input.MoveOverride = Vector2.zero;
+        input.RightPunchOverride = false;
+        yield return new WaitForSeconds(0.6f);
+        input.RightPunchOverride = true;
+        yield return Drag(20,0.4f);
+        input.JumpOverride = true;
+        yield return new WaitForSeconds(0.12f);
+        yield return Drag(-40,0.15f);
+        Debug.Log($"Playground airborne swing {combat.LastHook}, y={pc.transform.position.y:F2}");
+        if (combat.LastHook != PlayerCombat.HookStyle.Jumping) { Fail("Air attack"); yield break; }
+        input.RightPunchOverride = false;
+        yield return new WaitForSeconds(1);
+
+        pc.Teleport(Origin + new Vector3(-5,0.03f,-4), Quaternion.identity);
+        yield return new WaitForSeconds(0.35f);
+        yield return TapTwice();
+        if (!pc.Rolling) { Fail("Double tap"); yield break; }
+        yield return new WaitForSeconds(0.07f);
+        ScreenCapture.CaptureScreenshot("Logs/roll-start.png");
+        yield return new WaitForSeconds(0.15f);
+        ScreenCapture.CaptureScreenshot("Logs/roll-mid.png");
+        yield return new WaitForSeconds(0.13f);
+        ScreenCapture.CaptureScreenshot("Logs/roll-end.png");
+        yield return new WaitForSeconds(0.35f);
+        if (!player.GetComponentInChildren<FirstPersonBody>().Active) { Fail("First person did not resume"); yield break; }
+        ScreenCapture.CaptureScreenshot("Logs/roll-recovered.png");
+        yield return null;
+        float distance = pc.transform.position.z + 4;
+        Debug.Log($"Playground clean roll {distance:F2} m");
+        if (pc.Dodging || pc.IsFallen || Mathf.Abs(distance-3.25f)>0.35f) { Fail("Roll distance"); yield break; }
+
+        // Aim left while the camera stays forward and ensure the roll follows movement.
+        pc.Teleport(Origin + new Vector3(-6,1.01f,-1), Quaternion.identity);
+        input.MoveOverride = Vector2.zero;
+        yield return new WaitForSeconds(0.5f);
+        input.MoveOverride = Vector2.left;
+        yield return TapTwice();
+        input.MoveOverride = Vector2.zero;
+        yield return new WaitForSeconds(0.45f);
+        ScreenCapture.CaptureScreenshot("Logs/roll-wall.png");
+        if (!pc.IsFallen || !pc.FallRagdolls || !player.GetComponentInChildren<CharacterRagdoll>().Active) { Fail("Wall ragdoll"); yield break; }
+        float limit = Time.time + 8;
+        while ((pc.IsFallen || pc.IsGettingUp) && Time.time < limit) yield return null;
+        if (pc.IsFallen || pc.IsGettingUp || pc.transform.position.x < -8) { Fail("Wall recovery"); yield break; }
+        yield return new WaitForSeconds(0.3f);
+        if (!player.GetComponentInChildren<FirstPersonBody>().Active) { Fail("Wall camera recovery"); yield break; }
+        Debug.Log("Playground roll wall crash and recovery passed");
+    }
+
+    IEnumerator Drag(float degrees, float duration)
+    {
+        float elapsed = 0;
+        while (elapsed < duration)
+        {
+            float step = Mathf.Min(Time.deltaTime,duration-elapsed);
+            input.LookDegreesOverride = Vector2.right * (degrees * step / duration);
+            elapsed += step;
+            yield return null;
+        }
+    }
+
+    IEnumerator CombinationCheck()
+    {
+        // The fixed dummy stays within reach across each reversal.
+        player.Controller.Teleport(Origin + new Vector3(-2.8f,0.04f,0.16f), Quaternion.identity);
+        yield return new WaitForSeconds(0.4f);
+        input.PunchOverride = input.RightPunchOverride = true;
+        yield return new WaitForSeconds(0.3f);
+        yield return Drag(21,0.55f);
+        for (int i = 0; i < 3; i++)
+        {
+            yield return Drag(i == 1 ? 42 : -42, 0.18f);
+            yield return new WaitForSeconds(0.19f);
+            Debug.Log($"Playground combo {i+1} hand={combat.FistRight} chain={combat.Chain} hit={last}");
+            if (combat.Chain != i+1 || !last.StartsWith("Dummy")) { Fail("Alternating hands"); yield break; }
+        }
+        ScreenCapture.CaptureScreenshot("Logs/lab-combo.png");
+        input.PunchOverride = input.RightPunchOverride = false;
+        yield return new WaitForSeconds(0.9f);
+        if (combat.Chain != 0) Fail("Expired chain");
+    }
+
     IEnumerator Exercise()
     {
         bool first = view.FirstPerson;
@@ -485,6 +603,9 @@ public sealed class CombatPlayground : MonoBehaviour
             input.RightPunchOverride = false;
             yield return new WaitForSeconds(0.55f);
         }
+        yield return MobilityCheck();
+        yield return CombinationCheck();
+        ResetPad();
         view.FirstPerson = false;
         Spar(true);
         yield return new WaitForSeconds(1);

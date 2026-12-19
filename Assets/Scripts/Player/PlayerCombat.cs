@@ -285,13 +285,21 @@ public class PlayerCombat : MonoBehaviour
 
     // Degrees of input held by the hands. The view only receives overflow.
     // Keep the grip where the player left it until they move or lower the hand.
-    // Null in normal play. Only the local playground installs a profile.
+    // Each owner gets an independent assisted profile. The lab can swap it live.
     public sealed class ArmTuning
     {
         public float mass = 0.65f, spring = 540f, damping = 28f, sensitivity = 1f;
         public float extension = 0.53f, recovery = 0.45f, rotation, assist;
     }
-    public ArmTuning Tuning { get; set; }
+    public static ArmTuning Assisted() => new ArmTuning
+        { mass = 0.60f, spring = 665, damping = 34, rotation = 0.85f, assist = 1 };
+    public ArmTuning Tuning { get; set; } = Assisted();
+    float _chainUntil;
+    int _chain;
+    bool _lastRight;
+    Transform _lastTarget;
+    public int Chain => Time.time < _chainUntil && _lastTarget ? _chain : 0;
+    public HookStyle LastContact { get; private set; }
     public float WristSpeed => PhysicalFists ? _fistVel.magnitude : 0f;
     public event System.Action<string, float, float> PracticeHit;
 
@@ -313,7 +321,7 @@ public class PlayerCombat : MonoBehaviour
     }
 
     private bool _armed;
-    public enum HookStyle { Quick, Planted, StepIn, Running, Retreat, Sidestep }
+    public enum HookStyle { Quick, Planted, StepIn, Running, Retreat, Sidestep, Jumping }
     public HookStyle LastHook { get; private set; }
     public Vector3 HookPose { get; private set; }
     private float _lateral, _forwardAtStart;
@@ -323,7 +331,8 @@ public class PlayerCombat : MonoBehaviour
     {
         HookStyle.Quick    => (4f, 20f, 0.60f),
         HookStyle.StepIn   => (8f, 23f, 0.98f),
-        HookStyle.Running  => (13f, 29f, 1.05f),
+        HookStyle.Running  => (16f, 35f, 1.12f),
+        HookStyle.Jumping  => (22f, 32f, 1.14f),
         HookStyle.Retreat  => (-8f, 18f, 0.75f),
         HookStyle.Sidestep => (4f, 26f, 0.90f),
         _                  => (6f, 30f, 1f)
@@ -344,7 +353,8 @@ public class PlayerCombat : MonoBehaviour
         }
         _touched = false;
         _missUntil = 0f;
-        if (Mathf.Abs(_lateral) > Mathf.Max(0.9f, Mathf.Abs(_forwardAtStart)))
+        if (!LegacyGuardDrill && !_pc.IsGrounded) LastHook = HookStyle.Jumping;
+        else if (Mathf.Abs(_lateral) > Mathf.Max(0.9f, Mathf.Abs(_forwardAtStart)))
             LastHook = HookStyle.Sidestep;
         else if (_forwardAtStart < -0.65f) LastHook = HookStyle.Retreat;
         else if (_forwardAtStart >= _pc.SprintSpeed * 0.65f) LastHook = HookStyle.Running;
@@ -453,6 +463,13 @@ public class PlayerCombat : MonoBehaviour
         bool isLocal = _net == null || (_net.IsSpawned && _net.IsOwner);
         if (!isLocal || !_pc.enabled) { Cancel(); LowerFists(); return; }
 
+        if (_pc.IsFallen || _pc.Rolling)
+        {
+            _chainUntil = 0;
+            Cancel();
+            LowerFists();
+            return;
+        }
         if (Time.time >= _guardDelayUntil && !Guarding) _guard = Mathf.Min(1f, _guard + guardRegen * Time.deltaTime);
 
         if (_current == null)
@@ -756,6 +773,12 @@ public class PlayerCombat : MonoBehaviour
             float radial = target.x * target.x + target.y * target.y;
             float extension = Mathf.Clamp01(1.20f - 3.2f * radial);
             target.z += (Tuning?.extension ?? 0.53f) * speed * extension;
+            if (_armed && LastHook == HookStyle.Jumping)
+            {
+                // Steer down to drive the wrist below its usual arc. No automatic strike.
+                target.y -= 0.15f * Mathf.Clamp01(-_aimRate.y / 190f);
+            }
+            if (_armed && LastHook == HookStyle.Running) target.z += 0.085f * speed * extension;
             // Support the middle of the player's arc without advancing it in time.
             if (Tuning != null)
             {
@@ -1071,6 +1094,10 @@ public class PlayerCombat : MonoBehaviour
         }
         else momentum = MovementMomentum(fwd) * SpeedPower(speed);
         float basePower = knock * (1f + d * drunkPowerBonus) * momentum;
+        bool manual = fists && !LegacyGuardDrill;
+        int ChainFor(Transform target) => manual && Chain > 0 && _lastRight != FistRight && target == _lastTarget
+            ? Mathf.Min(_chain + 1, 3) : 1;
+        float PowerFor(Transform target) => basePower * (1f + 0.08f * (ChainFor(target) - 1));
         bool heavy = heavyAttack || (fists && basePower >= fistsHeavyPower);
 
         Transform firstHit = null;
@@ -1089,7 +1116,7 @@ public class PlayerCombat : MonoBehaviour
             if (victim != null)
             {
                 if (victim == _net || !Claim(victim, fists)) continue;
-                float power = basePower * (1f + Random.Range(-1f, 1f) * drunkPowerVariance * d);
+                float power = PowerFor(victim.transform) * (1f + Random.Range(-1f, 1f) * drunkPowerVariance * d);
                 LastHitPower = power;
                 if (firstHit == null) { firstHit = victim.transform; firstPoint = c.ClosestPoint(to); }
                 var victimAnim = victim.GetComponent<DrunkCharacterAnimator>();
@@ -1107,7 +1134,7 @@ public class PlayerCombat : MonoBehaviour
             if (ped != null)
             {
                 if (!Claim(ped, fists)) continue;
-                float power = basePower * (1f + Random.Range(-1f, 1f) * drunkPowerVariance * d);
+                float power = PowerFor(ped.transform) * (1f + Random.Range(-1f, 1f) * drunkPowerVariance * d);
                 LastHitPower = power;
                 if (firstHit == null) { firstHit = ped.transform; firstPoint = c.ClosestPoint(to); }
                 Vector3 dir = ped.transform.position - transform.position;
@@ -1121,8 +1148,8 @@ public class PlayerCombat : MonoBehaviour
             // Loose physics props get knocked the way the fist was going (local only for now; once per prop per swing).
             if (c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic && Claim(c.attachedRigidbody, fists))
             {
-                c.attachedRigidbody.AddForceAtPosition((moved.normalized * 0.6f + push * 0.4f).normalized * basePower * 0.8f, c.ClosestPoint(to), ForceMode.Impulse);
-                if (firstHit == null) { firstHit = c.transform; firstPoint = c.ClosestPoint(to); }
+                c.attachedRigidbody.AddForceAtPosition((moved.normalized * 0.6f + push * 0.4f).normalized * PowerFor(c.attachedRigidbody.transform) * 0.8f, c.ClosestPoint(to), ForceMode.Impulse);
+                if (firstHit == null) { firstHit = c.attachedRigidbody.transform; firstPoint = c.ClosestPoint(to); }
             }
         }
 
@@ -1135,7 +1162,17 @@ public class PlayerCombat : MonoBehaviour
             _armed = false;
             if (!blocked) _fistVel *= 0.76f;
         }
-        PracticeHit?.Invoke(firstHit.name, speed, basePower);
+        float contactPower = PowerFor(firstHit);
+        if (manual)
+        {
+            _chain = ChainFor(firstHit);
+            _lastTarget = firstHit;
+            _lastRight = FistRight;
+            _chainUntil = Time.time + 0.85f;
+            LastContact = LastHook;
+        }
+        else _chainUntil = 0;
+        PracticeHit?.Invoke(firstHit.name, speed, contactPower);
         LastHitName = firstHit.name;
         LastFistSpeed = speed;
         LastMomentum = momentum;
