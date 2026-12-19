@@ -13,6 +13,9 @@ using UnityEngine.UI;
 public class MenuView : MonoBehaviour
 {
     public event Action HostOnline, JoinOnline, HostLan, JoinLan, Solo, Leave, CopyCode;
+#if UNITY_EDITOR
+    public event Action Playground;
+#endif
 
     public TMP_InputField NameField { get; private set; }
     public TMP_InputField CodeField { get; private set; }
@@ -108,7 +111,14 @@ public class MenuView : MonoBehaviour
         y -= 72f;
 
         var solo = UIKit.MakeButton(card, "Solo", "PLAY SOLO", UIKit.ButtonStyle.Ghost, () => Solo?.Invoke(), 30f);
-        solo.root.At(UIKit.TopLeft, new Vector2(x, y), new Vector2(cw, 54f));
+        float soloWidth = cw;
+#if UNITY_EDITOR
+        soloWidth = 194f;
+        var lab = UIKit.MakeButton(card, "Combat Playground", "COMBAT PLAYGROUND", UIKit.ButtonStyle.Secondary,
+            () => Playground?.Invoke(), 29f);
+        lab.root.At(UIKit.TopLeft, new Vector2(x + soloWidth + 14f, y), new Vector2(cw - soloWidth - 14f, 54f));
+#endif
+        solo.root.At(UIKit.TopLeft, new Vector2(x, y), new Vector2(soloWidth, 54f));
         y -= 66f;
 
         _status = L(card, "Status", "", UIKit.Face.Body, 22f, UIKit.Amber, TextAlignmentOptions.Center, UIKit.TopLeft, new Vector2(x, y), new Vector2(cw, 34f));

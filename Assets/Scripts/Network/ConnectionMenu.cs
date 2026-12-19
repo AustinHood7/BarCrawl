@@ -216,6 +216,16 @@ public class ConnectionMenu : MonoBehaviour
         _view.HostLan += () => { if (_busy) return; ReadFields(); SaveName(); HostLan(); };
         _view.JoinLan += () => { if (_busy) return; ReadFields(); SaveName(); JoinLan(); };
         _view.Solo += () => { if (_busy) return; ReadFields(); SaveName(); PlaySolo(); };
+#if UNITY_EDITOR
+        _view.Playground += () =>
+        {
+            if (_busy || _nm.IsListening || FindAnyObjectByType<CombatPlayground>()) return;
+            ReadFields();
+            SaveName();
+            PlaySolo();
+            if (_nm.IsHost) CombatPlayground.AttachToSolo();
+        };
+#endif
         _view.Leave += Leave;
         _view.CopyCode += () => { if (SessionCode != null) GUIUtility.systemCopyBuffer = SessionCode; };
     }

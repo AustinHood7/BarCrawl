@@ -22,13 +22,13 @@ Check makes a live read-only Unity MCP scene request and queries the Blender add
 
 ### Combat playground
 
-With only the saved Night_Greybox scene open in Edit Mode, choose **BarCrawl → Test → Combat Playground**. Wait for the bag, then focus the Game view. Stop Play Mode to exit. The regular game uses its existing settings.
+With Night_Greybox open in Unity, press Play and click **Combat Playground** beside **Play Solo**. Wait for the hanging red bag and mode label. Play Solo takes you to the regular city where the training switches are inactive. To leave either session, stop Play Mode. The alternative shortcut from Edit Mode is **BarCrawl → Test → Combat Playground** with only the saved Night_Greybox scene open.
 
 Hold RMB, draw right, pause, sweep left. Try stopping halfway and reversing, then repeat against the fixed dummy on the left. Use R to grab the loose props on the right. Keep the same distance and drunkenness when comparing modes.
 
 | Key | Effect |
 |---|---|
-| 1 / 2 / 3 | Manual uses the standard grip. Momentum adds weight, shoulder travel and torso twist. Assisted guides elbow bend and reach through the middle of your drag. All three follow your input continuously. |
+| 1 / 2 / 3 | Focus the Game view and use the number row, numpad or the buttons under Tab. Manual (gold) uses the standard grip. Momentum (blue) adds weight, shoulder travel and torso twist. Assisted (pink) guides elbow bend and reach through the middle of your drag. All three follow your input continuously. The label shows the current mass. Use Mode defaults for each profile to clear previously saved settings. |
 | Tab | Pause and tune the selected mode, then resume. Edits survive mode switches. Save mode stores that profile in local EditorPrefs. Mode defaults clears its saved profile. Drunkenness and display options are session-wide. |
 | V / R3 | Switch camera using the usual persistent preference |
 | F6 / F7 | Toggle 30% speed or wrist trail |

@@ -32,6 +32,14 @@ public sealed class CombatPlayground : MonoBehaviour
     string last = "No contact yet";
     Vector3 fighterStart, fighterHome;
     Quaternion fighterRotation;
+    bool fromMenu;
+    static readonly Color[] Accents = { new(1f,0.78f,0.37f), new(0.35f,0.9f,1f), new(1f,0.52f,0.78f) };
+    static readonly string[] Descriptions = { "Direct grip", "Heavy fist   /   longer follow-through", "Guided elbow   /   extra reach" };
+
+    public static void AttachToSolo()
+    {
+        new GameObject("Combat Playground").AddComponent<CombatPlayground>().fromMenu = true;
+    }
 
     [MenuItem(Menu)]
     static void Launch() => Enter(false);
@@ -69,15 +77,18 @@ public sealed class CombatPlayground : MonoBehaviour
     IEnumerator Start()
     {
         oldTime = Time.timeScale;
-        yield return new WaitForSecondsRealtime(2);
+        if (!fromMenu) yield return new WaitForSecondsRealtime(2);
         var net = NetworkManager.Singleton;
-        if (net == null || net.IsListening || !net.TryGetComponent(out UnityTransport transport))
+        if (!fromMenu)
         {
-            Fail("Expected an idle local network manager");
-            yield break;
+            if (net == null || net.IsListening || !net.TryGetComponent(out UnityTransport transport))
+            {
+                Fail("Expected an idle local network manager");
+                yield break;
+            }
+            transport.SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
+            if (!net.StartHost()) { Fail("Could not start solo host"); yield break; }
         }
-        transport.SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
-        if (!net.StartHost()) { Fail("Could not start solo host"); yield break; }
         float end = Time.realtimeSinceStartup + 60;
         while (NetworkPlayer.Local == null && Time.realtimeSinceStartup < end) yield return null;
         yield return new WaitForSecondsRealtime(4);
@@ -119,8 +130,8 @@ public sealed class CombatPlayground : MonoBehaviour
 
     static Tuning Defaults(int i) => i switch
     {
-        1 => new Tuning { mass = 0.92f, spring = 460, damping = 20, rotation = 1 },
-        2 => new Tuning { mass = 0.78f, spring = 570, damping = 27, rotation = 0.85f, assist = 1 },
+        1 => new Tuning { mass = 1.16f, spring = 385, damping = 17, rotation = 1 },
+        2 => new Tuning { mass = 0.60f, spring = 665, damping = 34, rotation = 0.85f, assist = 1 },
         _ => new Tuning()
     };
 
@@ -128,6 +139,7 @@ public sealed class CombatPlayground : MonoBehaviour
     {
         mode = i;
         combat.Tuning = profiles[i];
+        trail.sharedMaterial.color = Accents[i];
         peak = 0;
         last = "No contact yet";
         trail.Clear();
@@ -162,9 +174,9 @@ public sealed class CombatPlayground : MonoBehaviour
         if (!ready) return;
         if (NetworkManager.Singleton.ConnectedClientsIds.Count > 1) { Fail("Solo host only"); return; }
         if (input.LabPressed(Key.Tab)) Open(!panel);
-        if (input.LabPressed(Key.Digit1)) SelectMode(0);
-        if (input.LabPressed(Key.Digit2)) SelectMode(1);
-        if (input.LabPressed(Key.Digit3)) SelectMode(2);
+        if (input.LabPressed(Key.Digit1) || input.LabPressed(Key.Numpad1)) SelectMode(0);
+        if (input.LabPressed(Key.Digit2) || input.LabPressed(Key.Numpad2)) SelectMode(1);
+        if (input.LabPressed(Key.Digit3) || input.LabPressed(Key.Numpad3)) SelectMode(2);
         if (input.LabPressed(Key.F6)) { slow = !slow; Clock(); }
         if (input.LabPressed(Key.F7)) traces = !traces;
         if (input.LabPressed(Key.F8) || player.transform.position.y < Origin.y - 3) ResetPad();
@@ -353,16 +365,22 @@ public sealed class CombatPlayground : MonoBehaviour
 
     void OnGUI()
     {
-        if (!ready) return;
+        if (!ready)
+        {
+            Fill(new(0,0,Screen.width,Screen.height), Ink);
+            Label(Screen.width/2-160,Screen.height/2-14,"Loading combat playground…",Gold,20);
+            return;
+        }
         var before = GUI.matrix;
         float scale = Mathf.Min(Screen.width/780f, Screen.height/636f, 1.6f);
         GUI.matrix = Matrix4x4.Scale(new Vector3(scale,scale,1));
         float height = Screen.height/scale, width = Screen.width/scale;
         if (!panel)
         {
-            Fill(new(16,16,370,112), Ink);
-            Fill(new(16,16,4,112),Gold);
-            Label(32,23,$"MODE  /  {mode+1}    {Modes[mode].ToUpperInvariant()}    {(slow ? "0.3x" : "")}",Gold,18);
+            Fill(new(16,16,370,139), Ink);
+            Fill(new(16,16,4,139),Accents[mode]);
+            Label(32,23,$"MODE  /  {mode+1}    {Modes[mode].ToUpperInvariant()}    {(slow ? "0.3x" : "")}",Accents[mode],18);
+            Label(32,124,$"{combat.Tuning.mass:0.00} kg   •   {Descriptions[mode]}",Accents[mode],13);
             Label(32,54,$"Wrist  {combat.WristSpeed:0.0} m/s       Peak  {peak:0.0} m/s",Color.white);
             Label(32,78,last,Cream);
             Label(32,100,$"Drunk  {drunk.Drunk:P0}     •     {(spar ? "Sparring" : "Practice")}     •     Tab  Tune",Gold,13);
@@ -378,7 +396,8 @@ public sealed class CombatPlayground : MonoBehaviour
             Label(381,36,"PAUSED",Cream);
             for (int i = 0; i < 3; i++)
             {
-                GUI.backgroundColor = mode == i ? Gold : Color.white;
+                GUI.backgroundColor = mode == i ? Accents[i] : Color.white;
+                if (mode == i) Fill(new(34+i*146,110,140,3),Accents[i]);
                 if (GUI.Button(new Rect(34+i*146,75,140,34), $"{i+1}   {Modes[i]}")) SelectMode(i);
             }
             GUI.backgroundColor = Color.white;
