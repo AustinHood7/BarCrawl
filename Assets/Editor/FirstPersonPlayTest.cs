@@ -345,19 +345,60 @@ static class FirstPersonPlayTest
         _in.RightPunchOverride = false;
         yield return 0.15f;
         _in.RightPunchOverride = true;
-        // Single-hand sweeps in both directions, then continuous two-hand tracking.
+        // A short, fast drag from a drawn fist must stop short. Reversing it
+        // should return to the draw, without a release or a strike animation.
+        yield return 0.35f;
+        _in.LookDegreesOverride = Vector2.right * 20f;
+        float drawDepth = 0f;
+        double drawEnd = Now + 0.40;
+        while (Now < drawEnd)
+        {
+            drawDepth = Mathf.Max(drawDepth, cam.transform.InverseTransformPoint(combat.FistWorld).z);
+            yield return null;
+        }
+        Vector3 draw = cam.transform.InverseTransformPoint(combat.FistWorld);
+        if (combat.Swinging || combat.RecoveryRemaining(true) > 0f || draw.z > 0.37f || drawDepth > 0.47f)
+            missed.Add("draw consumed a punch or did not retract");
+        _in.LookDegreesOverride = Vector2.left * 12f;
+        float minX = draw.x;
+        double pauseEnd = Now + 0.48;
+        while (Now < pauseEnd)
+        {
+            minX = Mathf.Min(minX, cam.transform.InverseTransformPoint(combat.FistWorld).x);
+            yield return null;
+        }
+        Vector3 paused = cam.transform.InverseTransformPoint(combat.FistWorld);
+        _in.LookDegreesOverride = Vector2.right * 12f;
+        yield return 0.40f;
+        Vector3 reversed = cam.transform.InverseTransformPoint(combat.FistWorld);
+        Log($"manual: draw {draw}, peak depth {drawDepth:F2}, pause {paused}, min x {minX:F2}, reverse {reversed}");
+        if (minX < 0.16f || draw.x - paused.x < 0.06f || Vector3.Distance(draw, reversed) > 0.05f)
+            missed.Add("hand continued through a stopped drag");
+        Vector2 offset = Vector2.right * 20f;
+        // Wind up slowly and physically trace each full sweep across many frames.
         foreach (var sample in new[] {
             ("right-out", Vector2.right), ("left", Vector2.left),
             ("left-out", Vector2.left), ("right", Vector2.right), ("up", Vector2.up), ("down", Vector2.down),
             ("diagonal", new Vector2(1, 1).normalized) })
         {
-            if (sample.Item1 == "left-out") { _in.PunchOverride = true; _in.RightPunchOverride = false; }
+            if (sample.Item1 == "left-out") { offset = Vector2.zero; _in.PunchOverride = true; _in.RightPunchOverride = false; }
             if (sample.Item1 == "up") _in.RightPunchOverride = true;
             yaw.SetValue(cam, home);
             pitch.SetValue(cam, 0f);
-            yield return 0.45f;
-            Quaternion start = cam.transform.rotation;
+            yield return 0.15f;
             var dir = sample.Item2;
+            Vector2 wind = -dir * 23f;
+            double stepTime = Now;
+            while (Vector2.Distance(offset, wind) > 0.001f)
+            {
+                Vector2 step = Vector2.MoveTowards(offset, wind, (float)(Now - stepTime) * 42f);
+                stepTime = Now;
+                _in.LookDegreesOverride = step - offset;
+                offset = step;
+                yield return null;
+            }
+            yield return 0.4f;
+            Quaternion start = cam.transform.rotation;
             var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
             box.name = "WhipTarget";
             box.transform.position = cam.transform.position + cam.transform.forward * 1.03f - Vector3.up * 0.08f;
@@ -369,8 +410,8 @@ static class FirstPersonPlayTest
             if (rb.linearVelocity.sqrMagnitude > 0.001f || combat.Swinging)
                 throw new InvalidOperationException("Hit without a whip");
             float rest = cam.transform.InverseTransformPoint(combat.FistWorld).z;
-            _in.LookDegreesOverride = dir * 24f;
-            double until = Now + 0.34;
+            double until = Now + 0.42;
+            double sweepStart = Now;
             float approach = 0f, follow = 0f;
             bool setup = false, finish = false;
             bool captured = false;
@@ -378,22 +419,25 @@ static class FirstPersonPlayTest
             float maxReach = 0f;
             while (Now < until)
             {
+                Vector2 step = Vector2.Lerp(wind, -wind, (float)(Now - sweepStart) / 0.18f);
+                _in.LookDegreesOverride = step - offset;
+                offset = step;
                 Vector3 point = cam.transform.InverseTransformPoint(combat.FistWorld);
                 float projected = Vector2.Dot(dir, new Vector2(point.x, point.y));
                 approach = Mathf.Min(approach, projected);
                 follow = Mathf.Max(follow, projected);
                 bool show = sample.Item1 == "left" || sample.Item1 == "down";
-                if (show && !setup && Now >= until - 0.25)
+                if (show && !setup && Now >= until - 0.38)
                 {
                     Shot(cam, $"Logs/arc_{sample.Item1}_start.png");
                     setup = true;
                 }
-                if (show && !finish && Now >= until - 0.035)
+                if (show && !finish && Now >= until - 0.11)
                 {
                     Shot(cam, $"Logs/arc_{sample.Item1}_end.png");
                     finish = true;
                 }
-                if (!captured && show && Now >= until - 0.16)
+                if (!captured && show && Now >= until - 0.23)
                 {
                     Shot(cam, sample.Item1 == "left" ? "Logs/fp_whip.png" : "Logs/arc_down_mid.png");
                     captured = true;
@@ -411,14 +455,13 @@ static class FirstPersonPlayTest
             if ((sample.Item1 == "left" || sample.Item1 == "right" || sample.Item1 == "down") &&
                 (approach > -0.14f || follow < 0.13f || follow - approach < 0.48f))
                 missed.Add(sample.Item1 + " insufficient arc");
-            if (rest > 0.48f || maxDepth < rest + 0.12f || Mathf.Abs(settled - rest) > 0.06f)
+            if (rest > 0.48f || maxDepth < rest + 0.12f || settled > 0.48f)
                 missed.Add(sample.Item1 + " extension or return");
             if (!combat.FistsUp || combat.Guarding || Vector2.Dot(new Vector2(kick.x, kick.y), dir) <= 0f)
                 missed.Add(sample.Item1);
             UnityEngine.Object.Destroy(box);
         }
-        // A continuous mouse drag must arc from a neutral grip too. No box,
-        // hit-stop or prior upward motion to assist the descending sweep.
+        // A direct downward drag must never lift the arm on its own.
         _in.PunchOverride = _in.RightPunchOverride = false;
         yield return 0.2f;
         _in.RightPunchOverride = true;
@@ -432,11 +475,11 @@ static class FirstPersonPlayTest
             inputSoFar = total;
             float height = cam.transform.InverseTransformPoint(combat.FistWorld).y;
             highest = Mathf.Max(highest, height);
-            if (highest > 0f) lowest = Mathf.Min(lowest, height);
+            lowest = Mathf.Min(lowest, height);
             yield return null;
         }
-        Log($"continuous overhand: high {highest:F2}, low {lowest:F2}");
-        if (highest < 0.10f || lowest > -0.24f) missed.Add("continuous overhand");
+        Log($"continuous downward drag: high {highest:F2}, low {lowest:F2}");
+        if (highest > 0f || lowest > -0.35f) missed.Add("uncommanded wind-up");
         // The forearm must meet the wall even when the motor aims beyond it.
         _in.PunchOverride = _in.RightPunchOverride = false;
         yield return 0.15f;
