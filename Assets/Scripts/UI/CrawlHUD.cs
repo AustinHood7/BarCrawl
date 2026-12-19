@@ -83,6 +83,8 @@ public class CrawlHUD : MonoBehaviour
         if (n <= 0) return;
         var a = p.Appearance;
         if (!a.valid) a = PlayerAppearance.Load();
+        // Make a hair change visible immediately while a hat is covering the crown.
+        if (target is PaintedOutfit && slot == AppearanceSlot.Hair) a.hat = 0;
         a.Set(slot, ((a.Get(slot) % n) + delta + n) % n);
         p.SetAppearance(a);
     }
@@ -92,6 +94,7 @@ public class CrawlHUD : MonoBehaviour
         if (_night != null) { _night.Purchased -= OnPurchased; _night.PurchaseRejected -= OnRejected; }
         if (_view != null) _view.gameObject.SetActive(false);
         if (_wardrobe != null) _wardrobe.gameObject.SetActive(false);
+        if (_camera != null) _camera.Showcase = false;
     }
 
     void OnDestroy()
@@ -178,7 +181,11 @@ public class CrawlHUD : MonoBehaviour
 
         // Wardrobe panel + showcase camera (faces your character from the front).
         if (_camera == null) _camera = FindAnyObjectByType<ThirdPersonCamera>();
-        if (_camera != null) _camera.Showcase = _wardrobeOpen;
+        if (_camera != null)
+        {
+            _camera.Showcase = _wardrobeOpen;
+            _camera.Portrait = _wardrobeOpen && _wardrobe != null && _wardrobe.CloseUp;
+        }
         if (_wardrobe != null)
         {
             _wardrobe.SetOpen(_wardrobeOpen);
@@ -186,7 +193,8 @@ public class CrawlHUD : MonoBehaviour
             if (_wardrobeOpen) _wardrobe.Refresh(local.AppearanceTarget, local.Appearance.valid ? local.Appearance : PlayerAppearance.Load());
         }
 
-        Present(phase, venue);
+        if (_wardrobeOpen) _view.SetMode(HudMode.Hidden);
+        else Present(phase, venue);
     }
 
     /// <summary>Clothes change before the crawl (briefing) or after it (results), never mid-run or while down.</summary>

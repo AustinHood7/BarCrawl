@@ -203,6 +203,7 @@ public partial class NetworkPlayer : NetworkBehaviour
 
     public override void OnNetworkSpawn()
     {
+        if (AppearanceTarget == null) _appearanceTarget = PaintedOutfit.Attach(GetComponentInChildren<Animator>());
         if (!All.Contains(this)) All.Add(this);
         _appearance.OnValueChanged += OnAppearanceChanged;
         _applyAppearanceFrame = Time.frameCount + 1; // again next frame, after the model's own Start

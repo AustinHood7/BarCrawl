@@ -104,11 +104,22 @@ public class ThirdPersonCamera : MonoBehaviour
         {
             if (value == _showcase) return;
             _showcase = value;
+            if (value && !_wardrobeLight)
+            {
+                _wardrobeLight = new GameObject("Wardrobe key").AddComponent<Light>();
+                _wardrobeLight.transform.SetParent(transform,false);
+                _wardrobeLight.range = 3.7f;
+                _wardrobeLight.intensity = 3.15f;
+                _wardrobeLight.color = new Color(1f,.85f,.71f);
+            }
+            if (_wardrobeLight) _wardrobeLight.enabled = value;
             if (value) { _preShowcaseYaw = _targetYaw; _preShowcasePitch = _targetPitch; }
             else { _targetYaw = _yaw + Mathf.DeltaAngle(_yaw, _preShowcaseYaw); _targetPitch = _preShowcasePitch; }
         }
     }
     private bool _showcase;
+    public bool Portrait { get; set; }
+    Light _wardrobeLight;
     private float _preShowcaseYaw, _preShowcasePitch;
     public Quaternion YawRotation => Quaternion.Euler(0f, _yaw, 0f);
     public DrunkPhysics TargetDrunk => _drunk;
@@ -297,7 +308,7 @@ public class ThirdPersonCamera : MonoBehaviour
         {
             float front = target.eulerAngles.y + 180f;
             _targetYaw = _yaw + Mathf.DeltaAngle(_yaw, front);
-            _targetPitch = 6f;
+            _targetPitch = Portrait ? 1f : 5f;
         }
         else if (_input != null && (Cursor.lockState == CursorLockMode.Locked || _input.LookFromGamepad || _input.LookDegreesOverride.HasValue))
         {
@@ -341,6 +352,7 @@ public class ThirdPersonCamera : MonoBehaviour
 
         // ── Pivot follows the body (and a little of its lean) ──
         Vector3 desiredPivot = target.position + Vector3.up * pivotHeight + lean * leanFollow;
+        if (_showcase) desiredPivot = target.position + Vector3.up * (Portrait ? .46f : -.03f);
         // A rolling body sits below the standing eye line. Follow the capsule directly
         // so the opening frames and sideways rolls stay in shot. Keep wall casts active.
         if (rolling)
@@ -360,10 +372,12 @@ public class ThirdPersonCamera : MonoBehaviour
         float orbitPitch = rolling ? Mathf.Clamp(_pitch, 12f, 45f) : _pitch;
         Quaternion orbit = Quaternion.Euler(orbitPitch + wanderPitch, _yaw + wanderYaw, 0f);
         // ── Distance + collision ──
-        float wantDistance = fallen ? fallenDistance : _showcase ? 2.6f : distance;
+        float wantDistance = fallen ? fallenDistance : _showcase ? (Portrait ? .88f : 2.27f) : distance;
         _currentDistance = Mathf.Lerp(_currentDistance, wantDistance, 1f - Mathf.Exp(-distanceSmoothing * dt));
 
-        Vector3 shoulder = orbit * Vector3.right * ((_showcase ? 0.8f : shoulderOffset) + Mathf.Sin(swayPhase) * swayOffset * m);
+        if (_showcase && _wardrobeLight)
+            _wardrobeLight.transform.position = target.position + orbit * new Vector3(-.6f,1.07f,-1.29f);
+        Vector3 shoulder = orbit * Vector3.right * ((_showcase ? (Portrait ? .28f : .68f) : shoulderOffset) + Mathf.Sin(swayPhase) * swayOffset * m);
         Vector3 origin = _pivot + ShoulderClearance(_pivot, shoulder);
         Vector3 back = orbit * Vector3.back;
         float camDist = CastDistance(origin, back, _currentDistance);

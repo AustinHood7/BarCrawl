@@ -14,7 +14,7 @@ public class WardrobeView : MonoBehaviour
     public event Action<AppearanceSlot, int> Step;   // slot, -1 / +1
     public event Action RandomClicked, DoneClicked;
 
-    static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra" };
+    static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra", "Eyes" };
 
     RectTransform _panel, _rows, _hint;
     CanvasGroup _panelGroup, _hintGroup;
@@ -24,6 +24,7 @@ public class WardrobeView : MonoBehaviour
     static bool IsColourSlot(AppearanceSlot s) => s is AppearanceSlot.Skin or AppearanceSlot.HairColor or AppearanceSlot.TopColor or AppearanceSlot.BottomColor or AppearanceSlot.Shoes;
     string _layoutKey;
     bool _open, _hintOn;
+    public bool CloseUp { get; private set; }
 
     public static WardrobeView Create()
     {
@@ -40,25 +41,28 @@ public class WardrobeView : MonoBehaviour
         _panel = UIKit.Panel(root, "Wardrobe", UIKit.Cyan).At(UIKit.Right, new Vector2(-70f, 0f), new Vector2(540f, 760f));
         _panelGroup = _panel.gameObject.AddComponent<CanvasGroup>();
         UIKit.Label(_panel, "Title", "WARDROBE", UIKit.Face.Display, 58f, UIKit.Text, TextAlignmentOptions.Center)
-            .rectTransform.At(UIKit.Top, new Vector2(0f, -48f), new Vector2(480f, 64f));
+            .rectTransform.At(UIKit.Top, new Vector2(0f, -20f), new Vector2(480f, 64f));
         UIKit.Label(_panel, "Sub", "Pick your look for tonight", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Center)
-            .rectTransform.At(UIKit.Top, new Vector2(0f, -92f), new Vector2(480f, 30f));
+            .rectTransform.At(UIKit.Top, new Vector2(0f, -80f), new Vector2(480f, 30f));
         _rows = UIKit.Node("Rows", _panel);
-        _rows.Fill(24f, 120f, 24f, 110f);
+        _rows.Fill(24f, 121f, 24f, 110f);
+        var zoom = UIKit.MakeButton(_panel, "Portrait", "FACE  /  FULL OUTFIT", UIKit.ButtonStyle.Ghost,
+            () => CloseUp = !CloseUp, 25f);
+        zoom.root.At(UIKit.Bottom,new Vector2(0,102),new Vector2(472,46));
         _empty = UIKit.Label(_panel, "Empty", "This character can't change clothes yet.", UIKit.Face.Body, 24f, UIKit.Muted, TextAlignmentOptions.Center);
         _empty.rectTransform.At(UIKit.Center, Vector2.zero, new Vector2(480f, 60f));
         _empty.textWrappingMode = TextWrappingModes.Normal;
 
         var random = UIKit.MakeButton(_panel, "Random", "RANDOM", UIKit.ButtonStyle.Secondary, () => RandomClicked?.Invoke(), 30f);
-        random.root.At(UIKit.Bottom, new Vector2(-122f, 56f), new Vector2(220f, 58f));
+        random.root.At(UIKit.Bottom, new Vector2(-122f, 25f), new Vector2(220f, 58f));
         var done = UIKit.MakeButton(_panel, "Done", "DONE", UIKit.ButtonStyle.Primary, () => DoneClicked?.Invoke(), 30f);
-        done.root.At(UIKit.Bottom, new Vector2(122f, 56f), new Vector2(220f, 58f));
+        done.root.At(UIKit.Bottom, new Vector2(122f, 25f), new Vector2(220f, 58f));
 
         _hint = UIKit.Node("Hint", root).At(UIKit.BottomRight, new Vector2(-150f, 40f), new Vector2(260f, 44f));
         _hintGroup = _hint.gameObject.AddComponent<CanvasGroup>();
         _hintGroup.blocksRaycasts = false;
-        UIKit.KeyCap(_hint, "C", 40f, UIKit.Cyan).At(UIKit.Left, new Vector2(30f, 0f), new Vector2(40f, 40f));
-        UIKit.Label(_hint, "Text", "WARDROBE", UIKit.Face.Display, 30f, UIKit.Text).rectTransform.At(UIKit.Left, new Vector2(150f, 0f), new Vector2(180f, 40f));
+        UIKit.KeyCap(_hint, "C", 40f, UIKit.Cyan).At(UIKit.Left, new Vector2(6f, 0f), new Vector2(40f, 40f));
+        UIKit.Label(_hint, "Text", "WARDROBE", UIKit.Face.Display, 30f, UIKit.Text).rectTransform.At(UIKit.Left, new Vector2(58f, 0f), new Vector2(180f, 40f));
 
         SetOpen(false, true);
         SetHint(false, true);
@@ -92,7 +96,8 @@ public class WardrobeView : MonoBehaviour
         {
             int n = Mathf.Max(1, target.OptionCount(kv.Key));
             int idx = look.Get(kv.Key) % n;
-            kv.Value.text = target.OptionName(kv.Key, idx);
+            kv.Value.text = target is PaintedOutfit && kv.Key == AppearanceSlot.Hair && look.hat % 3 != 0
+                ? "Under hat" : target.OptionName(kv.Key, idx);
             if (_swatches.TryGetValue(kv.Key, out var sw) && target is CharacterOutfit outfit) sw.color = outfit.OptionColor(kv.Key, idx);
         }
     }
@@ -105,26 +110,35 @@ public class WardrobeView : MonoBehaviour
         _swatches.Clear();
         if (target == null) return;
         float y = 0f;
-        const float rowH = 46f;
+        int visible = 0;
+        for (int i=0; i<PlayerAppearance.SlotCount; i++)
+            if (target.OptionCount((AppearanceSlot)i)>0) visible++;
+        float rowH = Mathf.Min(58f,480f/Mathf.Max(1,visible));
         for (int i = 0; i < PlayerAppearance.SlotCount; i++)
         {
             var slot = (AppearanceSlot)i;
             if (target.OptionCount(slot) <= 0) continue;
-            var row = UIKit.Node(slot.ToString(), _rows).At(UIKit.TopLeft, new Vector2(246f, -y - rowH * 0.5f), new Vector2(492f, rowH - 4f));
-            UIKit.Label(row, "Name", SlotNames[i].ToUpperInvariant(), UIKit.Face.Display, 26f, UIKit.Muted).rectTransform.At(UIKit.Left, new Vector2(80f, 0f), new Vector2(160f, 40f));
+            var row = UIKit.Node(slot.ToString(), _rows).At(UIKit.TopLeft, new Vector2(0f, -y), new Vector2(492f, rowH - 4f));
+            string title = target is PaintedOutfit ? slot switch
+            {
+                AppearanceSlot.Accessory => "NECKWEAR",
+                AppearanceSlot.Top => "FABRIC",
+                _ => SlotNames[i].ToUpperInvariant()
+            } : SlotNames[i].ToUpperInvariant();
+            UIKit.Label(row, "Name", title, UIKit.Face.Display, 26f, UIKit.Muted).rectTransform.At(UIKit.Left, new Vector2(0f, 0f), new Vector2(174f, 40f));
             var prev = UIKit.MakeButton(row, "Prev", "<", UIKit.ButtonStyle.Ghost, () => Step?.Invoke(slot, -1), 28f);
-            prev.root.At(UIKit.Left, new Vector2(196f, 0f), new Vector2(44f, 38f));
+            prev.root.At(UIKit.Left, new Vector2(180f, 0f), new Vector2(44f, 38f));
             var val = UIKit.Label(row, "Value", "", UIKit.Face.Bold, 24f, UIKit.Text, TextAlignmentOptions.Center);
-            val.rectTransform.At(UIKit.Left, new Vector2(336f, 0f), new Vector2(220f, 40f));
+            val.rectTransform.At(UIKit.Left, new Vector2(224f, 0f), new Vector2(220f, 40f));
             val.overflowMode = TextOverflowModes.Ellipsis;
             var next = UIKit.MakeButton(row, "Next", ">", UIKit.ButtonStyle.Ghost, () => Step?.Invoke(slot, +1), 28f);
-            next.root.At(UIKit.Left, new Vector2(470f, 0f), new Vector2(44f, 38f));
+            next.root.At(UIKit.Left, new Vector2(448f, 0f), new Vector2(44f, 38f));
             _values[slot] = val;
             if (IsColourSlot(slot) && target is CharacterOutfit)
             {
                 var sw = UIKit.Img(row, "Swatch", UIKit.Rounded(8), Color.white);
-                sw.rectTransform.At(UIKit.Left, new Vector2(248f, 0f), new Vector2(26f, 26f));
-                val.rectTransform.At(UIKit.Left, new Vector2(350f, 0f), new Vector2(190f, 40f));
+                sw.rectTransform.At(UIKit.Left, new Vector2(230f, 0f), new Vector2(26f, 26f));
+                val.rectTransform.At(UIKit.Left, new Vector2(259f, 0f), new Vector2(190f, 40f));
                 _swatches[slot] = sw;
             }
             y += rowH;

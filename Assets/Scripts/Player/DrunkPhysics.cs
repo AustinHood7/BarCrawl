@@ -398,7 +398,7 @@ public class DrunkPhysics : MonoBehaviour
 
     void OnGUI()
     {
-        if (!showDebugHud) return;
+        if (!showDebugHud || (TryGetComponent<PlayerController>(out var pc) && pc.CameraRig != null && pc.CameraRig.Showcase)) return;
 
         const float size = 120f;
         Rect panel = new Rect(16f, Screen.height - size - 56f, size + 140f, size + 40f);

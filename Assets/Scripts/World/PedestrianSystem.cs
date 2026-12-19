@@ -171,6 +171,7 @@ public class PedestrianSystem : MonoBehaviour
         var anim = go.GetComponentInChildren<Animator>();
         if (anim != null)
         {
+            PaintedOutfit.DressCrowd(anim, seed);
             anim.SetFloat(DrunkId, drunk);
             anim.SetFloat(SpeedId, 0f);
             anim.speed = 0.9f + 0.2f * Hash01(seed, 3);
