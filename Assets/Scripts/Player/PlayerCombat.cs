@@ -285,20 +285,31 @@ public class PlayerCombat : MonoBehaviour
 
     // Degrees of input held by the hands. The view only receives overflow.
     // Keep the grip where the player left it until they move or lower the hand.
+    // Null in normal play. Only the local playground installs a profile.
+    public sealed class ArmTuning
+    {
+        public float mass = 0.65f, spring = 540f, damping = 28f, sensitivity = 1f;
+        public float extension = 0.53f, recovery = 0.45f, rotation, assist;
+    }
+    public ArmTuning Tuning { get; set; }
+    public float WristSpeed => PhysicalFists ? _fistVel.magnitude : 0f;
+    public event System.Action<string, float, float> PracticeHit;
+
     static readonly Vector2 handRange = new Vector2(32f, 28f);
     Vector2 _handOffset;
     public Vector2 SteerFist(Vector2 delta, float dt)
     {
         if (LegacyGuardDrill || !_fistsUp || _current != null || dt <= 0f) return delta;
         if (_input.GrabHeld) return delta;
-        Vector2 next = _handOffset + delta;
+        float gain = Tuning?.sensitivity ?? 1f;
+        Vector2 next = _handOffset + delta * gain;
         next.x = Mathf.Clamp(next.x, -handRange.x, handRange.x);
         next.y = Mathf.Clamp(next.y, -handRange.y, handRange.y);
         Vector2 travel = next - _handOffset;
         _handOffset = next;
         // Only movement inside the hand range drives the arm. Overflow is look.
         _handDelta += travel;
-        return delta - travel;
+        return delta - travel / gain;
     }
 
     private bool _armed;
@@ -326,8 +337,9 @@ public class PlayerCombat : MonoBehaviour
         _armed = true;
         if (!LegacyGuardDrill)
         {
-            if (_right) _nextRight = Time.time + handRecovery;
-            else _nextLeft = Time.time + handRecovery;
+            float recovery = Tuning?.recovery ?? handRecovery;
+            if (_right) _nextRight = Time.time + recovery;
+            else _nextLeft = Time.time + recovery;
             _fistCooldown.Clear();
         }
         _touched = false;
@@ -568,6 +580,7 @@ public class PlayerCombat : MonoBehaviour
         }
         Vector3 eye = Origin();
         bool gripping = _net != null && _net.Grappling && _net.GripRight == right;
+        arm.Tuning = Tuning;
         arm.Goal = gripping ? _net.GripPoint : eye + anchor;
         if (arm.Active && (arm.Position - eye).sqrMagnitude > 4f) arm.Lower();
         if (!arm.Active)
@@ -742,7 +755,14 @@ public class PlayerCombat : MonoBehaviour
             float speed = drawing ? 0f : Mathf.InverseLerp(55f, 210f, _aimRate.magnitude);
             float radial = target.x * target.x + target.y * target.y;
             float extension = Mathf.Clamp01(1.20f - 3.2f * radial);
-            target.z += 0.53f * speed * extension;
+            target.z += (Tuning?.extension ?? 0.53f) * speed * extension;
+            // Support the middle of the player's arc without advancing it in time.
+            if (Tuning != null)
+            {
+                float cross = Mathf.Clamp01(-side * _aimRate.x / 190f);
+                target.z += Tuning.assist * speed * extension * 0.11f;
+                target.z += Tuning.rotation * cross * (1f - Mathf.Abs(x)) * 0.075f;
+            }
         }
         return Mirror(target, side);
     }
@@ -904,6 +924,12 @@ public class PlayerCombat : MonoBehaviour
             -side * stance.twist * turn, bank * turn);
         float windup = Mathf.Clamp01((_right ? _rightDraw : _leftDraw) / 55f);
         Vector3 windPose = new Vector3(-3f, side * 24f, -side * 6f) * windup;
+        if (Tuning != null)
+        {
+            float twist = Tuning.rotation * side * Mathf.Clamp(side * _handOffset.x / handRange.x, -1f, 1f) * 17f;
+            pose.y += twist;
+            windPose.y += twist;
+        }
         HookPose = Vector3.Lerp(HookPose, Swinging ? pose : windPose, 1f - Mathf.Exp(-dt * 15f));
         FistTurn = Mathf.Lerp(FistTurn, turn, 1f - Mathf.Exp(-dt * 18f));
 
@@ -1109,6 +1135,7 @@ public class PlayerCombat : MonoBehaviour
             _armed = false;
             if (!blocked) _fistVel *= 0.76f;
         }
+        PracticeHit?.Invoke(firstHit.name, speed, basePower);
         LastHitName = firstHit.name;
         LastFistSpeed = speed;
         LastMomentum = momentum;

@@ -13,6 +13,7 @@ internal sealed class PhysicalArm
     readonly HingeJoint hinge;
     float restBend;
     readonly ConfigurableJoint wrist;
+    public PlayerCombat.ArmTuning Tuning { get; set; }
     public bool Active => root != null && root.activeSelf;
     public Vector3 Elbow => lower.position;
     public Vector3 Position => fist.position;
@@ -86,6 +87,11 @@ internal sealed class PhysicalArm
     Vector3 Shoulder(Vector3 eye, Quaternion frame)
     {
         Vector3 socket = eye + frame * new Vector3(side * 0.215f, -0.235f, 0.015f);
+        if (Tuning != null)
+        {
+            float across = Mathf.Clamp(-side * Vector3.Dot(Goal - socket, frame * Vector3.right) * 2f, -1f, 1f);
+            socket += frame * Vector3.forward * (across * 0.085f * Tuning.rotation);
+        }
         // Shoulder protraction gives a little more reach without lengthening the bones.
         Vector3 offset = Goal - socket;
         return socket + offset.normalized * Mathf.Clamp(offset.magnitude - 0.71f, 0f, 0.175f);
@@ -96,7 +102,10 @@ internal sealed class PhysicalArm
         Vector3 dir = Goal - socket;
         float d = Mathf.Clamp(dir.magnitude, 0.18f, Upper + Forearm + Palm - 0.005f);
         dir.Normalize();
-        Vector3 pole = Vector3.ProjectOnPlane(frame * new Vector3(side * 0.55f, -1f, -0.2f), dir).normalized;
+        // Raise the elbow on high or crossing hooks and tuck it below low punches.
+        Vector3 local = Quaternion.Inverse(frame) * dir;
+        float flare = (Tuning?.assist ?? 0f) * Mathf.Clamp01(local.y + 0.35f - side * local.x);
+        Vector3 pole = Vector3.ProjectOnPlane(frame * new Vector3(side * (0.55f + flare), -1f + 0.8f * flare, -0.2f), dir).normalized;
         float along = (Upper * Upper + d * d - (Forearm + Palm) * (Forearm + Palm)) / (2f * d);
         return socket + dir * along + pole * Mathf.Sqrt(Mathf.Max(0f, Upper * Upper - along * along));
     }
@@ -140,9 +149,11 @@ internal sealed class PhysicalArm
         hinge.spring = new JointSpring { targetPosition = flexion - restBend, spring = 13f, damper = 1.1f };
         hinge.useSpring = true;
         // Finite motor force lets a wall pin the wrist and turn the elbow.
-        Vector3 drive = (Goal - Position) * 540f - (Velocity - velocity) * 28f;
+        if (Tuning != null && fist.mass != Tuning.mass) fist.mass = Tuning.mass;
+        Vector3 drive = (Goal - Position) * (Tuning?.spring ?? 540f) - (Velocity - velocity) * (Tuning?.damping ?? 28f);
+        if (Tuning != null) drive *= 0.65f / Tuning.mass;
         fist.AddForce(Vector3.ClampMagnitude(drive, 135f * (1f - 0.25f * drunk)), ForceMode.Acceleration);
-        Vector3 bend = (Bend(socket, frame) - Elbow) * 165f - (lower.GetPointVelocity(Elbow) - velocity) * 9f;
+        Vector3 bend = (Bend(socket, frame) - Elbow) * (165f + 130f * (Tuning?.assist ?? 0f)) - (lower.GetPointVelocity(Elbow) - velocity) * 9f;
         upper.AddForceAtPosition(Vector3.ClampMagnitude(bend, 55f), Elbow, ForceMode.Acceleration);
     }
 

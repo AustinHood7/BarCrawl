@@ -20,6 +20,29 @@ Check makes a live read-only Unity MCP scene request and queries the Blender add
 
 ## Evidence by task
 
+### Combat playground
+
+With only the saved Night_Greybox scene open in Edit Mode, choose **BarCrawl → Test → Combat Playground**. Wait for the bag, then focus the Game view. Stop Play Mode to exit. The regular game uses its existing settings.
+
+Hold RMB, draw right, pause, sweep left. Try stopping halfway and reversing, then repeat against the fixed dummy on the left. Use R to grab the loose props on the right. Keep the same distance and drunkenness when comparing modes.
+
+| Key | Effect |
+|---|---|
+| 1 / 2 / 3 | Manual uses the standard grip. Momentum adds weight, shoulder travel and torso twist. Assisted guides elbow bend and reach through the middle of your drag. All three follow your input continuously. |
+| Tab | Pause and tune the selected mode, then resume. Edits survive mode switches. Save mode stores that profile in local EditorPrefs. Mode defaults clears its saved profile. Drunkenness and display options are session-wide. |
+| V / R3 | Switch camera using the usual persistent preference |
+| F6 / F7 | Toggle 30% speed or wrist trail |
+| F8 | Return to the bag, replace props, stop sparring and clear readings |
+| F9 | Bring in or dismiss a grumpy NPC |
+
+Wrist speed is relative to the player. Peak covers the current comparison since reset or mode switch. Contact power is the game's pre-reaction hit value, not a force in newtons. Recovery limits repeated damage per arm while preserving movement.
+
+This is an editor-only loopback solo host. The owner drives both arms. The bag, dummy and tuning are local. Existing host rules govern NPCs and spawned props. A second client ends the test, so no late join or profile replication is supported. Stopping Play Mode discards the arena and unsaved adjustments.
+
+**BarCrawl → Test → Combat Playground Check** runs a separate automated session with factory profiles. Look for three heavy bag contacts and `Combat Playground check passed` in Editor.log and inspect Logs/lab-*.png. Also check the normal First Person Play Test when changing the arm motors.
+
+### Standard checks
+
 | Change | Run under BarCrawl/Test | Inspect |
 |---|---|---|
 | NPC rules | NPC combat decisions | Explicit pass in Editor.log |

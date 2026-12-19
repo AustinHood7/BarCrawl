@@ -1,0 +1,481 @@
+#if UNITY_EDITOR
+using System.Collections;
+using System.Collections.Generic;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+using Tuning = PlayerCombat.ArmTuning;
+
+// This component only exists for a dedicated editor play session. Never save the pad in a scene.
+public sealed class CombatPlayground : MonoBehaviour
+{
+    const string KeyRoot = "BarCrawl.CombatLab.v1.";
+    const string Menu = "BarCrawl/Test/Combat Playground";
+    static readonly Vector3 Origin = new(0, 300, 0);
+    static readonly string[] Modes = { "Manual", "Momentum", "Assisted" };
+    readonly Tuning[] profiles = new Tuning[3];
+    readonly List<NetworkObject> props = new();
+    NetworkPlayer player;
+    PlayerCombat combat;
+    PlayerInputReader input;
+    DrunkPhysics drunk;
+    ThirdPersonCamera view;
+    PedestrianBody fighter;
+    Rigidbody bag;
+    TrailRenderer trail;
+    bool ready, panel, slow, traces = true, spar, checking, lastRight;
+    int mode;
+    float oldTime, peak, nextChallenge;
+    string last = "No contact yet";
+    Vector3 fighterStart, fighterHome;
+    Quaternion fighterRotation;
+
+    [MenuItem(Menu)]
+    static void Launch() => Enter(false);
+
+    [MenuItem(Menu + " Check")]
+    static void Check() => Enter(true);
+
+    static void Enter(bool test)
+    {
+        var scene = SceneManager.GetActiveScene();
+        if (EditorApplication.isPlayingOrWillChangePlaymode || scene.isDirty ||
+            scene.path != "Assets/Scenes/Night_Greybox.unity" || SceneManager.sceneCount != 1)
+        {
+            Debug.LogWarning("Combat Playground needs only the saved Night_Greybox scene open in Edit Mode.");
+            return;
+        }
+        SessionState.SetInt(KeyRoot, test ? 2 : 1);
+        EditorApplication.EnterPlaymode();
+    }
+
+    [InitializeOnLoadMethod]
+    static void Install()
+    {
+        EditorApplication.playModeStateChanged += state =>
+        {
+            if (state == PlayModeStateChange.EnteredEditMode) SessionState.EraseInt(KeyRoot);
+            if (state != PlayModeStateChange.EnteredPlayMode) return;
+            int request = SessionState.GetInt(KeyRoot, 0);
+            SessionState.EraseInt(KeyRoot);
+            if (request == 0) return;
+            new GameObject("Combat Playground").AddComponent<CombatPlayground>().checking = request == 2;
+        };
+    }
+
+    IEnumerator Start()
+    {
+        oldTime = Time.timeScale;
+        yield return new WaitForSecondsRealtime(2);
+        var net = NetworkManager.Singleton;
+        if (net == null || net.IsListening || !net.TryGetComponent(out UnityTransport transport))
+        {
+            Fail("Expected an idle local network manager");
+            yield break;
+        }
+        transport.SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
+        if (!net.StartHost()) { Fail("Could not start solo host"); yield break; }
+        float end = Time.realtimeSinceStartup + 60;
+        while (NetworkPlayer.Local == null && Time.realtimeSinceStartup < end) yield return null;
+        yield return new WaitForSecondsRealtime(4);
+        player = NetworkPlayer.Local;
+        view = FindAnyObjectByType<ThirdPersonCamera>();
+        if (!player || !view) { Fail("Missing player or camera"); yield break; }
+        input = player.GetComponent<PlayerInputReader>();
+        combat = player.GetComponent<PlayerCombat>();
+        drunk = player.GetComponent<DrunkPhysics>();
+        var hud = FindAnyObjectByType<CrawlHUD>();
+        if (hud) hud.enabled = false;
+        drunk.ShowDebugHud = false;
+        var connection = FindAnyObjectByType<ConnectionMenu>();
+        if (connection) connection.enabled = false;
+        var menu = FindAnyObjectByType<MenuView>();
+        if (menu) menu.ShowSession(false, null, "", 0);
+        for (int i = 0; i < profiles.Length; i++)
+        {
+            profiles[i] = Defaults(i);
+            if (!checking && EditorPrefs.HasKey(KeyRoot + i))
+                JsonUtility.FromJsonOverwrite(EditorPrefs.GetString(KeyRoot + i), profiles[i]);
+        }
+        Build();
+        SelectMode(0);
+        combat.PracticeHit += Record;
+        drunk.SetSobriety(1f);
+        ready = true;
+        ResetPad();
+        Open(false);
+        Debug.Log("Combat Playground ready. Tab opens tuning.");
+        if (checking) yield return Exercise();
+    }
+
+    void Fail(string reason)
+    {
+        Debug.LogError("Combat Playground failed: " + reason);
+        EditorApplication.ExitPlaymode();
+    }
+
+    static Tuning Defaults(int i) => i switch
+    {
+        1 => new Tuning { mass = 0.92f, spring = 460, damping = 20, rotation = 1 },
+        2 => new Tuning { mass = 0.78f, spring = 570, damping = 27, rotation = 0.85f, assist = 1 },
+        _ => new Tuning()
+    };
+
+    void SelectMode(int i)
+    {
+        mode = i;
+        combat.Tuning = profiles[i];
+        peak = 0;
+        last = "No contact yet";
+        trail.Clear();
+    }
+
+    void Record(string target, float speed, float power)
+    {
+        last = $"{target}   /   {speed:0.0} m/s   /   {power:0.0} power";
+    }
+
+    void Open(bool value)
+    {
+        panel = value;
+        player.Controller.InputBlocked = value;
+        Cursor.lockState = value ? CursorLockMode.None : CursorLockMode.Locked;
+        Cursor.visible = value;
+        Clock();
+    }
+
+    void Clock() => Time.timeScale = panel ? 0f : slow ? oldTime * 0.3f : oldTime;
+
+    void OnDestroy()
+    {
+        if (combat) { combat.PracticeHit -= Record; combat.Tuning = null; }
+        Time.timeScale = oldTime;
+        foreach (var material in finishes.Values) Destroy(material);
+        if (trail) Destroy(trail.sharedMaterial);
+    }
+
+    void Update()
+    {
+        if (!ready) return;
+        if (NetworkManager.Singleton.ConnectedClientsIds.Count > 1) { Fail("Solo host only"); return; }
+        if (input.LabPressed(Key.Tab)) Open(!panel);
+        if (input.LabPressed(Key.Digit1)) SelectMode(0);
+        if (input.LabPressed(Key.Digit2)) SelectMode(1);
+        if (input.LabPressed(Key.Digit3)) SelectMode(2);
+        if (input.LabPressed(Key.F6)) { slow = !slow; Clock(); }
+        if (input.LabPressed(Key.F7)) traces = !traces;
+        if (input.LabPressed(Key.F8) || player.transform.position.y < Origin.y - 3) ResetPad();
+        if (input.LabPressed(Key.F9)) Spar(!spar);
+        if (spar && fighter && !fighter.Hurt && !fighter.Fighting && Time.time >= nextChallenge)
+        {
+            if (fighter.transform.position.y < Origin.y - 2) fighter.transform.position = fighter.HomeWorld;
+            fighter.Play(PedReaction.Pursue, Vector3.zero, player.transform.position, player.OwnerClientId, 0, 0);
+            nextChallenge = Time.time + 1;
+        }
+    }
+
+    void LateUpdate()
+    {
+        if (!ready) return;
+        peak = Mathf.Max(peak, combat.WristSpeed);
+        if (lastRight != combat.FistRight || !traces) trail.Clear();
+        lastRight = combat.FistRight;
+        trail.transform.position = combat.FistWorld;
+        trail.emitting = traces && combat.PhysicalFists && combat.WristSpeed > 0.6f;
+    }
+
+    void Spar(bool active)
+    {
+        if (!fighter && PedestrianSystem.Instance != null)
+        {
+            foreach (var p in PedestrianSystem.Instance.Bodies)
+                if (p && p.Personality == PedPersonality.Grumpy && !p.Busy && p.IK != null)
+                {
+                    fighter = p;
+                    fighterStart = p.transform.position;
+                    fighterHome = p.HomeWorld;
+                    fighterRotation = p.transform.rotation;
+                    break;
+                }
+        }
+        if (!fighter) { last = "No free sparring partner"; return; }
+        spar = active;
+        fighter.HomeWorld = active ? Origin + new Vector3(3, 0, 0) : fighterHome;
+        fighter.transform.SetPositionAndRotation(active ? fighter.HomeWorld : fighterStart,
+            active ? Quaternion.LookRotation(Vector3.left) : fighterRotation);
+        nextChallenge = 0;
+        if (!active) fighter.Play(PedReaction.Disengage, Vector3.zero, fighterStart, player.OwnerClientId, 1, 0);
+    }
+
+
+    static readonly Vector3 BagPoint = Origin + new Vector3(0, 1.39f, 1.2f);
+    readonly Dictionary<Color, Material> finishes = new();
+    static readonly Color Red = new(0.62f, 0.065f, 0.038f), Dark = new(0.07f, 0.085f, 0.11f),
+        Gold = new(0.96f, 0.65f, 0.23f), Cream = new(0.93f, 0.84f, 0.67f);
+
+    GameObject Part(string label, Vector3 position, Vector3 scale, Color color,
+        PrimitiveType shape = PrimitiveType.Cube, Transform parent = null, bool solid = true)
+    {
+        var go = GameObject.CreatePrimitive(shape);
+        go.name = label;
+        go.transform.SetPositionAndRotation(Origin + position, Quaternion.identity);
+        go.transform.localScale = scale;
+        go.transform.SetParent(parent ? parent : transform, true);
+        if (!solid) go.GetComponent<Collider>().enabled = false;
+        if (!finishes.TryGetValue(color, out var mat))
+        {
+            mat = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = color };
+            finishes.Add(color, mat);
+        }
+        go.GetComponent<Renderer>().sharedMaterial = mat;
+        return go;
+    }
+
+    void Build()
+    {
+        Part("Mat", new(0,-0.15f,0), new(16,0.3f,14), new Color(0.19f,0.23f,0.26f));
+        for (int i = 0; i < 4; i++)
+        {
+            var wall = Quaternion.Euler(0, 90*i, 0);
+            float z = i % 2 == 0 ? 7 : 8, width = i % 2 == 0 ? 16 : 14;
+            Part("Wall", wall * new Vector3(0,1.8f,z), new(width,3.6f,0.2f), Dark).transform.rotation = wall;
+            Part("Rail", wall * new Vector3(0,1.1f,z-0.11f), new(width,0.18f,0.03f), Red).transform.rotation = wall;
+            Part("Boundary", wall * new Vector3(0,0.002f,z-1), new(width-2,0.003f,0.065f), Gold,
+                solid:false).transform.rotation = wall;
+        }
+        for (int i = -1; i <= 1; i++)
+            Part("Distance", new(0,0.002f,i*0.5f), new(1.3f,0.003f,0.04f), Cream, solid:false);
+        var lamp = new GameObject("Ring light").AddComponent<Light>();
+        lamp.transform.position = Origin + new Vector3(-1,4,-1);
+        lamp.type = LightType.Point;
+        lamp.range = 15;
+        lamp.intensity = 11;
+        lamp.color = new Color(1,0.85f,0.72f);
+        var fill = new GameObject("Cool fill").AddComponent<Light>();
+        fill.transform.position = Origin + new Vector3(3,3,2);
+        fill.type = LightType.Point;
+        fill.range = 12;
+        fill.intensity = 7;
+        fill.color = new Color(0.57f,0.76f,1);
+
+        var sack = Part("Heavy bag", BagPoint-Origin, new(0.49f,0.64f,0.49f), Red, PrimitiveType.Cylinder);
+        bag = sack.AddComponent<Rigidbody>();
+        bag.mass = 9;
+        bag.angularDamping = 1.6f;
+        var joint = sack.AddComponent<ConfigurableJoint>();
+        joint.autoConfigureConnectedAnchor = false;
+        joint.anchor = new Vector3(0, 1.5f/0.64f, 0);
+        joint.connectedAnchor = BagPoint + Vector3.up*1.5f;
+        joint.xMotion = joint.yMotion = joint.zMotion = ConfigurableJointMotion.Locked;
+        Part("Strap", new(0,2.45f,1.2f), new(0.055f,0.86f,0.055f), Dark, parent:sack.transform, solid:false);
+        Part("Beam", new(0,3,4), new(0.15f,0.18f,6), Dark);
+        foreach (float y in new[]{0.83f,1.43f,1.92f})
+            Part("Band", new(0,y,1.2f), new(0.5f,0.035f,0.5f), y == 1.43f ? Cream : Dark,
+                PrimitiveType.Cylinder, sack.transform, false);
+
+        var dummy = new GameObject("Dummy").AddComponent<Rigidbody>();
+        dummy.transform.position = Origin + new Vector3(-2.8f,0,1.2f);
+        dummy.constraints = RigidbodyConstraints.FreezeAll;
+        dummy.useGravity = false;
+        Part("Head", new(-2.8f,1.67f,1.2f), new(0.31f,0.38f,0.32f), Gold, PrimitiveType.Sphere, dummy.transform);
+        Part("Chest", new(-2.8f,1.17f,1.2f), new(0.52f,0.37f,0.36f), Red, PrimitiveType.Cylinder, dummy.transform);
+        Part("Stand", new(-2.8f,0.41f,1.2f), new(0.17f,0.43f,0.17f), Dark, PrimitiveType.Cylinder, dummy.transform);
+        Part("Base", new(-2.8f,0.07f,1.2f), new(0.68f,0.07f,0.68f), Dark, PrimitiveType.Cylinder, dummy.transform);
+
+        Part("Table", new(3,0.8f,2), new(2,0.1f,1), new Color(0.38f,0.19f,0.11f));
+        foreach (float x in new[]{2.2f,3.8f})
+            Part("Leg", new(x,0.38f,2), new(0.14f,0.76f,0.72f), Dark);
+        trail = new GameObject("Wrist path").AddComponent<TrailRenderer>();
+        trail.emitting = false;
+        trail.time = 0.4f;
+        trail.minVertexDistance = 0.035f;
+        trail.startWidth = 0.019f;
+        trail.endWidth = 0;
+        trail.sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = Gold };
+    }
+
+    void ResetPad()
+    {
+        if (spar) Spar(false);
+        player.Controller.Teleport(Origin + Vector3.up*0.05f, Quaternion.identity);
+        bag.position = BagPoint;
+        bag.rotation = Quaternion.identity;
+        bag.linearVelocity = bag.angularVelocity = Vector3.zero;
+        foreach (var prop in props) if (prop && prop.IsSpawned) prop.Despawn();
+        props.Clear();
+        foreach (var entry in NetworkManager.Singleton.NetworkConfig.Prefabs.Prefabs)
+        {
+            if (!entry.Prefab || !entry.Prefab.GetComponent<GrabbableProp>()) continue;
+            void Spawn(PropKind kind, Vector3 at)
+            {
+                var go = Instantiate(entry.Prefab, Origin + at, Quaternion.identity);
+                go.GetComponent<GrabbableProp>().Setup(kind);
+                var obj = go.GetComponent<NetworkObject>();
+                obj.Spawn(true);
+                props.Add(obj);
+            }
+            Spawn(PropKind.Stool, new(2,0.56f,0.8f));
+            Spawn(PropKind.Stool, new(4,0.56f,0.8f));
+            Spawn(PropKind.Bottle, new(2.5f,1.13f,2));
+            Spawn(PropKind.Bottle, new(3.4f,1.13f,2));
+            break;
+        }
+        SelectMode(mode);
+    }
+
+
+    static readonly Color Ink = new(0.045f, 0.052f, 0.075f, 0.96f);
+    static void Fill(Rect rect, Color c)
+    {
+        GUI.color = c;
+        GUI.DrawTexture(rect, Texture2D.whiteTexture);
+        GUI.color = Color.white;
+    }
+
+    static void Label(float x, float y, string text, Color color, int size = 14)
+    {
+        GUI.color = color;
+        var font = new GUIStyle(GUI.skin.label) { fontSize = size, fontStyle = FontStyle.Bold };
+        GUI.Label(new Rect(x,y,740,28), text, font);
+        GUI.color = Color.white;
+    }
+
+    static float Slider(int y, string name, float v, float lo, float hi, string unit = "")
+    {
+        Label(34,y,name,Cream);
+        float result = GUI.HorizontalSlider(new Rect(190,y+6,168,18), v, lo, hi);
+        Label(372,y,result.ToString(hi > 100 ? "0" : "0.00") + unit,Gold);
+        return result;
+    }
+
+    void OnGUI()
+    {
+        if (!ready) return;
+        var before = GUI.matrix;
+        float scale = Mathf.Min(Screen.width/780f, Screen.height/636f, 1.6f);
+        GUI.matrix = Matrix4x4.Scale(new Vector3(scale,scale,1));
+        float height = Screen.height/scale, width = Screen.width/scale;
+        if (!panel)
+        {
+            Fill(new(16,16,370,112), Ink);
+            Fill(new(16,16,4,112),Gold);
+            Label(32,23,$"MODE  /  {mode+1}    {Modes[mode].ToUpperInvariant()}    {(slow ? "0.3x" : "")}",Gold,18);
+            Label(32,54,$"Wrist  {combat.WristSpeed:0.0} m/s       Peak  {peak:0.0} m/s",Color.white);
+            Label(32,78,last,Cream);
+            Label(32,100,$"Drunk  {drunk.Drunk:P0}     •     {(spar ? "Sparring" : "Practice")}     •     Tab  Tune",Gold,13);
+            Fill(new(16,height-48,748,34),Ink);
+            Label(30,height-43,"1–3  Mode      Tab  Tune      V  View      F6  Slow      F7  Trail      F8  Reset      F9  Spar",Cream,14);
+            Fill(new(width/2-1.5f,height/2-1.5f,3,3), Cream);
+        }
+        else
+        {
+            Fill(new(16,16,468,604),Ink);
+            Fill(new(16,16,468,4),Gold);
+            Label(34,32,"COMBAT  /  PLAYGROUND",Gold,20);
+            Label(381,36,"PAUSED",Cream);
+            for (int i = 0; i < 3; i++)
+            {
+                GUI.backgroundColor = mode == i ? Gold : Color.white;
+                if (GUI.Button(new Rect(34+i*146,75,140,34), $"{i+1}   {Modes[i]}")) SelectMode(i);
+            }
+            GUI.backgroundColor = Color.white;
+            var p = profiles[mode];
+            p.mass = Slider(122,"Fist mass",p.mass,0.42f,1.4f," kg");
+            p.spring = Slider(157,"Stiffness",p.spring,300,760);
+            p.damping = Slider(192,"Damping",p.damping,14,42);
+            p.extension = Slider(227,"Extra reach",p.extension,0.1f,0.68f," m");
+            p.sensitivity = Slider(262,"Hand sensitivity",p.sensitivity,0.45f,2,"x");
+            p.recovery = Slider(297,"Hit recovery",p.recovery,0.25f,0.85f," s");
+            p.rotation = Slider(332,"Shoulder turn",p.rotation,0,1);
+            p.assist = Slider(367,"Elbow assist",p.assist,0,1);
+            Fill(new(34,401,430,1),Color.gray);
+            drunk.SetSobriety(1-Slider(415,"Drunkenness",drunk.Drunk,0,1));
+            slow = GUI.Toggle(new Rect(34,455,135,24),slow," Slow motion");
+            traces = GUI.Toggle(new Rect(190,455,155,24),traces," Wrist trail");
+            bool fight = GUI.Toggle(new Rect(345,455,120,24),spar," Sparring");
+            if (fight != spar) Spar(fight);
+            if (GUI.Button(new(34,490,140,32),"Reset arena")) ResetPad();
+            if (GUI.Button(new(180,490,140,32),"Mode defaults"))
+            {
+                profiles[mode] = Defaults(mode);
+                SelectMode(mode);
+                EditorPrefs.DeleteKey(KeyRoot + mode);
+            }
+            if (GUI.Button(new(326,490,140,32),"Save mode"))
+            {
+                EditorPrefs.SetString(KeyRoot + mode, JsonUtility.ToJson(profiles[mode]));
+                last = Modes[mode] + " saved locally";
+            }
+            Label(34,530,"Saved modes apply only to this editor’s playground.",Cream,13);
+            GUI.backgroundColor = Gold;
+            if (GUI.Button(new(34,565,432,36),"Resume     [ Tab ]")) Open(false);
+            GUI.backgroundColor = Color.white;
+        }
+        GUI.matrix = before;
+    }
+
+    IEnumerator Exercise()
+    {
+        bool first = view.FirstPerson;
+        view.FirstPerson = true;
+        yield return new WaitForSeconds(1);
+        if (props.Count != 4 || props[0].GetComponent<GrabbableProp>().Kind != PropKind.Stool ||
+            props[2].GetComponent<GrabbableProp>().Kind != PropKind.Bottle)
+        { Fail("Missing training props"); yield break; }
+        profiles[1].mass = 1.1f;
+        SelectMode(1);
+        SelectMode(2);
+        if (combat.Tuning.mass == 1.1f || profiles[1].mass != 1.1f) { Fail("Mode isolation"); yield break; }
+        profiles[1] = Defaults(1);
+        SelectMode(0);
+        Open(true);
+        ScreenCapture.CaptureScreenshot("Logs/lab-panel.png");
+        yield return new WaitForSecondsRealtime(0.35f);
+        slow = true;
+        Open(false);
+        yield return new WaitForSecondsRealtime(0.25f);
+        if (!Mathf.Approximately(Time.timeScale,0.3f)) { Fail("Slow motion"); yield break; }
+        slow = false;
+        Clock();
+        for (int i = 0; i < 3; i++)
+        {
+            ResetPad();
+            SelectMode(i);
+            yield return new WaitForSeconds(0.5f);
+            input.RightPunchOverride = true;
+            input.LookDegreesOverride = Vector2.zero;
+            yield return new WaitForSeconds(0.3f);
+            for (float t = 0; t < 0.5f; t += Time.deltaTime)
+            {
+                input.LookDegreesOverride = Vector2.right * (46f * Time.deltaTime);
+                yield return null;
+            }
+            yield return new WaitForSeconds(0.25f);
+            ScreenCapture.CaptureScreenshot($"Logs/lab-{i}.png");
+            for (float t = 0; t < 0.18f; t += Time.deltaTime)
+            {
+                input.LookDegreesOverride = Vector2.left * (255f * Time.deltaTime);
+                yield return null;
+            }
+            yield return new WaitForSeconds(0.3f);
+            Debug.Log($"Combat Playground {Modes[i]} peak={peak:F2} hit={last} bag={(bag.position-BagPoint).magnitude:F2}");
+            if (peak < 1 || !last.StartsWith("Heavy bag")) { Fail(Modes[i] + " bag contact"); yield break; }
+            input.RightPunchOverride = false;
+            yield return new WaitForSeconds(0.55f);
+        }
+        view.FirstPerson = false;
+        Spar(true);
+        yield return new WaitForSeconds(1);
+        ScreenCapture.CaptureScreenshot("Logs/lab-third.png");
+        yield return new WaitForSeconds(0.5f);
+        view.FirstPerson = first;
+        if (!fighter || !fighter.Fighting) { Fail("Sparring partner did not engage"); yield break; }
+        ResetPad();
+        Debug.Log("Combat Playground check passed");
+        EditorApplication.ExitPlaymode();
+    }
+}
+#endif

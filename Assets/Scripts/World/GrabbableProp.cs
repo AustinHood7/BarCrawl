@@ -94,8 +94,9 @@ public class GrabbableProp : NetworkBehaviour
     /// <summary>Host only, before Spawn: what this prop is.</summary>
     public void Setup(PropKind kind)
     {
-        _kind.Value = (byte)kind;
-        _health.Value = Specs[(int)kind].health;
+        // Initial values are part of the spawn snapshot. Dirty writes need a spawned owner.
+        _kind.Reset((byte)kind);
+        _health.Reset(Specs[(int)kind].health);
     }
 
     public override void OnNetworkSpawn()

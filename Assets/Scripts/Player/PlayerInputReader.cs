@@ -30,6 +30,10 @@ public class PlayerInputReader : MonoBehaviour
     private readonly InputAction[] _menu = new InputAction[4];
     private InputAction _soberUp, _soberDown;
 
+#if UNITY_EDITOR
+    public bool LabPressed(Key key) => Keyboard.current != null && Keyboard.current[key].wasPressedThisFrame;
+#endif
+
     // ── Movement ──
     public Vector2 Move => MoveOverride ?? Read2(_move);
     public bool SprintHeld => SprintOverride ?? IsHeld(_sprint);
