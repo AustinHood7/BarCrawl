@@ -1068,6 +1068,9 @@ public partial class CityGenerator : MonoBehaviour
                 PatronSpot(row, at + new Vector3(0.75f, 0f, 0f), Vector3.left, g);
                 if (!KitAt(row, "Int_Table", at, Face.Front, Vector3.one, furniture))
                     ColliderCapsule(row, at + Vector3.up * 0.4f, 0.43f, 0.8f);
+                // One interrupted game on the pool side. Leave the other table free.
+                if (detailed && tx > cx)
+                    KitAt(row, "Int_DiveRound", at + Vector3.up * .775f, Face.Front, Vector3.one, furniture);
                 KitAt(row, "Int_Chair", at + new Vector3(0f, 0f, 0.7f), Face.Back, Vector3.one, furniture);
                 KitAt(row, "Int_Chair", at + new Vector3(0f, 0f, -0.7f), Face.Front, Vector3.one, furniture);
             }

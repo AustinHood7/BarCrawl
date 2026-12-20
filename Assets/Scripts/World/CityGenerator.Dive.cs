@@ -102,10 +102,22 @@ public partial class CityGenerator
             Block("Rail",side*(half-.07f),1.07f,-depth/2,.14f,.09f,depth-.5f,oak);
             Block("Brass",side*(half-.13f),1.08f,-depth/2,.022f,.023f,depth-.5f,brass);
             float x = side * (half-.07f);
-            Block("League frame",x,1.97f,-3.1f,.12f,1.33f,1.25f,oak);
-            Block("Print",x-side*.08f,1.97f,-3.1f,.06f,1.2f,1.12f,ink);
-            Letter(side>0 ? "POOL\n<size=165%>8</size>\nTUESDAYS" : "LIVE\n<size=130%>BLUES</size>\nFRIDAYS",
-                x-side*.12f,1.97f,-3.1f,.94f,1.07f,new Color(.91f,.54f,.23f),side*90);
+            bool poolSide = side > 0;
+            string print = poolSide ? "Int_DiveLeague" : "Int_DiveFlyers";
+            if (Kit(print) != null)
+            {
+                KitAt(row, print, new(cx+x-side*.025f,1.97f,-3.1f),
+                    poolSide ? Face.Start : Face.End,Vector3.one,finish);
+                // Keep the print dimmer than the neon and leave the centre for the illustration.
+                var faded = new Color(.47f,.325f,.19f);
+                Letter(poolSide ? "POOL LEAGUE" : "LAST CALL BLUES", x-side*.09f,2.38f,-3.1f,.76f,.145f,faded,side*90);
+                Letter(poolSide ? "NO TRICK SHOTS" : "FRI   /   $5", x-side*.09f,1.62f,-3.1f,.76f,.127f,faded,side*90);
+            }
+            else
+            {
+                Block("Print",x,1.97f,-3.1f,.12f,1.2f,1.12f,ink);
+                Letter(poolSide ? "POOL\nTUESDAYS" : "LIVE BLUES\nFRIDAYS",x-side*.08f,1.97f,-3.1f,.94f,1.07f,brass.color,side*90);
+            }
         }
         float offset = (half + .84f)*.5f, span = Mathf.Min(2.4f,half-1.05f);
         Block("Neon backing",offset,2.46f,back+.05f,span,.74f,.095f,ink);

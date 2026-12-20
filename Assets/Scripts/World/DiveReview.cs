@@ -122,6 +122,14 @@ public sealed class DiveReview : MonoBehaviour
         yield return new WaitForSecondsRealtime(1.1f);
         ScreenCapture.CaptureScreenshot("Logs/dive-door.png");
         yield return new WaitForSecondsRealtime(.35f);
+        foreach (int side in new[] { 1, -1 })
+        {
+            pc.Teleport(a-door.forward*5.19f+door.right*(side*2.26f)+Vector3.up*.06f,
+                Quaternion.LookRotation(door.right*(side*.85f)+door.forward));
+            yield return new WaitForSecondsRealtime(1.2f);
+            ScreenCapture.CaptureScreenshot(side>0 ? "Logs/dive-league.png" : "Logs/dive-blues.png");
+            yield return new WaitForSecondsRealtime(.4f);
+        }
         pc.Teleport(b+Vector3.up*.06f,Quaternion.LookRotation(-door.forward));
         yield return new WaitForSecondsRealtime(1.1f);
         ScreenCapture.CaptureScreenshot("Logs/dive-close.png");

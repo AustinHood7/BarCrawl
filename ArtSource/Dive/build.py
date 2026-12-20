@@ -1,7 +1,8 @@
 """Blender background build. Dimensions in metres, front -Y, slot colours resolved by CityGenerator."""
 from pathlib import Path
 from math import sin,cos,pi
-import random
+import random,sys
+wear_only='--wear-only' in sys.argv
 import bpy,bmesh
 from mathutils import Vector
 
@@ -12,10 +13,15 @@ assert out.is_dir() and not bpy.data.filepath
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.preferences.filepaths.save_version=0
 rng=random.Random(713)
+# Preserve the shelf and harbor sequence after retiring 33 random counter
+# scratches, each with four uniform samples. New wear is placed by hand.
+for _ in range(33*4):
+    rng.random()
 colors=dict(Walnut=(.28,.095,.032), Edge=(.65,.29,.09), Teal=(.03,.14,.12),
     Black=(.03,.022,.018), Brass=(.62,.34,.11), Copper=(.28,.13,.045),
     Amber=(1,.54,.14), Enamel=(.06,.34,.19), Paper=(.85,.71,.46),
     Claret=(.33,.04,.023),Glass=(.04,.18,.08))
+colors.update(BottleClear=(.35,.44,.42),BottleAmber=(.6,.24,.02))
 materials={}
 for k,c in colors.items():
     m=bpy.data.materials.new(k)
@@ -77,9 +83,10 @@ def finish(name):
     mesh.calc_loop_triangles()
     assert not mesh.validate() and len(mesh.loop_triangles)>0
     audit.append(f"{name}: {len(mesh.loop_triangles)} triangles, {[m.name for m in mesh.materials]}")
-    bpy.ops.export_scene.fbx(filepath=str(out/(name+'.fbx')),use_selection=True,object_types={'MESH'},
-        axis_forward='-Z',axis_up='Y',apply_scale_options='FBX_SCALE_ALL',bake_space_transform=True,
-        bake_anim=False,path_mode='STRIP',mesh_smooth_type='FACE')
+    if not wear_only or name in {"Int_DiveCounter","Int_DiveDoor","Int_DiveRound","Int_DiveFlyers","Int_DiveLeague"}:
+        bpy.ops.export_scene.fbx(filepath=str(out/(name+'.fbx')),use_selection=True,object_types={'MESH'},
+            axis_forward='-Z',axis_up='Y',apply_scale_options='FBX_SCALE_ALL',bake_space_transform=True,
+            bake_anim=False,path_mode='STRIP',mesh_smooth_type='FACE')
     obj.location.y=len(bpy.context.scene.objects)*1.9
 
 # The bar. Routed panels with a recessed centre, stepped nosing and a raised brass foot rail.
@@ -100,17 +107,74 @@ box('Copper',0,.151,.446,5.47,.013,.012)
 box('Walnut',0,.968,0,5.54,.079,.875,.015)
 box('Walnut',0,1.036,0,5.64,.088,.94,.026)
 box('Edge',0,1.052,.469,5.56,.008,.006)
-for i in range(33):
-    x=rng.uniform(-2.7,2.7)
-    box('Copper' if i%3 else 'Edge',x,1.079,rng.uniform(.29,.446),rng.uniform(.024,.17),.003,rng.uniform(.002,.006))
 rod('Brass',(-2.64,.237,.527),(2.64,.237,.527),.022,14)
 for x in (-2.48,-1.25,0,1.25,2.48):
     rod('Copper',(x,.16,.382),(x,.237,.527),.025)
     rod('Brass',(x-.026,.237,.527),(x+.026,.237,.527),.033)
-for x in (-1.86,-.54,.65,1.92):
-    post('Paper',x,1.081,.27,.064,.005,18)
-    post('Claret',x,1.086,.27,.053,.001,18)
-    post('Paper',x,1.087,.27,.035,.001,8)
+# The varnish has rubbed through in islands where patrons rest their elbows.
+def flake(key,x,y,z,w,h,angle=0):
+    # Paper-thin irregular patch on a vertical face, in local metres.
+    outline=[(-.5,0),(-.17,.43),(.18,.22),(.49,.5),(.37,-.22),(-.26,-.48)]
+    pts=[(x+a*w*cos(angle)-b*h*sin(angle),y+a*w*sin(angle)+b*h*cos(angle)) for a,b in outline]
+    loops=[[bm.verts.new(v(a,b,z+d)) for a,b in pts] for d in (-.003,.001)]
+    faces=[bm.faces.new(row) for row in loops]
+    for i in range(len(pts)):
+        faces.append(bm.faces.new((loops[0][i-1],loops[0][i],loops[1][i],loops[1][i-1])))
+    paint(faces,key)
+
+def stain(x,y,z,r):
+    # Incomplete half-dry drink ring with a second crescent at the wet edge.
+    for start,end in ((0,1.6),(1.8,3.6),(4.35,5.9)):
+        for i in range(6):
+            a=start+(end-start)*i/6
+            b=start+(end-start)*(i+1)/6
+            rod('Copper',(x+r*cos(a),y,z+r*sin(a)),(x+r*cos(b),y,z+r*sin(b)),.0025 if start else .004,4)
+    post('Copper',x+r+.016,y,z-.008,.006,.0015,7)
+
+for x,w in [(-2.34,.17),(-1.07,.29),(-.33,.11),(.36,.42),(1.73,.21),(2.23,.1)]:
+    flake('Copper',x,1.049,.473,w,.028,.016)
+    flake('Edge',x-.041,1.035,.471,w*.61,.012,-.033)
+    box('Copper',x,1.08,.437,w*.74,.002,.011)
+for x,y in [(-1.69,.31),(-.145,.755),(.535,.54),(1.66,.28)]:
+    for j in range(3):
+        flake('Edge',x+.006*j,y-j*.017,.424,.098-.028*j,.016,.24)
+# A heart scratched into the fascia.
+heart=[(0,0),(.043,.031),(.046,.05),(.028,.063),(0,.049),(-.025,.062),(-.044,.05),(-.041,.031),(0,0)]
+for (x,y),(u,t) in zip(heart,heart[1:]):
+    rod('Brass',(x+.04,y+1.001,.476),(u+.04,t+1.001,.476),.003,5)
+for x,z in [(-1.86,.21),(-.54,.29),(.65,.245),(1.92,.13)]:
+    post('Paper',x,1.081,z,.064,.005,18)
+    post('Claret',x,1.086,z,.053,.001,18)
+    post('Paper',x,1.087,z,.035,.001,8)
+stain(.467,1.082,.329,.053)
+stain(-.32,1.082,.16,.048)
+
+def pint(x,y,z):
+    post('BottleClear',x,y,z,.036,.014,12,.038)
+    post('BottleAmber',x,y+.014,z,.038,.106,12,.052)
+    post('Paper',x,y+.12,z,.052,.014,12,.054)
+    for a in (.52,2.34,3.6,4.36):
+        rod('BottleClear',(x+.037*cos(a),y+.01,z+.037*sin(a)),
+            (x+.056*cos(a),y+.172,z+.056*sin(a)),.0026,5)
+    band('BottleClear',x,y+.171,z,.056,.0035,12)
+
+pint(.65,1.089,.245)
+# Folded betting slip and a couple of coins beside an abandoned beer.
+box('Paper',.789,1.084,.265,.093,.005,.17)
+for i in range(3):
+    box('Black',.79,1.087,.322-i*.019,.064-i*.009,.002,.005)
+for i in range(3):
+    post('Brass',.85+.036*i,1.081,.32-.05*(i%2),.017,.006,9)
+# Used black enamel ashtray, with a cigarette resting across a notch.
+post('Black',-.835,1.081,.23,.074,.044,14,.098)
+post('Edge',-.835,1.125,.23,.081,.002,14)
+band('Copper',-.835,1.126,.23,.091,.006,14)
+for i in range(3):
+    x=-.84+.026*i
+    rod('Paper',(x,1.133,.195),(x-.024,1.135,.233),.006,6)
+    rod('Black',(x,1.133,.195),(x+.005,1.132,.187),.006,6)
+rod('Paper',(-.876,1.135,.247),(-.927,1.147,.319),.006,7)
+rod('Copper',(-.927,1.147,.319),(-.944,1.151,.343),.006,7)
 # Folded striped towel over the lip.
 for i in range(12):
     x=.97+i*.022
@@ -201,6 +265,14 @@ for side in (-1,1):
     for h in (.29,1.18,2.12):
         box('Black',-.311,h,z,.228,.061,.028,.008)
         post('Copper',-.417,h-.068,z,.022,.136)
+    for j in range(3):
+        flake('Edge',.17-.009*j,.36+.019*j,side*.059,.132-.03*j,.015,.28)
+    for x,y,w in [(-.18,.126,.18),(.13,.084,.114),(.08,.155,.055)]:
+        flake('Black',x,y,side*.069,w,.013,.106)
+    # Old admission sticker and an angle of leftover masking tape.
+    box('Claret',.34,1.53,side*.045,.108,.119,.008,angle=.13)
+    box('Paper',.34,1.53,side*.05,.084,.024,.005,angle=.13)
+    box('Copper',.342,1.86,side*.045,.087,.031,.007,angle=-.48)
 finish('Door')
 
 # Rail-and-stile wall bay, lower edge at zero.
@@ -253,6 +325,63 @@ box('Brass',0,.452,.105,.47,.065,.12,.015)
 box('Amber',0,.419,.118,.41,.006,.068)
 finish('Harbor')
 
+# Old advertisements peeking through at the corners, two different screen prints.
+for pool in (True,False):
+    ink='Teal' if pool else 'Claret'
+    box('Walnut',0,0,0,1.02,1.25,.036,.012)
+    box('Copper',-.035,-.015,.022,.93,1.09,.006,angle=-.085)
+    box('Paper',.044,.016,.03,.886,1.104,.006,angle=.062)
+    box(ink,0,.043,.04,.842,.959,.006)
+    for j in range(9):
+        if j in ((2,3,7) if pool else (1,5,6,7)): continue
+        box(ink,(j-4)*.092,-.476,.04,.086,.089,.006)
+        box('Brass',(j-4)*.092,-.476,.045,.011,.063,.003)
+    for i in (-1,1):
+        box('Brass',i*.35,.51,.051,.201,.06,.006,angle=-i*.49)
+        box('Paper',0,.032+i*.276,.046,.69,.014,.004)
+    # An old record, or an eight ball with a snapped cue across it.
+    def disc(key,x,y,z,r):
+        rod(key,(x,y,z),(x,y,z+.006),r,24)
+    disc('Paper',0,.03,.047,.239)
+    disc('Black',0,.03,.054,.228)
+    if pool:
+        disc('Paper',0,.03,.061,.134)
+        for h in (-.025,.085):
+            disc('Black',0,h,.068,.064)
+            disc('Paper',0,h,.075,.032)
+        for sign in (-1,1):
+            box('Brass',.235*sign,-.101,.081,.307,.03,.006,angle=.67*sign)
+            box('Paper',.106*sign,-.164,.081,.061,.018,.006,angle=.21*sign)
+    else:
+        disc('Claret',0,.03,.061,.096)
+        disc('Paper',0,.03,.068,.022)
+        for i in range(3):
+            box('Brass',.141+i*.039,.151-i*.047,.063,.027,.109-i*.018,.005,angle=.62)
+    finish('League' if pool else 'Flyers')
+
+# A card game interrupted mid-hand. Centre the pivot on the actual table top.
+for x,z,k in [(-.197,.06,'Glass'),(-.103,.18,'BottleAmber')]:
+    post(k,x,0,z,.039,.166,10)
+    post(k,x,.166,z,.039,.042,10,.016)
+    post(k,x,.208,z,.016,.068,10)
+    post(k,x,.273,z,.02,.013,10)
+    post('Black',x,.286,z,.012,.001,10)
+    post('Paper',x,.047,z,.04,.082,10)
+    post('Claret',x,.066,z,.041,.032,10)
+pint(.17,0,-.12)
+stain(.237,.002,.022,.049)
+for j in range(3):
+    x=-.06+.045*j
+    z=-.136+.024*j
+    h=.003+j*.004
+    box('Paper',x,h,z,.075,.003,.104)
+    for i in range(j+1):
+        box('Black' if j==1 else 'Claret',x,h+.002,z+.024*(i-j*.5),.014,.002,.014)
+for j in range(4):
+    post('Claret' if j%2 else 'Paper',.063,.005*j,.08,.023,.005,10)
+finish('Round')
+
+
 # Tileable cross-cut grain. Wrap each sine at the UV boundary, with narrow dark pores.
 import numpy as np
 size=512
@@ -268,6 +397,6 @@ img=bpy.data.images.new('Tavern walnut',size,size)
 img.pixels.foreach_set(np.stack([grain,grain**1.17,grain**1.36,np.ones_like(t)],axis=2).ravel())
 img.filepath_raw=str(out.parent/'Textures/Tex_DiveWalnut.png')
 img.file_format='PNG'
-img.save()
+if not wear_only: img.save()
 (D/'report.txt').write_text('\n'.join(audit))
 bpy.ops.wm.save_as_mainfile(filepath=str(D/'Dive.blend'))
