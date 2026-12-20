@@ -4,9 +4,30 @@ public partial class CityGenerator
 {
     internal Material PintMaterial { get; private set; }
 
+    System.Func<string,Material> DiveFinish(System.Func<string,Material> fallback)
+    {
+        // Readable Blender meshes keep their slots through the shared row batcher.
+        Material walnut = Mat(new(.79f,.54f,.37f),.42f,new(.034f,.011f,.004f),"Tex_DiveWalnut",1f);
+        Material brass = Mat(new(.74f,.54f,.29f),.63f,new(.044f,.023f,.008f));
+        Material copper = Mat(new(.49f,.305f,.158f),.49f,new(.021f,.008f,.003f));
+        Material green = Mat(new(.075f,.32f,.27f),.34f,new(.006f,.026f,.018f));
+        Material black = Mat(new(.071f,.053f,.049f),.34f);
+        Material amber = Mat(new(1,.54f,.23f),.38f,new(1.8f,.64f,.13f));
+        Material shade = Mat(new(.055f,.44f,.28f),.61f,new(.007f,.071f,.036f));
+        Material paper = Mat(new(.8f,.67f,.48f),.18f);
+        Material red = Mat(new(.42f,.064f,.035f),.44f);
+        return slot => slot switch
+        {
+            "Walnut" => walnut, "Brass" => brass, "Copper" => copper, "Teal" => green,
+            "Black" => black, "Amber" => amber, "Enamel" => shade, "Paper" => paper,
+            "Claret" => red, "Glass" => fallback("BottleGreen"), "Edge" => fallback("Wood"),
+            _ => fallback(slot)
+        };
+    }
+
     // Fixed local layout. No draws from the city RNG. All decor joins the city static batches.
     void DressDive(Transform row, float cx, float width, float depth, float bar, Material oak,
-        Material dark, Material iron, Material bulb)
+        Material dark, Material iron, Material bulb, System.Func<string,Material> finish)
     {
         float half = width * .5f, back = .25f - depth, mid = bar * .56f;
         PintMaterial = Mat(new Color(.86f,.39f,.075f),.78f,new Color(.19f,.055f,.008f));
@@ -30,6 +51,41 @@ public partial class CityGenerator
             var sign = SignText(row,text,new(cx+x,y,z),new(w,h),tint);
             if (sign) sign.transform.localRotation = Quaternion.Euler(0,yaw,0);
         }
+        // Both doors are propped open. The handles sit outside the 1.8 m path.
+        foreach (int side in new[]{-1,1})
+        {
+            float x = side*1.04f;
+            KitAt(row,"Int_DiveDoor",new(cx+side*1.15f,.03f,-.688f),Quaternion.Euler(0,90-side*23,0),Vector3.one,finish);
+            Block("Jamb",x,1.29f,-.12f,.205f,2.58f,.44f,finish("Walnut"));
+            Block("Stop",side*.94f,1.28f,-.12f,.053f,2.56f,.49f,brass);
+            Block("Plinth",x,.19f,-.12f,.27f,.38f,.5f,dark);
+            Block("Capital",x,2.41f,-.12f,.28f,.19f,.53f,dark);
+            KitAt(row,"Int_DiveLantern",new(cx+side*1.25f,1.84f,.14f),Face.Front,Vector3.one,finish);
+            float window = (half-1.8f)*.5f;
+            if (window*2f >= .6f)
+            {
+                float centre = side*(half+.9f)*.5f;
+                Block("Sill",centre,.809f,-.13f,2*window+.18f,.1f,.45f,finish("Walnut"));
+                Block("Transom",centre,2.14f,-.14f,2*window,.05f,.14f,dark);
+                for(int i=-1;i<=1;i++) Block("Mullion",centre+i*window*.97f,1.65f,-.14f,.05f,1.7f,.14f,dark);
+            }
+        }
+        // Recessed threshold and exterior doormat. Nothing raised across the walkable path.
+        Block("Mat",0,.011f,.56f,1.79f,.015f,.87f,ink);
+        for(int i=-5;i<=5;i++) Block("Rib",0,.022f,.56f+i*.067f,1.7f,.006f,.015f,dark);
+        Block("Threshold",0,.027f,-.06f,1.8f,.024f,.18f,brass);
+        Block("Lintel",0,2.57f,-.12f,2.42f,.22f,.56f,finish("Walnut"));
+        Block("Cap",0,2.708f,-.12f,2.57f,.064f,.61f,brass);
+        Block("Exit",0,2.58f,-.42f,.68f,.218f,.06f,ink);
+        Letter("EXIT",0,2.58f,-.461f,.54f,.17f,new(.21f,.83f,.5f),0);
+        Block("Open",0,2.58f,.18f,1.04f,.217f,.064f,ink);
+        Letter("OPEN  •  21+",0,2.58f,.22f,.94f,.17f,new(.97f,.47f,.17f));
+        int bays = Mathf.RoundToInt(depth-.6f);
+        float pitch = (depth-.6f)/bays;
+        foreach(int side in new[]{-1,1})
+            for(int i=0;i<bays;i++)
+                KitAt(row,"Int_DivePanel",new(cx+side*(half-.063f),.03f,-.3f-(i+.5f)*pitch),
+                    side>0?Face.Start:Face.End,new Vector3(pitch,1,1),finish);
         // Low beams, picture rails, wall lights and a pair of high-contrast backbar landmarks.
         for (float z=-1.2f; z>back; z-=3.7f)
         {
@@ -38,7 +94,7 @@ public partial class CityGenerator
             {
                 Block("Pilaster",side*(half-.07f),1.52f,z,.14f,3,.2f,dark);
                 Block("Sconce",side*(half-.18f),2.15f,z,.11f,.42f,.18f,iron);
-                Block("Opal",side*(half-.25f),2.15f,z,.06f,.29f,.14f,amber);
+                KitAt(row,"Int_DiveLantern",new(cx+side*(half-.305f),1.99f,z),Face.Front,Vector3.one,finish);
             }
         }
         foreach (int side in new[]{-1,1})
@@ -55,19 +111,27 @@ public partial class CityGenerator
         Block("Neon backing",offset,2.46f,back+.05f,span,.74f,.095f,ink);
         Letter("<i>THE DIVE</i>",offset,2.46f,back+.12f,span-.13f,.55f,new Color(.1f,.63f,.37f));
         Block("Underline",offset,2.18f,back+.12f,span*.77f,.018f,.02f,mint);
-        Block("Scoreboard",-offset,2.44f,back+.05f,span,.94f,.095f,oak);
-        Block("Chalk",-offset,2.44f,back+.11f,span-.1f,.83f,.04f,ink);
-        Letter("POOL LEAGUE\nHOME   7   /   5   AWAY",-offset,2.44f,back+.15f,span-.18f,.72f,new Color(.39f,.25f,.13f));
+        // Move the league board over the pool table, away from the bartender label.
+        Block("Scoreboard",half-.055f,2.02f,mid,.105f,.98f,2.12f,finish("Walnut"));
+        Block("Chalk",half-.12f,2.02f,mid,.04f,.87f,1.99f,ink);
+        Letter("POOL LEAGUE\nHOME   7   /   5   AWAY",half-.155f,2.02f,mid,1.82f,.72f,new Color(.53f,.36f,.19f),90f);
+        if (half > 3.52f)
+            KitAt(row,"Int_DiveHarbor",new(cx+half-.85f,1.48f,back+.06f),Face.Front,Vector3.one,finish);
+        // Copper service pipe with bracket collars along the brickwork.
+        Block("Pipe",0,2.963f,back+.106f,width,.053f,.06f,finish("Copper"));
+        foreach (int side in new[]{-1,1})
+        {
+            Block("Downpipe",side*(half-.23f),1.96f,back+.106f,.065f,2.05f,.06f,finish("Copper"));
+            for(int k=0;k<4;k++)
+                Block("Clamp",side*(half-.23f),1.24f+k*.53f,back+.106f,.092f,.05f,.1f,brass);
+        }
         // A pair of shaded amber lamps bookend the counter.
         for (int side=-1; side<=1; side+=2)
         {
             float x = side * (Mathf.Min(width-1.6f,5.6f)*.5f-.21f);
-            Block("Foot",x,1.13f,bar,.19f,.042f,.19f,brass);
-            Block("Stem",x,1.25f,bar,.045f,.22f,.045f,brass);
-            Block("Glass",x,1.37f,bar,.21f,.18f,.21f,amber);
-            Block("Shade",x,1.48f,bar,.26f,.05f,.26f,dark);
+            KitAt(row,"Int_DiveLantern",new(cx+x,1.115f,bar),Face.Front,Vector3.one*.82f,finish);
         }
-        Block("Counter glow",0,1.01f,bar+.43f,Mathf.Min(width-1.7f,5.45f),.024f,.035f,amber);
+        Block("Warm lip",0,.923f,bar+.435f,Mathf.Min(width-1.7f,5.45f),.009f,.012f,finish("Amber"));
 
         // One sagging string, paid for as static geometry with no extra light components.
         float wireZ = mid + 1.9f;
@@ -130,7 +194,8 @@ public partial class CityGenerator
             }
         }
         // Short-range, unshadowed lights go through the existing nearest-light budget.
-        PointLight(row,"CounterLight",new(cx,2.28f,bar+.45f),new(1,.66f,.39f),5,5.3f);
+        PointLight(row,"CounterLight",new(cx,2.12f,bar+.30f),new(1,.69f,.43f),3.2f,4.2f);
+        PointLight(row,"Tap bounce",new(cx-1.32f,1.78f,bar+1.76f),new(1,.72f,.44f),1.55f,3.6f);
         PointLight(row,"Bottle glow",new(cx+offset,2.08f,back+.95f),new(.16f,1,.63f),2.4f,3.7f);
         PointLight(row,"Pool green",new(cx+half-1.36f,1.85f,mid),new(.48f,1,.82f),3.3f,4.4f);
         PointLight(row,"Jukebox rose",new(cx-half+1.7f,2.54f,mid),new(1,.23f,.38f),4.4f,4.7f);

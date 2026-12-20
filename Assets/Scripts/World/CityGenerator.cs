@@ -859,7 +859,12 @@ public partial class CityGenerator : MonoBehaviour
         }
         Box("BladeArm", row, new Vector3(bx, 7.9f, 0.6f), new Vector3(0.08f, 0.08f, 1.2f), Mat(new Color(0.05f, 0.05f, 0.05f), 0.5f), false);
 
-        PointLight(row, "BarLight", new Vector3(cx, 3.2f, 1.6f), neon, 8f, 10f);
+        if (lot == _meetingLot && MeetingBarName == "THE DIVE")
+        {
+            PointLight(row, "BarLight", new Vector3(cx, 3.45f, 1.32f), new(.14f,1,.57f), 3f, 6f);
+            PointLight(row, "DoorLight", new Vector3(cx, 2.17f, .63f), new(1,.59f,.28f), 3.5f, 4.6f);
+        }
+        else PointLight(row, "BarLight", new Vector3(cx, 3.2f, 1.6f), neon, 8f, 10f);
         PointLight(row, "BladeLight", new Vector3(bx, 6.2f, 1.6f), neon, 5f, 9f);
     }
 
@@ -1014,15 +1019,18 @@ public partial class CityGenerator : MonoBehaviour
             "BottleClear" => Mat(new Color(0.6f, 0.7f, 0.75f), 0.95f, new Color(0.15f, 0.18f, 0.2f)),
             _ => metal,
         };
-        if (!KitAt(row, "Int_BarCounter", new Vector3(cx, 0.03f, counterZ), Face.Front, new Vector3(L / 4f, 1f, 1f), furniture))
+        if (dive) furniture = DiveFinish(furniture);
+        bool detailed = dive && Kit("Int_DiveCounter") != null;
+        if (!KitAt(row, detailed ? "Int_DiveCounter" : "Int_BarCounter", new Vector3(cx, 0.03f, counterZ), Face.Front, new Vector3(L / (detailed ? 5.6f : 4f), 1f, 1f), furniture))
             ColliderBox(row, new Vector3(cx, 0.55f, counterZ), new Vector3(L + 0.1f, 1.1f, 0.8f));
-        KitAt(row, "Int_Taps", new Vector3(cx - L * 0.25f, 1.11f, counterZ + 0.05f), Face.Front, Vector3.one, furniture);
+        KitAt(row, detailed ? "Int_DiveTaps" : "Int_Taps", new Vector3(cx - L * 0.25f, 1.11f, counterZ + 0.05f), Face.Front, Vector3.one, furniture);
         float backZ = -depth + t + 0.26f, backScale = Mathf.Min(1f, (inner - 0.3f) / 3.7f);
-        if (!KitAt(row, "Int_BackBar", new Vector3(cx, 0.03f, backZ), Face.Front, new Vector3(backScale, 1f, 1f), furniture))
+        if (!KitAt(row, detailed ? "Int_DiveShelf" : "Int_BackBar", new Vector3(cx, 0.03f, backZ), Face.Front, new Vector3(backScale, 1f, 1f), furniture))
             ColliderBox(row, new Vector3(cx, 0.95f, backZ), new Vector3(3.7f * backScale, 1.9f, 0.5f));
 
         // The menu on the wall above the back bar, readable from the counter.
-        Vector3 boardPos = new Vector3(cx, 2.5f, -depth + t);
+        float menuX = dive ? cx - Mathf.Min(2.34f,inner*.5f-.94f) : cx;
+        Vector3 boardPos = new Vector3(menuX, dive ? 2.32f : 2.5f, -depth + t);
         KitAt(row, "Int_MenuBoard", boardPos, Face.Front, Vector3.one * 0.9f, furniture);
         MenuBoardText(row, boardPos + new Vector3(0f, 0f, 0.04f), new Vector2(1.3f, 0.82f));
 
@@ -1045,6 +1053,7 @@ public partial class CityGenerator : MonoBehaviour
                 stool = "Int_Stool";
                 yaw = 0f;
             }
+            if (detailed) KitAt(row, "Int_DiveStoolKit", at, Face.Front, Vector3.one, furniture);
             if (!KitAt(row, stool, at, Quaternion.Euler(0f, yaw, 0f), Vector3.one, furniture))
                 ColliderCapsule(row, at + Vector3.up * 0.4f, 0.2f, 0.8f);
         }
@@ -1065,9 +1074,9 @@ public partial class CityGenerator : MonoBehaviour
 
         // Light: pendants over the counter, warm fill for the room, neon outside.
         for (int i = -1; i <= 1; i++)
-            KitAt(row, "Int_Pendant", new Vector3(cx + i * L / 3f, H - 0.06f, counterZ), Face.Front, Vector3.one, furniture);
+            KitAt(row, detailed ? "Int_DivePendant" : "Int_Pendant", new Vector3(cx + i * L / 3f, H - 0.06f, counterZ), Face.Front, Vector3.one, furniture);
         if (dive)
-            DressDive(row, cx, inner, depth, counterZ, wood, woodDark, metal, bulb);
+            DressDive(row, cx, inner, depth, counterZ, wood, woodDark, metal, bulb, furniture);
         else
         {
             PointLight(row, "CounterLight", new Vector3(cx, H - 0.9f, counterZ + 0.4f), new Color(1f, 0.72f, 0.45f), 5f, 7f);
@@ -1834,7 +1843,7 @@ public partial class CityGenerator : MonoBehaviour
     {
         Texture2D albedo = Tex(tex);
         // Flat look (theme): wall textures keep only their relief (normal map, softened); colour is flat, surface matte.
-        bool flat = albedo != null && Theme != null && Theme.flatLook && tex != "Tex_WoodFloor";
+        bool flat = albedo != null && Theme != null && Theme.flatLook && tex != "Tex_WoodFloor" && tex != "Tex_DiveWalnut";
         if (flat) smoothness = Mathf.Min(smoothness, 0.15f);
         string key = $"{baseColor}{smoothness}{emission}{(albedo != null ? tex + tile : "")}{flat}";
         if (_mats.TryGetValue(key, out var m) && m != null) return m;

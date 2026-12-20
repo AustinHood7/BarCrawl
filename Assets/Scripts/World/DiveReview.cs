@@ -114,6 +114,18 @@ public sealed class DiveReview : MonoBehaviour
         yield return new WaitForSecondsRealtime(1.5f);
         ScreenCapture.CaptureScreenshot("Logs/dive-reverse.png");
         yield return new WaitForSecondsRealtime(.5f);
+        pc.Teleport(a-door.forward*2.65f+door.right*.68f+Vector3.up*.06f,Quaternion.LookRotation(door.forward-door.right*.3f));
+        yield return new WaitForSecondsRealtime(1.15f);
+        ScreenCapture.CaptureScreenshot("Logs/dive-approach.png");
+        yield return new WaitForSecondsRealtime(.3f);
+        pc.Teleport(a+door.forward*2.2f+Vector3.up*.06f,Quaternion.LookRotation(-door.forward));
+        yield return new WaitForSecondsRealtime(1.1f);
+        ScreenCapture.CaptureScreenshot("Logs/dive-door.png");
+        yield return new WaitForSecondsRealtime(.35f);
+        pc.Teleport(b+Vector3.up*.06f,Quaternion.LookRotation(-door.forward));
+        yield return new WaitForSecondsRealtime(1.1f);
+        ScreenCapture.CaptureScreenshot("Logs/dive-close.png");
+        yield return new WaitForSecondsRealtime(.3f);
         int sales = 0;
         void Bought(ulong buyer, DrinkType drink, int venue)
         {
