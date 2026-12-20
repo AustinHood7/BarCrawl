@@ -13,6 +13,7 @@ internal sealed class PhysicalArm
     readonly HingeJoint hinge;
     float restBend;
     readonly ConfigurableJoint wrist;
+    public float Spin { get; set; }
     public PlayerCombat.ArmTuning Tuning { get; set; }
     public bool Active => root != null && root.activeSelf;
     public Vector3 Elbow => lower.position;
@@ -150,9 +151,12 @@ internal sealed class PhysicalArm
         hinge.useSpring = true;
         // Finite motor force lets a wall pin the wrist and turn the elbow.
         if (Tuning != null && fist.mass != Tuning.mass) fist.mass = Tuning.mass;
-        Vector3 drive = (Goal - Position) * (Tuning?.spring ?? 540f) - (Velocity - velocity) * (Tuning?.damping ?? 28f);
+        // Scale spring and damping together to shorten response without extra bounce.
+        float rate = 1f + 0.24f * Spin;
+        Vector3 drive = (Goal - Position) * (Tuning?.spring ?? 540f) * rate * rate
+            - (Velocity - velocity) * (Tuning?.damping ?? 28f) * rate;
         if (Tuning != null) drive *= 0.65f / Tuning.mass;
-        fist.AddForce(Vector3.ClampMagnitude(drive, 135f * (1f - 0.25f * drunk)), ForceMode.Acceleration);
+        fist.AddForce(Vector3.ClampMagnitude(drive, 135f * rate * rate * (1f - 0.25f * drunk)), ForceMode.Acceleration);
         Vector3 bend = (Bend(socket, frame) - Elbow) * (165f + 130f * (Tuning?.assist ?? 0f)) - (lower.GetPointVelocity(Elbow) - velocity) * 9f;
         upper.AddForceAtPosition(Vector3.ClampMagnitude(bend, 55f), Elbow, ForceMode.Acceleration);
     }

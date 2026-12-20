@@ -386,7 +386,8 @@ public sealed class CombatPlayground : MonoBehaviour
             Label(32,78,last,Cream);
             Label(32,100,$"Drunk  {drunk.Drunk:P0}     •     {(spar ? "Sparring" : "Practice")}     •     Tab  Tune",Gold,13);
             Fill(new(16,155,370,29),Ink);
-            string read = player.Controller.Rolling ? "ROLL" : combat.Chain > 0 ?
+            string read = player.Controller.Rolling ? "ROLL" :
+                combat.SpinCharge > 0f ? $"Windup  {combat.SpinCharge:P0}    /    Swing through" : combat.Chain > 0 ?
                 $"{combat.LastContact}    /    {combat.Chain}x chain" : "Shift twice  Roll      Ctrl  Dodge";
             Label(32,155,read,Gold);
             Fill(new(16,height-48,748,34),Ink);
@@ -603,6 +604,53 @@ public sealed class CombatPlayground : MonoBehaviour
             input.RightPunchOverride = false;
             yield return new WaitForSeconds(0.55f);
         }
+        ResetPad();
+        // Keep the bag out of the windup arc until the final sweep.
+        player.Controller.Teleport(Origin + new Vector3(0,0.04f,0.14f), Quaternion.identity);
+        bag.gameObject.SetActive(false);
+        yield return new WaitForSeconds(0.4f);
+        input.RightPunchOverride = true;
+        input.LookDegreesOverride = Vector2.zero;
+        yield return new WaitForSeconds(0.2f);
+        for (int direction = -1; direction <= 1; direction += 2)
+        {
+            Vector2 prev = Vector2.zero;
+            for (float t = 0; t < 1.65f; t += Time.deltaTime)
+            {
+                float angle = direction * t * (4f * Mathf.PI / 1.65f);
+                Vector2 point = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 16f;
+                input.LookDegreesOverride = point - prev;
+                prev = point;
+                yield return null;
+            }
+            input.LookDegreesOverride = Vector2.zero;
+            Debug.Log($"Windup direction={direction} charge={combat.SpinCharge:F2}");
+            if (combat.SpinCharge < 0.75f) { Fail("Circular windup"); yield break; }
+            ScreenCapture.CaptureScreenshot($"Logs/lab-spin{direction}.png");
+            if (direction > 0)
+            {
+                input.LookDegreesOverride = new Vector2(23f,0f) - prev;
+                yield return null;
+                input.LookDegreesOverride = Vector2.zero;
+                yield return new WaitForSeconds(0.35f);
+                bag.gameObject.SetActive(true);
+                Debug.Log($"Windup at launch={combat.SpinCharge:F2} recovery={combat.RecoveryRemaining(true)}");
+                yield return Drag(-46f,0.18f);
+                yield return new WaitForSeconds(0.15f);
+                Debug.Log($"Windup hit={last} remaining={combat.SpinCharge:F2}");
+                if (!last.StartsWith("Heavy bag") || combat.SpinCharge > 0f)
+                { Fail("Windup impact"); yield break; }
+                break;
+            }
+            yield return new WaitForSeconds(1.45f);
+            if (combat.SpinCharge > 0f) { Fail("Windup decay"); yield break; }
+            input.RightPunchOverride = false;
+            yield return new WaitForSeconds(0.25f);
+            input.RightPunchOverride = true;
+            yield return new WaitForSeconds(0.2f);
+        }
+        input.RightPunchOverride = false;
+        yield return new WaitForSeconds(0.35f);
         yield return MobilityCheck();
         yield return CombinationCheck();
         ResetPad();

@@ -26,6 +26,10 @@ With Night_Greybox open in Unity, press Play and click **Combat Playground** bes
 
 Assisted starts selected. Double-tap Shift in an open lane to roll, then try it toward the back wall from two meters away. Ctrl still steps. Hold both fists and alternate left and right sweeps at the dummy to see the contact count. Sprint or jump before swinging to test the two moving attacks.
 
+**Circular windup** works in the city and all three playground modes. Hold one fist and draw smooth circles with the mouse or right stick, about half the hand's available range. Either direction works. Watch Windup in the playground, then sweep through the target while still holding. Allow room to wind up since touching a target with a live swing uses the boost. Changing hands, raising both fists or grabbing cancels it.
+
+The owner measures signed turns of hand travel. Charge starts beyond 210 degrees, tops out at 690 and fades after 0.36 seconds without turning. Full charge raises motor response frequency by 24% and multiplies impact by 1.38 before normal hit resolution. Reach and per-arm recovery stay fixed. The charge is local and transient. Existing pose and hit messages carry the results with unchanged victim and host authority. Late joiners need no input history and disconnect discards the charge.
+
 Hold RMB, draw right, pause, sweep left. Try stopping halfway and reversing, then repeat against the fixed dummy on the left. Use R to grab the loose props on the right. Keep the same distance and drunkenness when comparing modes.
 
 | Key | Effect |

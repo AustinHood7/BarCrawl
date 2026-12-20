@@ -305,6 +305,43 @@ public class PlayerCombat : MonoBehaviour
 
     static readonly Vector2 handRange = new Vector2(32f, 28f);
     Vector2 _handOffset;
+    // Signed turns in the hand path work even when the circle is off centre.
+    // Sample by distance so tiny jitter and high frame rates don't inflate the turn.
+    Vector2 spinSegment, spinHeading;
+    float spinDegrees, lastSpinTurn;
+    public float SpinCharge => Mathf.InverseLerp(210f, 690f, Mathf.Abs(spinDegrees));
+
+    void ClearSpin()
+    {
+        spinDegrees = 0f;
+        spinSegment = spinHeading = Vector2.zero;
+    }
+
+    void TrackSpin(Vector2 travel, float dt)
+    {
+        if (BothUp || Reeling || _input.GrabHeld || (_net != null && _net.Grappling))
+        {
+            ClearSpin();
+            return;
+        }
+        if (spinDegrees != 0f && Time.time - lastSpinTurn > 0.36f)
+        {
+            spinDegrees = Mathf.MoveTowards(spinDegrees, 0f, 780f * dt);
+            if (spinDegrees == 0f) spinHeading = Vector2.zero;
+        }
+        spinSegment += travel;
+        if (spinSegment.sqrMagnitude < 16f) return;
+        Vector2 segment = spinSegment;
+        spinSegment = Vector2.zero;
+        float angle = Vector2.SignedAngle(spinHeading, segment);
+        spinHeading = segment;
+        // A straight reversal can launch a punch, but earns no rotation.
+        if (Mathf.Abs(angle) > 115f || Mathf.Abs(angle) < 2f) return;
+        float turn = Mathf.Min(Mathf.Abs(angle), segment.magnitude * 6f);
+        spinDegrees = Mathf.Clamp(spinDegrees + Mathf.Sign(angle) * turn, -690f, 690f);
+        lastSpinTurn = Time.time;
+    }
+
     public Vector2 SteerFist(Vector2 delta, float dt)
     {
         if (LegacyGuardDrill || !_fistsUp || _current != null || dt <= 0f) return delta;
@@ -598,6 +635,7 @@ public class PlayerCombat : MonoBehaviour
         Vector3 eye = Origin();
         bool gripping = _net != null && _net.Grappling && _net.GripRight == right;
         arm.Tuning = Tuning;
+        arm.Spin = right == _right ? SpinCharge : 0f;
         arm.Goal = gripping ? _net.GripPoint : eye + anchor;
         if (arm.Active && (arm.Position - eye).sqrMagnitude > 4f) arm.Lower();
         if (!arm.Active)
@@ -641,6 +679,7 @@ public class PlayerCombat : MonoBehaviour
     {
         FinishSweep();
         // Keep both masses moving on reversal. Never sweep across the gap between hands.
+        ClearSpin();
         _right = right;
         _lastInwardTurn = -10f;
         (_fistRel, _otherRel) = (_otherRel, _fistRel);
@@ -657,6 +696,7 @@ public class PlayerCombat : MonoBehaviour
         _bigSwing = false;
         _lastAim = GripAngles();
         _aimRate = Vector2.zero;
+        ClearSpin();
         _handOffset = _handDelta = Vector2.zero;
         _rightDraw = _leftDraw = 0f;
         _rightSlack = _leftSlack = 0f;
@@ -727,6 +767,7 @@ public class PlayerCombat : MonoBehaviour
         if (!LegacyGuardDrill)
         {
             delta = _handDelta;
+            TrackSpin(delta, dt);
             _handDelta = Vector2.zero;
         }
         float response = LegacyGuardDrill ? 0.045f : 0.065f;
@@ -1091,6 +1132,7 @@ public class PlayerCombat : MonoBehaviour
             float run = Mathf.Clamp01(_forwardAtStart / Mathf.Max(0.1f, _pc.SprintSpeed));
             float drive = 1f + run * momentumSpeedBonus + Mathf.Max(0f, Vector3.Dot(_drunk.LeanWorld, fwd)) * momentumLeanBonus;
             momentum = Profile.power * drive * SpeedPower(speed, fistsPlainSpeed);
+            if (!LegacyGuardDrill) momentum *= 1f + 0.38f * SpinCharge;
         }
         else momentum = MovementMomentum(fwd) * SpeedPower(speed);
         float basePower = knock * (1f + d * drunkPowerBonus) * momentum;
@@ -1165,6 +1207,7 @@ public class PlayerCombat : MonoBehaviour
         float contactPower = PowerFor(firstHit);
         if (manual)
         {
+            ClearSpin();
             _chain = ChainFor(firstHit);
             _lastTarget = firstHit;
             _lastRight = FistRight;
