@@ -10,6 +10,9 @@ Shader "BarCrawl/PaintedCloth"
         _ShirtTint("Top",Color)=(0,0,0,0)
         _PantsTint("Pants",Color)=(0,0,0,0)
         _SkinBalance("Skin balance",Vector)=(1,1,1,0)
+        _FaceMap("Face coordinates",2D)="black" {}
+        _Groom("Facial hair, stubble, marks",Vector)=(0,0,0,0)
+        _Whiskers("Beard paint",Color)=(1,1,1,1)
         _EyeTint("Eyes",Color)=(0,0,0,0)
         _Smoothness("Rough paint",Range(0,1))=0.13
         _Metallic("Metal",Range(0,1))=0
@@ -37,6 +40,70 @@ Shader "BarCrawl/PaintedCloth"
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/Shaders/LitInput.hlsl"
             TEXTURE2D(_Regions); SAMPLER(sampler_Regions);
+            TEXTURE2D(_FaceMap); SAMPLER(sampler_FaceMap);
+            half4 _Groom, _Whiskers;
+            float Grain(float2 p)
+            {
+                float3 a=frac(float3(p.xyx)*float3(.1031,.1030,.0973));
+                a+=dot(a,a.yzx+33.33);
+                return frac((a.x+a.y)*a.z);
+            }
+            float Spot(float2 p,float2 center,float2 radius)
+            {
+                return 1-smoothstep(.58,1,length((p-center)/radius));
+            }
+            half3 Groom(half3 paint,float4 map)
+            {
+                if(map.a<.95 || map.b<.02)return paint;
+                float2 p=(map.rg-float2(.5,.22))*float2(4,3);
+                float x=abs(p.x), y=p.y;
+                float edge=map.b*(1-smoothstep(.86,1.01,x));
+                float n=Grain(floor(p*39));
+                float lip=1+.065*p.x;
+                float jaw=smoothstep(.94,1.04,y+x*x*1.36+.049*n)
+                    *(1-smoothstep(1.74,1.88,y))*(1-smoothstep(.81,.96,x));
+                jaw*=1-Spot(p,float2(0,lip),float2(.54,.24));
+                float arch=.808+.22*x+.054*sin(12*x+1.3);
+                float tash=(1-smoothstep(.067,.119,abs(y-arch)+.032*n))*
+                    (1-smoothstep(.41,.59,x))*smoothstep(.002,.052,x);
+                half3 dye=_Whiskers.rgb*.39+half3(.014,.008,.008);
+                if(_Groom.y>0)
+                {
+                    float dots=smoothstep(.66,.87,n);
+                    paint=lerp(paint,dye,edge*max(jaw,tash)*(.13+.24*dots)*_Groom.y);
+                }
+                if(_Groom.x>0)
+                {
+                    float chin=_Groom.x==2 ? jaw*(1-smoothstep(.22,.36,x)) : _Groom.x==3 ? jaw : 0;
+                    float mask=max(tash,chin);
+                    paint=lerp(paint,dye*(.64+.58*n),mask*edge*.94);
+                }
+                if(_Groom.z==1)
+                {
+                    float2 g=p*15;
+                    float seed=Grain(floor(g));
+                    float fleck=1-smoothstep(.09,.29,length(frac(g)-.26-seed*.45));
+                    paint*=1-.63*edge*fleck*step(.43,seed)*Spot(p,float2(0,.39),float2(.88,.28));
+                }
+                if(_Groom.z==2)
+                {
+                    float d=p.x-.58+.43*(y-.45)+.012*sin(y*27);
+                    float cut=Spot(float2(d,y),float2(0,.48),float2(.044,.31));
+                    paint=lerp(paint,d>0?half3(.93,.48,.32):half3(.18,.029,.023),cut*edge*.83);
+                }
+                if(_Groom.z==3)
+                {
+                    float bruise=Spot(p,float2(-.47,.12),float2(.41,.36))*(1-Spot(p,float2(-.47,0),float2(.23,.12)));
+                    paint=lerp(paint,paint*half3(.31,.12,.43)+half3(.04,.006,.028),bruise*edge*.89);
+                }
+                if(_Groom.z==4)
+                {
+                    float z=Spot(p,float2(-.58,.57),float2(.076,.081))+Spot(p,float2(-.45,.65),float2(.048,.049))
+                        +Spot(p,float2(.41,.39),float2(.054,.068))+Spot(p,float2(.27,1.31),float2(.069,.055));
+                    paint=lerp(paint,half3(.52,.053,.033),edge*z*.77);
+                }
+                return paint;
+            }
             half _ShirtStyle;
             half4 _SkinBalance;
             half4 _HairTint, _ShirtTint, _PantsTint, _EyeTint;
@@ -78,6 +145,8 @@ Shader "BarCrawl/PaintedCloth"
                     // Restrict eye colour to the dark iris. Preserve the whites and the pupil.
                     half iris = smoothstep(0.002h,0.027h,luma) * (1-smoothstep(0.049h,0.19h,luma));
                     s.albedo = lerp(s.albedo,_EyeTint.rgb * (0.29h+luma*2),weights.a*iris);
+                    if(any(_Groom.xyz>0))
+                        s.albedo=Groom(s.albedo,SAMPLE_TEXTURE2D(_FaceMap,sampler_FaceMap,uv));
                 #endif
             }
             #define InitializeStandardLitSurfaceData PaintedSurface

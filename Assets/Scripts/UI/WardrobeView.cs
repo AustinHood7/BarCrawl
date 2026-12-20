@@ -14,11 +14,11 @@ public class WardrobeView : MonoBehaviour
     public event Action<AppearanceSlot, int> Step;   // slot, -1 / +1
     public event Action RandomClicked, DoneClicked;
 
-    static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra", "Eyes", "Shirt", "Face" };
+    static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra", "Eyes", "Shirt", "Face", "Facial hair", "Stubble", "Marks" };
 
     static readonly AppearanceSlot[] PaintedOrder = {
         AppearanceSlot.Body, AppearanceSlot.Face, AppearanceSlot.Skin, AppearanceSlot.Eyes,
-        AppearanceSlot.Hair, AppearanceSlot.HairColor, AppearanceSlot.Hat, AppearanceSlot.Glasses,
+        AppearanceSlot.Hair, AppearanceSlot.HairColor, AppearanceSlot.Beard, AppearanceSlot.Stubble, AppearanceSlot.Marks, AppearanceSlot.Hat, AppearanceSlot.Glasses,
         AppearanceSlot.Accessory, AppearanceSlot.Jacket, AppearanceSlot.Top, AppearanceSlot.TopColor,
         AppearanceSlot.Bottom, AppearanceSlot.BottomColor, AppearanceSlot.Shoes
     };
@@ -126,7 +126,7 @@ public class WardrobeView : MonoBehaviour
             var slot = target is PaintedOutfit ? PaintedOrder[index] : (AppearanceSlot)index;
             int i = (int)slot;
             if (target.OptionCount(slot) <= 0) continue;
-            var row = UIKit.Node(slot.ToString(), _rows).At(UIKit.TopLeft, new Vector2(0f, -y), new Vector2(492f, rowH - 4f));
+            var row = UIKit.Node(slot.ToString(), _rows).At(UIKit.TopLeft, new Vector2(0f, -y), new Vector2(492f, rowH - 1f));
             string title = target is PaintedOutfit ? slot switch
             {
                 AppearanceSlot.Accessory => "NECKWEAR",

@@ -16,6 +16,12 @@ Frat21, Denim and Bomber retain their own skeletons, hands and default heads. Ea
 
 The stocky, wiry and bouncer builds are Blender shape keys on the upper and lower body meshes. Square, hollow and crooked face shapes act on Skin and Original. These variations reuse the original limb lengths and animations. The wardrobe does not change the player's underlying avatar. The pieces meet at fitted openings. The shirt includes the arms to the wrists, legwear includes the exposed legs to the ankles, and shoes include the feet. There is no separate undressed body.
 
+## Facial details
+
+Facial hair, stubble and marks are independent. Choose Original, moustache, goatee or short beard. Stubble adds shadow or rough growth. The marks selector offers freckles, a cheek scar, a black eye or blemishes. These cosmetic choices do not track damage. Original preserves any facial hair in the source paint. Hair dye also colours the beard.
+
+PaintedKitBuilder bakes the FaceRegions maps from each source rig in its rest pose. The shader uses the map to position the details on the skin and follow the facial shape keys. Rebuild paint maps after changing the source UVs. Wardrobe portraits writes detail0 through detail4 and angle0 through angle4 for inspection. Use the lab's Face view with Drunk Walk to inspect the collar and hairline in motion.
+
 ## Editing in Blender 5.3
 
 1. Open the corresponding `ArtSource/Wardrobe/*Fits.blend`. Only the native set is visible initially. Toggle the alternatives in the Outliner. Keep Skin enabled. Show one hair mesh (Original, Borrowed plus a donor number, Crop, Knot, Hawk, Quiff or Curls), one Top, one Bottom and one Shoes mesh. Suffixes 0, 1 and 2 designate the rugby, denim and varsity outfits across all files.
@@ -31,6 +37,6 @@ The original painted UVs are retained. UVs two tiles to the right mark exposed s
 
 ## Save and replication
 
-The 15-slot PlayerAppearance format appends jacket and face to the 13-slot layout. Old 12- and 13-slot saves load with missing options set to zero. The player owner writes the replicated appearance. Remote players and late joiners apply its current value. Disconnect removes the avatar and its parts. Use matching builds for the wire format.
+The 18-slot PlayerAppearance format appends beard, stubble and marks to the 15-slot layout. Old 12-, 13- and 15-slot saves load with missing options set to zero. The player owner writes the replicated appearance. Remote players and late joiners apply its current value. Disconnect removes the avatar and its parts. Use matching builds for the wire format.
 
 Crowd appearance is local and deterministic from the existing per-person spawn seed with a private random stream. It does not advance the city layout generator. The changes are visual only. Existing movement, collision, IK, ragdoll and host authority remain unchanged.

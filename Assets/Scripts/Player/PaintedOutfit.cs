@@ -21,6 +21,9 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
     static readonly string[] Jackets = { "Rugby", "Denim", "Varsity" };
     static readonly string[] Shoes = { "High tops", "Canvas", "Trainers" };
     static readonly string[] Pants = { "Shorts", "Cuffed jeans", "Baggy jeans" };
+    static readonly string[] Beards = { "Original", "Moustache", "Goatee", "Short beard" };
+    static readonly string[] Stubble = { "None", "Shadow", "Rough" };
+    static readonly string[] Marks = { "None", "Freckles", "Cheek scar", "Black eye", "Blemishes" };
     static readonly string[] Builds = { "Original", "Stocky", "Wiry", "Bouncer" };
     static readonly string[] Faces = { "Original", "Square jaw", "Hollow cheeks", "Crooked nose" };
     static readonly string[] Crowns = { "Original", "Quiff", "Knot", "Crop", "Hawk", "Curls" };
@@ -113,11 +116,15 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         a.glasses = (byte)(rng.Next(3) == 0 ? rng.Next(1,3) : 0);
         a.accessory = (byte)(rng.Next(3) == 0 ? rng.Next(1,3) : 0);
         a.top = (byte)(rng.Next(3) == 0 ? rng.Next(1,3) : 0);
+        a.beard=(byte)(rng.Next(4)==0?rng.Next(1,Beards.Length):0);
+        a.stubble=(byte)(rng.Next(3)==0?rng.Next(1,Stubble.Length):0);
+        a.marks=(byte)(rng.Next(2)==0?rng.Next(1,Marks.Length):0);
         outfit.Apply(a);
     }
 
     static string[] Options(AppearanceSlot slot) => slot switch
     {
+        AppearanceSlot.Beard => Beards, AppearanceSlot.Stubble => Stubble, AppearanceSlot.Marks => Marks,
         AppearanceSlot.Body => Builds, AppearanceSlot.Face => Faces,
         AppearanceSlot.Jacket => Jackets, AppearanceSlot.Bottom => Pants, AppearanceSlot.Shoes => Shoes,
         AppearanceSlot.Hair => Hair, AppearanceSlot.HairColor => HairTones,
@@ -180,7 +187,10 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         block.SetColor("_ShirtTint",DyeColors[a.topColor % DyeColors.Length]);
         block.SetColor("_PantsTint",DyeColors[a.bottomColor % DyeColors.Length]);
         block.SetColor("_EyeTint",EyeColors[a.eyes % EyeColors.Length]);
+        block.SetVector("_Groom",new Vector4(a.beard%Beards.Length,a.stubble%Stubble.Length,a.marks%Marks.Length,0));
+        block.SetColor("_Whiskers",tint.a==0 ? kit.originalHair : tint);
         skin.SetPropertyBlock(block,0);
+        block.SetVector("_Groom",Vector4.zero);
         block.SetVector("_SkinBalance", Balance(upper));
         shirt.SetPropertyBlock(block,0);
         block.SetVector("_SkinBalance", Balance(lower));

@@ -96,11 +96,14 @@ def split(i,triangles):
                 parts['Shoes'].append(clip(p,lambda v:ankle[i]-v.z))
         if max(v[0].z for v in p)>neck[i]:
             head=clip(p,lambda v:collar(v,i))
+            if i==0:
+                # Isolate the pop-up collar tip from the native side locks.
+                head=clip(head,lambda v:max(v.z-1.423,.083-abs(v.x),v.y-.075))
             parts['Skin'].append(clip(head,lambda v:-hairline(v,i)))
             parts['Original'].append(clip(head,lambda v:hairline(v,i)))
         if max(abs(v[0].x) for v in p)>wrist[i]:
             parts['Skin'].append(clip(p,lambda v:abs(v.x)-wrist[i]))
-        torso=clip(clip(p,lambda v:v.z-waist[i]),lambda v:-collar(v,i))
+        torso=clip(clip(p,lambda v:v.z-waist[i]),lambda v:neck[i]-v.z)
         if torso:parts['Top'].append(clip(torso,lambda v:wrist[i]-abs(v.x)))
     return parts
 
@@ -133,17 +136,37 @@ def tailor(v,w,i,j,part):
         r=max(.1,math.hypot(dx,(y-.064)*.85)/radius)
         x=mix(x,sign*foot[j]+dx/r,k)
         y=mix(y,.064+(y-.064)/r,k)
+        z+=k*(.008 if part=='Shoes' else -.006)
         if k>.999:w={('Left' if sign>0 else 'Right')+'Foot':1}
     if part in ('Bottom','Top') and abs(v.z-waist[i])<.056:
         k=1-smooth(abs(v.z-waist[i])/.056)
         r=max(.1,math.hypot(x/width[j],y/depth[j]))
         x=mix(x,x/r,k);y=mix(y,y/r,k)
+        # Overlap the hem and waistband so unlike edge tessellations cannot show daylight.
+        if part=='Top':
+            x*=1+.029*k
+            y*=1+.029*k
+            z-=.012*k
+        else:z+=.009*k
         if k>.999: w={'Hips':1}
-    if abs(v.z-neck[i])<.040 and a<.16:
+    # Roll the raised rugby collar into the opening instead of leaving a split flap.
+    if part=='Top' and i==0 and a<.23:
+        k=smooth((v.z-neck[i]+.047)/.056)*smooth((a-.046)/.035)
+        x*=1-.30*k
+        y=mix(y,.019,k*.31)
+        z-=.009*k
+    if abs(v.z-neck[i])<.040 and (a<.16 or (part=="Top" and i==0 and a<.225)):
         k=1-smooth(abs(v.z-neck[i])/.040)
         radius=(.069,.049,.061)[j]
         r=max(.1,math.hypot(x,(y-.012)*.89)/radius)
         x=mix(x,x/r,k);y=mix(y,.012+(y-.012)/r,k)
+        if part=='Top':
+            z-=.004*k
+            x*=1+.035*k
+        elif part=='Skin':
+            z-=.011*k
+            x*=1-.023*k
+            y=mix(y,.012,.028*k)
         if k>.999:w={'Neck':1}
     if abs(a-wrist[i])<.04:
         k=1-smooth(abs(a-wrist[i])/.04)
@@ -220,7 +243,11 @@ def haircut(j,style):
         a=i*pi/9
         u,v=cos(a),sin(a)
         end=.47 if v<-.48 else -.31-.20*v
-        lock((u*.4,v*.4,.69),(u*1.21,v*1.11,.99),(u*.92-.16,v*.79,end+.13*sin(i*8)),.032,.92)
+        if style=='Hawk':continue
+        # Break up the straight fringe and vary the direction of the side locks.
+        end+=.095*sin(4*a+.3)
+        if style=='Knot' and v<-.42:continue
+        lock((u*.4,v*.4,.69),(u*(1.12+.12*sin(i*4)),v*1.09,.87+.17*cos(i*5)),(u*.97-.14*cos(i*2),v*.84,end+.14*sin(i*8)),.029+.005*sin(i*2),.84+.12*sin(i))
     if style=='Cap':
         for sign in (-1,1):
             for k in range(7):
@@ -245,17 +272,25 @@ def haircut(j,style):
     if style=='Quiff':
         for k in range(10):
             u=(k-4.5)/5
-            lock((u*.82,-.68,.39),(u+.55,-1.62,1.76-.5*u*u),
-                 (u*.92-.51,-.12,1.17-.28*u*u+.14*cos(k*4)),.043,1+.15*sin(k*3))
+            lift=1.54-.50*u*u+.19*cos(k*2.2)
+            lock((u*.79,-.63,.48),(u+.44,-1.43,lift),
+                 (u*.86-.58,.37+.22*sin(k),.94-.24*u*u+.19*cos(k*4)),.038+.007*cos(k*3),.94+.19*sin(k*2))
+        lock((.19,-.71,.63),(-.54,-1.25,.91),(-.53,-.95,.22),.019,1.09)
+        lock((.62,-.54,.56),(.93,-.9,1.36),(.16,-.4,1.54),.021,1.11)
     if style=='Knot':
         for k in range(12):
             a=k*pi/6
-            lock((0,.36,.76),(.94*cos(a),.36+.79*sin(a),1.66),(-.21,.32,1.68+.14*cos(a*3)),.036,.93)
+            lock((0,.36,.76),((.89+.14*cos(k*3))*cos(a),.46+.84*sin(a),1.61+.22*sin(k*4)),(-.24,.36,1.58+.18*cos(a*3)),.036,.93)
+        for k in range(7):
+            u=(k-3)/4
+            lock((u*.91,-.59,.36+.2*u+.13*cos(k)),(u-.39,-.84,1.02+.12*sin(k)),(-.1,.33,1.22),.026,.83+.12*sin(k*4))
+        for side in (-1,1):
+            lock((side*.7,-.4,.66),(side*1.1,-.73,.42),(side*.84,-.55,-.42),.016,.98)
     if style=='Hawk':
         for k in range(14):
             u=(k-6.5)/7
             lock((.12*sin(k*3),u,.65-.51*u*u),(.2*cos(k),u*1.5,1.43-u*u),
-                 (.25*sin(k*6),u*1.88+.19,1.81-u*u*1.22+.19*sin(k*3)),.036,1.05)
+                 (.25*sin(k*6),u*1.42+.19,1.68-u*u*.94+.19*sin(k*3)),.036,1.05)
     return result
 
 def transplant(original,i,j):

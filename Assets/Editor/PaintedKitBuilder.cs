@@ -85,6 +85,17 @@ static class PaintedKitBuilder
             return default;
         }
         var regions = BakeMap(id,uv,tris,points,Zone);
+        // Rest-space coordinates survive skinning and facial blend shapes. Encode only the front of the head.
+        Color32 FaceUV(Vector3 p)
+        {
+            float x=p.x-(frat?.006f:0);
+            float y=eyeY+tilt*p.x-p.y;
+            if (Mathf.Abs(x)>.117f || y<-.06f || y>.17f || p.z<-.015f) return default;
+            float half=denim?.065f:.086f;
+            float mouth=frat?.087f:denim?.058f:.075f;
+            return new Color(.5f+x/(4*half),.22f+y/(3*mouth),Mathf.InverseLerp(-.012f,.051f,p.z),1);
+        }
+        var faceMap=BakeMap(id+"Face",uv,tris,points,FaceUV);
         string asset = Folder+id+".asset";
         var kit = AssetDatabase.LoadAssetAtPath<PaintedKit>(asset);
         if (!kit)
@@ -107,6 +118,7 @@ static class PaintedKitBuilder
         kit.body=Add(new Material(shader),id+" Paint");
         kit.body.SetTexture("_BaseMap",skin.sharedMaterial.GetTexture("_BaseMap"));
         kit.body.SetTexture("_Regions",regions);
+        kit.body.SetTexture("_FaceMap",faceMap);
         var palette=Add(new Texture2D(Pigments.Length,1,TextureFormat.RGBA32,false),"Pigments");
         palette.filterMode=FilterMode.Point;
         palette.wrapMode=TextureWrapMode.Clamp;

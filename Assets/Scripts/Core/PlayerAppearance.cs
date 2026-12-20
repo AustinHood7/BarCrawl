@@ -3,7 +3,7 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>What the wardrobe can change. Colour slots index a palette owned by the character.</summary>
-public enum AppearanceSlot : byte { Body, Skin, Hair, HairColor, Top, TopColor, Bottom, BottomColor, Shoes, Hat, Glasses, Accessory, Eyes, Jacket, Face }
+public enum AppearanceSlot : byte { Body, Skin, Hair, HairColor, Top, TopColor, Bottom, BottomColor, Shoes, Hat, Glasses, Accessory, Eyes, Jacket, Face, Beard, Stubble, Marks }
 
 /// <summary>
 /// A player's look: one option index per <see cref="AppearanceSlot"/>. Chosen by the owner in the wardrobe,
@@ -14,10 +14,10 @@ public enum AppearanceSlot : byte { Body, Skin, Hair, HairColor, Top, TopColor, 
 [Serializable]
 public struct PlayerAppearance : INetworkSerializable, IEquatable<PlayerAppearance>
 {
-    public const int SlotCount = 15;
+    public const int SlotCount = 18;
     const string PrefsKey = "BarCrawl.Appearance";
 
-    public byte body, skin, hair, hairColor, top, topColor, bottom, bottomColor, shoes, hat, glasses, accessory, eyes, jacket, face;
+    public byte body, skin, hair, hairColor, top, topColor, bottom, bottomColor, shoes, hat, glasses, accessory, eyes, jacket, face, beard, stubble, marks;
     /// <summary>False until the owner has written a real appearance (lets the character keep its default look).</summary>
     public bool valid;
 
@@ -25,7 +25,8 @@ public struct PlayerAppearance : INetworkSerializable, IEquatable<PlayerAppearan
     {
         AppearanceSlot.Body => body, AppearanceSlot.Skin => skin, AppearanceSlot.Hair => hair, AppearanceSlot.HairColor => hairColor,
         AppearanceSlot.Top => top, AppearanceSlot.TopColor => topColor, AppearanceSlot.Bottom => bottom, AppearanceSlot.BottomColor => bottomColor,
-        AppearanceSlot.Shoes => shoes, AppearanceSlot.Hat => hat, AppearanceSlot.Glasses => glasses, AppearanceSlot.Eyes => eyes, AppearanceSlot.Jacket => jacket, AppearanceSlot.Face => face, _ => accessory,
+        AppearanceSlot.Shoes => shoes, AppearanceSlot.Hat => hat, AppearanceSlot.Glasses => glasses, AppearanceSlot.Eyes => eyes, AppearanceSlot.Jacket => jacket, AppearanceSlot.Face => face,
+        AppearanceSlot.Beard => beard, AppearanceSlot.Stubble => stubble, AppearanceSlot.Marks => marks, _ => accessory,
     };
 
     public void Set(AppearanceSlot s, int v)
@@ -45,6 +46,9 @@ public struct PlayerAppearance : INetworkSerializable, IEquatable<PlayerAppearan
             case AppearanceSlot.Hat: hat = b; break;
             case AppearanceSlot.Glasses: glasses = b; break;
             case AppearanceSlot.Jacket: jacket = b; break;
+            case AppearanceSlot.Beard: beard = b; break;
+            case AppearanceSlot.Stubble: stubble = b; break;
+            case AppearanceSlot.Marks: marks = b; break;
             case AppearanceSlot.Face: face = b; break;
             case AppearanceSlot.Eyes: eyes = b; break;
             default: accessory = b; break;
@@ -65,7 +69,7 @@ public struct PlayerAppearance : INetworkSerializable, IEquatable<PlayerAppearan
     {
         string s = PlayerPrefs.GetString(PrefsKey, "");
         var parts = s.Split(',');
-        if (parts.Length != 12 && parts.Length != 13 && parts.Length != SlotCount) return new PlayerAppearance { valid = true };
+        if (parts.Length != 12 && parts.Length != 13 && parts.Length != 15 && parts.Length != SlotCount) return new PlayerAppearance { valid = true };
         var a = new PlayerAppearance { valid = true };
         for (int i = 0; i < parts.Length; i++) a.Set((AppearanceSlot)i, int.TryParse(parts[i], out int v) ? v : 0);
         return a;
@@ -84,7 +88,8 @@ public struct PlayerAppearance : INetworkSerializable, IEquatable<PlayerAppearan
         s.SerializeValue(ref body); s.SerializeValue(ref skin); s.SerializeValue(ref hair); s.SerializeValue(ref hairColor);
         s.SerializeValue(ref top); s.SerializeValue(ref topColor); s.SerializeValue(ref bottom); s.SerializeValue(ref bottomColor);
         s.SerializeValue(ref shoes); s.SerializeValue(ref hat); s.SerializeValue(ref glasses); s.SerializeValue(ref accessory);
-        s.SerializeValue(ref eyes); s.SerializeValue(ref jacket); s.SerializeValue(ref face); s.SerializeValue(ref valid);
+        s.SerializeValue(ref eyes); s.SerializeValue(ref jacket); s.SerializeValue(ref face);
+        s.SerializeValue(ref beard); s.SerializeValue(ref stubble); s.SerializeValue(ref marks); s.SerializeValue(ref valid);
     }
 
     public bool Equals(PlayerAppearance o)

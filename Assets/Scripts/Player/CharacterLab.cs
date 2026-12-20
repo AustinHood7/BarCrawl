@@ -53,10 +53,10 @@ public class CharacterLab : MonoBehaviour
     static readonly string[] Lights={"Studio","Bar neon","Side light"};
     static readonly string[] Frames={"Full body","Face","Waist","Feet"};
     static readonly AppearanceSlot[] Slots={AppearanceSlot.Body,AppearanceSlot.Face,AppearanceSlot.Eyes,
-        AppearanceSlot.Hair,AppearanceSlot.HairColor,AppearanceSlot.Hat,AppearanceSlot.Glasses,
+        AppearanceSlot.Hair,AppearanceSlot.HairColor,AppearanceSlot.Beard,AppearanceSlot.Stubble,AppearanceSlot.Marks,AppearanceSlot.Hat,AppearanceSlot.Glasses,
         AppearanceSlot.Accessory,AppearanceSlot.Jacket,AppearanceSlot.Top,AppearanceSlot.TopColor,AppearanceSlot.Bottom,
         AppearanceSlot.BottomColor,AppearanceSlot.Shoes};
-    static readonly string[] Labels={"Build","Face","Eyes","Hair","Hair dye","Hat","Glasses","Neck","Shirt","Fabric","Top dye","Legwear","Leg dye","Shoes"};
+    static readonly string[] Labels={"Build","Face","Eyes","Hair","Hair dye","Facial hair","Stubble","Marks","Hat","Glasses","Neck","Shirt","Fabric","Top dye","Legwear","Leg dye","Shoes"};
     public int model, motion, lighting, framing;
     public float yaw, phase;
     public bool paused, fallen;
@@ -174,7 +174,7 @@ public class CharacterLab : MonoBehaviour
         lens.transform.position=center-lens.transform.forward*4;
     }
 
-    float PanelWidth=>Mathf.Min(Screen.width*.48f,330*Screen.height/660f);
+    float PanelWidth=>Mathf.Min(Screen.width*.48f,330*Screen.height/720f);
     void OnGUI()
     {
         if(!lens)return;

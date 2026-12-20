@@ -178,6 +178,14 @@ public static class PaintedWardrobeStudio
                     Shoot("collection",0,1.465f,.97f);
                     Shoot("outfit",0,.95f,2f);
                     Shoot("reverse",-36,.95f,2f);
+                    for(byte style=0;style<=4;style++)
+                    {
+                        outfit.Apply(new PlayerAppearance {valid=true, hair=(byte)(n+1), jacket=1,
+                            beard=(byte)(style%4),stubble=(byte)(style==4?2:style==2?1:0),marks=style});
+                        Refresh();
+                        Shoot("detail"+style,0,1.55f,.64f);
+                        Shoot("angle"+style,-37,1.55f,.68f);
+                    }
                     foreach (var fit in baked) Object.DestroyImmediate(fit);
                 }
                 Object.DestroyImmediate(go);
