@@ -55,6 +55,17 @@ public sealed class DiveReview : MonoBehaviour
             yield break;
         }
         var night = NightManager.Instance;
+        // Inspect the actual host spawn before the fixed-seed review overrides it.
+        yield return new WaitForSecondsRealtime(1.5f);
+        var opening = CityGenerator.Instance;
+        var player = NetworkPlayer.Local.Controller.transform;
+        Vector3 delta = opening.MeetingDoor.InverseTransformPoint(player.position);
+        float facing = Vector3.Dot(player.forward, -opening.MeetingDoor.forward);
+        Debug.Log($"DiveReview opening {opening.MeetingBarName} seed={night.Night.Seed} door offset={delta} facing={facing:F2}");
+        if (opening.MeetingBarName != "THE DIVE" || Mathf.Abs(delta.x) > .4f || Mathf.Abs(delta.z-1.25f) > .4f || facing < .9f)
+            Debug.LogError("DiveReview host did not spawn facing The Dive on the sidewalk");
+        ScreenCapture.CaptureScreenshot("Logs/dive-spawn.png");
+        yield return new WaitForSecondsRealtime(.4f);
         var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
         var n = night.Night;
         n.Seed = 12345; n.Theme = 0;

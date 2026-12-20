@@ -2,6 +2,12 @@
 
 This pass is for Brooklyn’s meeting venue, THE DIVE. The regular crawl destination called DIVE and the other meeting venues keep their layouts. The facade, door and taxi stay put. A 4.5 m rear addition leaves space for a pool table and jukebox. The narrowest fallback lots omit those two large pieces. The counter and order point move back together. The central route stays open.
 
+## Opening spawn
+
+Play Solo and new hosted sessions open in the theme with THE DIVE as its meeting bar, with a fresh layout seed. If that theme is absent, the original random selection applies. City rerolls and later nights keep their existing rules. At The Dive, the first player faces the entrance from the sidewalk 2.45 m outside the facade. The other three slots sit alongside. The taxi remains on the ring road.
+
+The host sends the existing night state and assigns slots through the normal connection and teleport paths. Late joiners claim the lowest free slot and disconnects release it. Movement stays owner-controlled. Dive Review captures the actual opening in Logs/dive-spawn.png before changing seeds.
+
 ## Crowd
 
 The city generator creates up to ten pedestrian spots. Groups 200 and 201 are the pool and dancing groups. The original front tables use paired conversation partners and group 100 faces the bartender. Dancing, gesturing and sipping use local humanoid bone rotations. The pint is cosmetic. Reactions, fights, ragdolls and the walk home take priority. A few single-mesh outfits repeat in exchange for fewer draws. The pool balls, jukebox and sconces are scenic props.

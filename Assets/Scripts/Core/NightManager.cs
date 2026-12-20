@@ -134,7 +134,18 @@ public class NightManager : NetworkBehaviour
         {
             NetworkManager.OnClientDisconnectCallback += ServerOnClientDisconnected;
             NetworkManager.OnClientConnectedCallback += ServerOnClientConnected;
-            if (useGeneratedCity) _night.Value = MakeNight(1, -1);
+            if (useGeneratedCity)
+            {
+                // The opening venue follows its theme even if the preset order changes.
+                int opening = -1;
+                for (int i = 0; city && i < city.ThemeCount; i++)
+                    if (city.GetTheme(i)?.meetingBarName == "THE DIVE")
+                    {
+                        opening = i;
+                        break;
+                    }
+                _night.Value = MakeNight(1, opening);
+            }
         }
         GenerateCityIfNeeded();
         ApplyPhase(_phase.Value);

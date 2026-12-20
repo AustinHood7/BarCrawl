@@ -300,7 +300,15 @@ public partial class CityGenerator : MonoBehaviour
         {
             var t = new GameObject($"Spawn_{i}").transform;
             t.SetParent(spawnGroup, false);
-            t.localPosition = spawnCenter - inward * 1.5f + across * (i - 1.5f) * 1.5f + Vector3.up * 1.05f;
+            if (MeetingDoor && MeetingBarName == "THE DIVE")
+            {
+                // MeetingDoor is 1.2 m outside the facade. Stay on the 3 m sidewalk,
+                // behind the regulars, with slot zero directly opposite the opening.
+                float lateral = i switch { 1 => -1f, 2 => 1f, 3 => 2f, _ => 0f };
+                t.position = MeetingDoor.TransformPoint(lateral, .05f, 1.25f);
+            }
+            else
+                t.localPosition = spawnCenter - inward * 1.5f + across * (i - 1.5f) * 1.5f + Vector3.up * 1.05f;
             // Face the meeting bar: the taxi drops you right at its door.
             Vector3 face = inward;
             if (MeetingDoor != null) { face = _root.InverseTransformPoint(MeetingDoor.position) - t.localPosition; face.y = 0f; }
