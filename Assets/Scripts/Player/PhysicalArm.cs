@@ -97,7 +97,7 @@ internal sealed class PhysicalArm
         if (Orbit > 0f)
         {
             Vector3 local = Quaternion.Inverse(frame) * (Goal - socket);
-            socket += frame * new Vector3(side * 0.075f, local.y * 0.24f, -0.055f) * Orbit;
+            socket += frame * new Vector3(side * 0.065f, local.y * 0.12f, local.z * 0.10f) * Orbit;
         }
         // Shoulder protraction gives a little more reach without lengthening the bones.
         Vector3 offset = Goal - socket;
@@ -159,13 +159,15 @@ internal sealed class PhysicalArm
         // Finite motor force lets a wall pin the wrist and turn the elbow.
         if (Tuning != null && fist.mass != Tuning.mass) fist.mass = Tuning.mass;
         // Scale spring and damping together to shorten response without extra bounce.
-        float rate = 1f + 0.24f * Spin;
+        float rate = 1f + 0.24f * Spin + 0.24f * Orbit;
         Vector3 drive = (Goal - Position) * (Tuning?.spring ?? 540f) * rate * rate
             - (Velocity - velocity) * (Tuning?.damping ?? 28f) * rate;
         if (Tuning != null) drive *= 0.65f / Tuning.mass;
         fist.AddForce(Vector3.ClampMagnitude(drive, 135f * rate * rate * (1f - 0.25f * drunk)), ForceMode.Acceleration);
         Vector3 bend = (Bend(socket, frame) - Elbow) * (165f + 130f * (Tuning?.assist ?? 0f)) - (lower.GetPointVelocity(Elbow) - velocity) * 9f;
-        upper.AddForceAtPosition(Vector3.ClampMagnitude(bend, 55f), Elbow, ForceMode.Acceleration);
+        // Drive the upper arm around the socket, too. Keep both motors force limited.
+        bend *= 1f + Orbit;
+        upper.AddForceAtPosition(Vector3.ClampMagnitude(bend, 55f + 50f * Orbit), Elbow, ForceMode.Acceleration);
     }
 
     public void Lower() { if (Active) root.SetActive(false); }

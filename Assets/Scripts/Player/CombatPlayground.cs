@@ -445,6 +445,35 @@ public sealed class CombatPlayground : MonoBehaviour
     }
 
     // Drive the same sprint edges, movement and hand deltas used in play.
+    // The chase camera foreshortens a shoulder circle. Review the same four phases in profile.
+    void CaptureProfile(int phase)
+    {
+        var camera = new GameObject("Windup profile").AddComponent<Camera>();
+        var rt = RenderTexture.GetTemporary(480, 540, 24);
+        var previous = RenderTexture.active;
+        var image = new Texture2D(480, 540, TextureFormat.RGB24, false);
+        try
+        {
+            Vector3 centre = player.transform.position + Vector3.up * 0.28f;
+            camera.transform.position = centre + new Vector3(3.1f, 0.15f, -0.5f);
+            camera.transform.LookAt(centre);
+            camera.fieldOfView = 51f;
+            camera.targetTexture = rt;
+            camera.Render();
+            RenderTexture.active = rt;
+            image.ReadPixels(new Rect(0, 0, 480, 540), 0, 0);
+            System.IO.File.WriteAllBytes($"Logs/lab-profile{phase}.png", image.EncodeToPNG());
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            camera.targetTexture = null;
+            RenderTexture.ReleaseTemporary(rt);
+            Destroy(image);
+            Destroy(camera.gameObject);
+        }
+    }
+
     IEnumerator MissCheck()
     {
         var pc = player.Controller;
@@ -457,14 +486,24 @@ public sealed class CombatPlayground : MonoBehaviour
             int before = combat.SpinMisses;
             input.RightPunchOverride = true;
             yield return new WaitForSeconds(0.25f);
-            bool captured = false;
+            int capture = 0;
+            Bounds arc = new Bounds();
+            bool measured = false;
             Vector2 prev = Vector2.zero;
             for (float t = 0; t < 1.8f; t += Time.deltaTime)
             {
-                if (!captured && t > 1.14f)
+                if (t > 0.9f)
                 {
-                    ScreenCapture.CaptureScreenshot($"Logs/lab-wheel{before}.png");
-                    captured = true;
+                    Vector3 wrist = pc.transform.InverseTransformPoint(combat.FistWorld);
+                    if (!measured) { arc = new Bounds(wrist, Vector3.zero); measured = true; }
+                    arc.Encapsulate(wrist);
+                }
+                if (capture < 4 && t > 1.14f + 0.2f * capture)
+                {
+                    string suffix = capture == 0 ? "" : "-" + capture;
+                    ScreenCapture.CaptureScreenshot($"Logs/lab-wheel{before}{suffix}.png");
+                    if (before == 1) CaptureProfile(capture);
+                    capture++;
                 }
                 float angle = t * 4f * Mathf.PI / 1.8f;
                 Vector2 point = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 17f;
@@ -472,6 +511,9 @@ public sealed class CombatPlayground : MonoBehaviour
                 prev = point;
                 yield return null;
             }
+            Debug.Log($"Windup arc min={arc.min} max={arc.max}");
+            if (arc.min.z > -0.42f || arc.max.z < 0.42f || arc.size.y < 1.2f)
+            { Fail("Incomplete shoulder circle"); yield break; }
             if (combat.SpinMisses != before) { Fail("Circling counted as miss"); yield break; }
             float start = pc.transform.position.z;
             yield return Drag(-46f,0.18f);

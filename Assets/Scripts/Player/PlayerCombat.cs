@@ -860,10 +860,12 @@ public class PlayerCombat : MonoBehaviour
         }
         if (orbit > 0f && (side > 0f) == _right)
         {
-            // Map the drawn circle onto a tilted wheel, rolling back on the outside.
-            Vector2 rim = Vector2.ClampMagnitude(new Vector2(x, y) * 1.8f, 1f);
-            Vector3 wheel = new Vector3(0.29f + rim.x * 0.29f, -0.075f + rim.y * 0.44f,
-                0.555f - rim.x * 0.145f);
+            // The tangent of the player's loop gives a radius even for off-centre circles.
+            // Outward travel rolls back, upward travel lifts the entire arm overhead.
+            Vector2 radius = new Vector2(spinHeading.y, -spinHeading.x).normalized * Mathf.Sign(spinDegrees);
+            float back = radius.x * side;
+            Vector3 wheel = new Vector3(0.43f + 0.10f * back,
+                -0.225f + 0.89f * radius.y, 0.03f - 0.88f * back);
             target = Vector3.Lerp(target, wheel, orbit);
         }
         return Mirror(target, side);
