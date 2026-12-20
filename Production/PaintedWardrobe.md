@@ -2,6 +2,14 @@
 
 Press **C** during a city briefing or on the results screen. **Face / Full outfit** changes framing. The arrows save immediately. **Done** or C closes the wardrobe. Hats use the cropped scalp. Changing the hair removes the hat. The first entry of every row returns that feature to its native state.
 
+## Character lab
+
+In Edit Mode choose **BarCrawl → Art → Character lab**. Stop Play Mode to return to the previous scene. All controls operate on a local preview. No player saves, network state, late join or disconnect logic are involved. Denim and Bomber need their corresponding NPC prefabs in Assets/Resources/NPC.
+
+Garment indices are relative to the selected model. Use the named selectors to compare a specific cut. Pause and scrub a pose, then change lighting or framing and orbit around the seam. **Ragdoll** applies a sideways shove using the game physics and an invisible floor. **Stand up** rebuilds the pose. Shuffle starts at seed 12345.
+
+For the nape check use Frat21, Bouncer, Square jaw, Quiff and Denim shirt. Choose Drunk Walk, pause at 32%, select Face and orbit roughly 65 degrees left. Inspect behind both ears and the collar again from the opposite side. Repeat with Denim and Bomber.
+
 ## Current collection
 
 Frat21, Denim and Bomber retain their own skeletons, hands and default heads. Each can wear all three shirts, legwear sets and shoes independently. Shirt fabric and dyes are separate from the shirt cut. Each head offers all eight cuts. The three original styles are the backward cap, waves and high fade. The additional styles are quiff, knot, buzz, mohawk and curls. The backward cap is part of its hairstyle. Wire frames, shades, a bandana and a chain are bone attachments. The bartender retains his uniform.

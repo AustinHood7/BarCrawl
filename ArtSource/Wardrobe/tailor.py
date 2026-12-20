@@ -287,9 +287,31 @@ def transplant(original,i,j):
         result.append(face)
     return result
 
+def nape(j,skin):
+    # Inner neck beneath the cropped scalp. Sample each wearer's painted jaw.
+    target=Vector((.044,-.084,eye[j]-.082))
+    _,uv,_=min((vertex for poly in skin for vertex in poly),
+               key=lambda v:(v[0]-target).length_squared)
+    last=None
+    r=(.069,.049,.061)[j]
+    for h,center,width,head in ((-.024,.014,.78,0),(.009,.018,.88,.06),
+                                (.044,.024,.80,.49),(.082,.023,.82,.95),(.108,.019,.68,1)):
+        row=[]
+        for k in range(17):
+            t=pi*k/16
+            pos=Vector((r*width*cos(t),center+r*width*sin(t),neck[j]+h))
+            row.append((pos,uv,{'Head':head,'Neck':1-head}))
+        if last:
+            for k in range(16):
+                yield [last[k],last[k+1],row[k+1],row[k]]
+        last=row
+
 def build(ob,j,i,part,polys,label):
     points=[];lookup={};uvs=[];faces=[];weights=[]
-    for poly in polys:
+    count=len(polys)
+    if part=='Skin':
+        polys=polys+list(nape(j,polys))
+    for number,poly in enumerate(polys):
         if len(poly)<3:continue
         face=[];st=[]
         center=sum((v for v,_,_ in poly),Vector())/len(poly)
@@ -298,7 +320,7 @@ def build(ob,j,i,part,polys,label):
                 (a<(.057,.052,.059)[i] and center.z>(1.26,1.32,1.376)[i] and center.y<.052))) or (
                 part=="Bottom" and i==0 and .373<center.z<.651)
         for v,uv,w in poly:
-            p,groups=tailor(v,w,i,j,part) if part not in ('Hair','Borrowed') else (v,w)
+            p,groups=tailor(v,w,i,j,part) if number<count and part not in ('Hair','Borrowed') else (v,w)
             key=tuple(round(n,6) for n in p)
             if key not in lookup:
                 lookup[key]=len(points)
