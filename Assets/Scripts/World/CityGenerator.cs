@@ -350,6 +350,7 @@ public partial class CityGenerator : MonoBehaviour
         Home = null;
         MeetingOrderPoint = MeetingDoor = null;
         MeetingBarName = "";
+        PintMaterial = null;
         _meetingLot = null;
         _glass.Clear();
         _subCache.Clear();
@@ -959,13 +960,17 @@ public partial class CityGenerator : MonoBehaviour
         MeetingBarName = string.IsNullOrEmpty(Theme.meetingBarName) ? "THE LOCAL" : Theme.meetingBarName;
 
         // Hollow out the ground floor: replace the full-height block with a shell + a solid block above.
+        bool dive = MeetingBarName == "THE DIVE";
+        // The boundary row faces into town. Only the ground floor annex extends out of town.
+        if (dive) depth += 4.5f;
         if (lot.lowerWall != null)
         {
             _static.Remove(lot.lowerWall);
             DestroyImmediate(lot.lowerWall);
-            lot.lowerWall = WallBlock(row, x0, x1, H, lot.frontTop, -depth, 0f, lot.wall);
+            lot.lowerWall = WallBlock(row, x0, x1, H, lot.frontTop, -lot.depth, 0f, lot.wall);
         }
-        Material wall = lot.wall;
+        Material wall = dive ? Mat(new Color(.46f,.24f,.19f),.16f,null,"Tex_Brick",2f) : lot.wall;
+        if (dive) WallBlock(row, x0, x1, H, H+.15f, -depth, -lot.depth, wall);
         WallBlock(row, x0, x1, 0f, H, -depth, -depth + t, wall);                 // back
         WallBlock(row, x0, x0 + t, 0f, H, -depth, 0f, wall);                      // sides
         WallBlock(row, x1 - t, x1, 0f, H, -depth, 0f, wall);
@@ -993,7 +998,7 @@ public partial class CityGenerator : MonoBehaviour
 
         // Bar counter across the back, back bar against the wall, bartender between them.
         float inner = lot.w - 2f * t;
-        float L = Mathf.Clamp(inner - 1.6f, 2f, 4f);
+        float L = Mathf.Clamp(inner - 1.6f, 2f, dive ? 5.6f : 4f);
         float counterZ = -depth + 2.3f;
         Material wood = Mat(new Color(0.42f, 0.26f, 0.14f), 0.55f), woodDark = Mat(new Color(0.16f, 0.09f, 0.05f), 0.45f);
         Material chrome = Mat(new Color(0.6f, 0.6f, 0.62f), 0.9f), metal = Mat(new Color(0.12f, 0.12f, 0.13f), 0.6f);
@@ -1021,7 +1026,7 @@ public partial class CityGenerator : MonoBehaviour
         KitAt(row, "Int_MenuBoard", boardPos, Face.Front, Vector3.one * 0.9f, furniture);
         MenuBoardText(row, boardPos + new Vector3(0f, 0f, 0.04f), new Vector2(1.3f, 0.82f));
 
-        int stools = Mathf.Max(2, Mathf.FloorToInt(L / 0.8f));
+        int stools = Mathf.Clamp(Mathf.FloorToInt(L / 0.8f), 2, 5);
         int variant = 0;
         var variants = Theme.stoolVariants;
         for (int i = 0; i < stools; i++)
@@ -1048,7 +1053,7 @@ public partial class CityGenerator : MonoBehaviour
         if (inner >= 6f)
             foreach (float tx in new[] { x0 + t + 1.2f, x1 - t - 1.2f })
             {
-                var at = new Vector3(tx, 0.03f, -2.4f);
+                var at = new Vector3(tx, 0.03f, dive ? -3.1f : -2.4f);
                 int g = _patronSpots.Count;
                 PatronSpot(row, at + new Vector3(-0.75f, 0f, 0f), Vector3.right, g);
                 PatronSpot(row, at + new Vector3(0.75f, 0f, 0f), Vector3.left, g);
@@ -1061,8 +1066,13 @@ public partial class CityGenerator : MonoBehaviour
         // Light: pendants over the counter, warm fill for the room, neon outside.
         for (int i = -1; i <= 1; i++)
             KitAt(row, "Int_Pendant", new Vector3(cx + i * L / 3f, H - 0.06f, counterZ), Face.Front, Vector3.one, furniture);
-        PointLight(row, "CounterLight", new Vector3(cx, H - 0.9f, counterZ + 0.4f), new Color(1f, 0.72f, 0.45f), 5f, 7f);
-        PointLight(row, "RoomLight", new Vector3(cx, H - 0.5f, -2.4f), new Color(1f, 0.62f, 0.38f), 3.5f, 7f);
+        if (dive)
+            DressDive(row, cx, inner, depth, counterZ, wood, woodDark, metal, bulb);
+        else
+        {
+            PointLight(row, "CounterLight", new Vector3(cx, H - 0.9f, counterZ + 0.4f), new Color(1f, 0.72f, 0.45f), 5f, 7f);
+            PointLight(row, "RoomLight", new Vector3(cx, H - 0.5f, -2.4f), new Color(1f, 0.62f, 0.38f), 3.5f, 7f);
+        }
         NeonSign(lot, cx, MeetingBarName, neon);
         lot.doorX = cx;
 

@@ -1,0 +1,15 @@
+# The Dive
+
+This pass is for Brooklyn’s meeting venue, THE DIVE. The regular crawl destination called DIVE and the other meeting venues keep their layouts. The facade, door and taxi stay put. A 4.5 m rear addition leaves space for a pool table and jukebox. The narrowest fallback lots omit those two large pieces. The counter and order point move back together. The central route stays open.
+
+## Crowd
+
+The city generator creates up to ten pedestrian spots. Groups 200 and 201 are the pool and dancing groups. The original front tables use paired conversation partners and group 100 faces the bartender. Dancing, gesturing and sipping use local humanoid bone rotations. The pint is cosmetic. Reactions, fights, ragdolls and the walk home take priority. A few single-mesh outfits repeat in exchange for fewer draws. The pool balls, jukebox and sconces are scenic props.
+
+Both peers must use the same build. City generation uses the synchronized seed and no extra layout random draws. The host resolves purchases and crowd reactions through existing systems. Local animation phases and pint poses are cosmetic. Late joiners regenerate the same spots, models and IDs from the existing city state. No new RPC, spawned network object or disconnect cleanup is needed. Room props, lights and patrons belong to the generated hierarchy and are discarded on reroll.
+
+## Review
+
+With saved Night_Greybox open in Edit Mode, run **BarCrawl → Test → Dive Review**. This starts a local solo host, loads Brooklyn 12345, checks first- and third-person views, tests the door-to-counter navigation path and orders one beer, then rerolls Brooklyn 7654. Check Editor.log for DiveReview, PathComplete, one completed order and the final completion line. Look at Logs/dive-*.png for sightlines and compare the two dance frames. Run the Pedestrian Play Test separately.
+
+The review collects four seconds of unscaled frame deltas per view after settling, plus editor batches and triangles. These are smoke checks. Editor activity, frame pacing and the changing street crowd introduce noise. For release profiling use the longer development build routes in the studio guide. Six short-range shadowless lights share the city budget. Decorative bulbs use emission. The room is roofed, so patrons skip outdoor shadow casting. Pose updates skip invisible or busy characters.

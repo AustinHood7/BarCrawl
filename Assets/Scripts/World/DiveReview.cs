@@ -1,0 +1,149 @@
+#if UNITY_EDITOR
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using UnityEditor;
+using UnityEngine;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+
+[InitializeOnLoad]
+public sealed class DiveReview : MonoBehaviour
+{
+    const string Key = "BarCrawl.DiveReview";
+    static DiveReview()
+    {
+        EditorApplication.playModeStateChanged += state =>
+        {
+            if (state == PlayModeStateChange.EnteredPlayMode && SessionState.GetBool(Key,false))
+            {
+                SessionState.SetBool(Key,false);
+                new GameObject("DiveReview").AddComponent<DiveReview>();
+            }
+        };
+    }
+
+    [MenuItem("BarCrawl/Test/Dive Review")]
+    static void Run()
+    {
+        var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+        if (EditorApplication.isPlaying || scene.isDirty || scene.path != "Assets/Scenes/Night_Greybox.unity") return;
+        SessionState.SetBool(Key,true);
+        EditorApplication.EnterPlaymode();
+    }
+
+    bool restore;
+    bool original;
+    ThirdPersonCamera view;
+    void OnDisable()
+    {
+        if (restore && view) view.FirstPerson = original;
+    }
+
+    IEnumerator Start()
+    {
+        yield return new WaitForSecondsRealtime(2);
+        var nm = NetworkManager.Singleton;
+        nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1",7777,"127.0.0.1");
+        nm.StartHost();
+        float deadline = Time.realtimeSinceStartup + 60;
+        while ((!NetworkPlayer.Local || !CityGenerator.Instance || !CityGenerator.Instance.MeetingDoor) && Time.realtimeSinceStartup < deadline) yield return null;
+        if (!NetworkPlayer.Local || !CityGenerator.Instance || !CityGenerator.Instance.MeetingDoor)
+        {
+            Debug.LogError("DiveReview failed to start a local city");
+            EditorApplication.ExitPlaymode();
+            yield break;
+        }
+        var night = NightManager.Instance;
+        var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
+        var n = night.Night;
+        n.Seed = 12345; n.Theme = 0;
+        state.Value = n;
+        yield return new WaitForSecondsRealtime(3);
+        var city = CityGenerator.Instance;
+        var door = city.MeetingDoor;
+        var pc = NetworkPlayer.Local.Controller;
+        view = FindAnyObjectByType<ThirdPersonCamera>();
+        original = view.FirstPerson;
+        restore = true;
+        var lot = typeof(CityGenerator).GetField("_meetingLot",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(city);
+        Debug.Log($"DiveReview {city.Theme.name} {city.MeetingBarName} width={lot.GetType().GetField("w").GetValue(lot)} spots={city.PatronSpots.Count} {Screen.width}x{Screen.height}");
+        night.StartRun();
+        for (int i=0;i<4;i++)
+        {
+            view.FirstPerson = i != 2;
+            Vector3 pos = door.position - Vector3.up * .92f - door.forward * (i==0 ? 2.3f : i==1 ? 5.5f : i==2 ? 6.6f : 0);
+            if (i==3) pos = city.MeetingOrderPoint.position + door.forward * 1.55f - Vector3.up * .92f;
+            pc.Teleport(pos, Quaternion.LookRotation(-door.forward));
+            yield return new WaitForSecondsRealtime(1.5f);
+            ScreenCapture.CaptureScreenshot($"Logs/dive-{i}.png");
+            if (i==3) Debug.Log($"DiveReview order in range={BartenderNPC.LocalInRange != null}");
+            if (i==0)
+            {
+                var totals = new Dictionary<string,int>();
+                foreach (var sk in FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None))
+                {
+                    if (!sk.isVisible || !sk.sharedMesh) continue;
+                    var tag = sk.GetComponentInParent<DivePatron>() ? "guests" : "other";
+                    totals.TryGetValue(tag,out int v);
+                    totals[tag] = v + sk.sharedMesh.vertexCount;
+                }
+                foreach(var pair in totals) Debug.Log($"DiveReview visible {pair.Key} vertices={pair.Value}");
+            }
+            yield return new WaitForSecondsRealtime(.45f);
+            var frames = new List<float>(1200);
+            double batches=0, tris=0;
+            float end = Time.realtimeSinceStartup + 4;
+            while (Time.realtimeSinceStartup < end)
+            {
+                frames.Add(Time.unscaledDeltaTime*1000);
+                batches += UnityStats.batches; tris += UnityStats.triangles;
+                yield return null;
+            }
+            frames.Sort();
+            int count = frames.Count;
+            Debug.Log($"DiveReview {i} median={frames[count/2]:F2} p95={frames[count*95/100]:F2} ms batches={batches/count:F0} triangles={tris/count:F0}");
+        }
+        var path = new UnityEngine.AI.NavMeshPath();
+        var a = door.position - .96f*Vector3.up;
+        var b = city.MeetingOrderPoint.position - .96f*Vector3.up + door.forward*1.1f;
+        UnityEngine.AI.NavMesh.CalculatePath(a,b,UnityEngine.AI.NavMesh.AllAreas,path);
+        Debug.Log($"DiveReview navigation {path.status}");
+        view.FirstPerson = true;
+        pc.Teleport(b+Vector3.up*.05f,Quaternion.LookRotation(door.forward));
+        yield return new WaitForSecondsRealtime(1.5f);
+        ScreenCapture.CaptureScreenshot("Logs/dive-reverse.png");
+        yield return new WaitForSecondsRealtime(.5f);
+        int sales = 0;
+        void Bought(ulong buyer, DrinkType drink, int venue)
+        {
+            if (venue == NightManager.MeetingVenue) sales++;
+        }
+        night.Purchased += Bought;
+        night.RequestBuy(Drinks.Menu[0],NightManager.MeetingVenue);
+        yield return new WaitForSecondsRealtime(.5f);
+        night.Purchased -= Bought;
+        Debug.Log($"DiveReview completed orders={sales}");
+        pc.Teleport(a-door.forward*7.7f+Vector3.up*.06f,Quaternion.LookRotation(-door.right));
+        yield return new WaitForSecondsRealtime(1f);
+        ScreenCapture.CaptureScreenshot("Logs/dive-dancing.png");
+        yield return new WaitForSecondsRealtime(.7f);
+        ScreenCapture.CaptureScreenshot("Logs/dive-dancing2.png");
+        yield return new WaitForSecondsRealtime(.5f);
+        n.Seed = 7654;
+        state.Value = n;
+        yield return new WaitForSecondsRealtime(3);
+        door = city.MeetingDoor;
+        pc.Teleport(door.position - Vector3.up*.92f - door.forward*2.3f,Quaternion.LookRotation(-door.forward));
+        yield return new WaitForSecondsRealtime(1.5f);
+        ScreenCapture.CaptureScreenshot("Logs/dive-7654.png");
+        yield return new WaitForSecondsRealtime(.5f);
+        Debug.Log($"DiveReview alternate spots={city.PatronSpots.Count}");
+        view.FirstPerson = original;
+        restore = false;
+        Debug.Log("DiveReview complete");
+        EditorApplication.ExitPlaymode();
+    }
+}
+
+#endif

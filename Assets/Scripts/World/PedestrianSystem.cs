@@ -149,7 +149,7 @@ public class PedestrianSystem : MonoBehaviour
     }
 
     /// <summary>One person, dressed from <paramref name="seed"/>. Root-local position, facing <paramref name="facing"/>.</summary>
-    (Transform t, Animator anim, PedestrianBody body) Spawn(int id, string name, int seed, Transform parent, Vector3 pos, Vector3 facing, float drunk, bool solid)
+    (Transform t, Animator anim, PedestrianBody body) Spawn(int id, string name, int seed, Transform parent, Vector3 pos, Vector3 facing, float drunk, bool solid, GameObject nativeOutfit = null)
     {
         var tpl = Template();
         if (tpl == null) return (null, null, null);
@@ -158,7 +158,7 @@ public class PedestrianSystem : MonoBehaviour
             var regular = Resources.Load<GameObject>("NPC/Regular");
             if (regular) tpl = regular;
         }
-        var go = Instantiate(tpl, parent, false);
+        var go = Instantiate(nativeOutfit ? nativeOutfit : tpl, parent, false);
         go.name = name;
         go.transform.localPosition = pos;
         go.transform.localRotation = Quaternion.LookRotation(facing.sqrMagnitude > 0.001f ? facing : Vector3.forward);
@@ -176,7 +176,7 @@ public class PedestrianSystem : MonoBehaviour
         var anim = go.GetComponentInChildren<Animator>();
         if (anim != null)
         {
-            PaintedOutfit.DressCrowd(anim, seed);
+            if (!nativeOutfit) PaintedOutfit.DressCrowd(anim, seed);
             anim.SetFloat(DrunkId, drunk);
             anim.SetFloat(SpeedId, 0f);
             anim.speed = 0.9f + 0.2f * Hash01(seed, 3);
@@ -286,9 +286,19 @@ public class PedestrianSystem : MonoBehaviour
                 if (spot == null) continue;
                 int s = L.seed * 31 + 900 + id;
                 float drunk = 0.2f + 0.5f * Hash01(s, 1);
-                var (t, anim, body) = Spawn(10000 + id, $"Patron_{id}", s, spot.parent, spot.localPosition, spot.localRotation * Vector3.forward, drunk, true);
+                // Cycle original single-renderer models across the dance floor.
+                // Mix in the modular wardrobe at tables and around the pool table.
+                GameObject native = null;
+                if (city.MeetingBarName == "THE DIVE" && (group == 201 || id % 2 == 0 || group == 100))
+                {
+                    int model = (int)(((uint)id + (uint)L.seed) % 3);
+                    native = Resources.Load<GameObject>(model == 0 ? "NPC/Regular" : model == 1 ? "NPC/Denim" : "NPC/Bomber");
+                }
+                var (t, anim, body) = Spawn(10000 + id, $"Patron_{id}", s, spot.parent, spot.localPosition, spot.localRotation * Vector3.forward, drunk, true, native);
                 id++;
                 if (t == null) break;
+                if (city.MeetingBarName == "THE DIVE")
+                    DivePatron.Dress(anim, body, group, id, city.PintMaterial);
                 _idlers.Add(new Idler { t = t, anim = anim, head = Head(anim), group = 1000 + group, phase = Hash01(s, 2) * 10f, body = body });
             }
     }
