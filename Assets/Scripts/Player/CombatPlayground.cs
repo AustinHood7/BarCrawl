@@ -534,10 +534,17 @@ public sealed class CombatPlayground : MonoBehaviour
     IEnumerator JumpPunchCheck()
     {
         var pc = player.Controller;
-        foreach (bool right in new[] { true, false })
+        for (int attempt = 0; attempt < 5; attempt++)
         {
-            view.FirstPerson = right;
-            pc.Teleport(Origin + new Vector3(-2.8f,0.04f,-0.13f), Quaternion.identity);
+            bool miss = attempt >= 2;
+            bool right = attempt % 2 == 0;
+            float d = attempt == 4 ? 0.95f : attempt == 3 ? 0.6f : 0f;
+            view.FirstPerson = right && d == 0f;
+            drunk.SetSobriety(1f - d);
+            int before = combat.SupermanMisses;
+            string shot = miss ? "miss" + attempt : right.ToString();
+            Vector3 start = miss ? new Vector3(-5,0.04f,-4) : new Vector3(-2.8f,0.04f,-0.13f);
+            pc.Teleport(Origin + start, Quaternion.identity);
             yield return new WaitForSeconds(0.55f);
             input.RightPunchOverride = right;
             input.PunchOverride = !right;
@@ -553,7 +560,7 @@ public sealed class CombatPlayground : MonoBehaviour
             input.JumpOverride = true;
             yield return new WaitForSeconds(0.13f);
             Debug.Log($"Superman ready={combat.JumpPunchReady} available={pc.CanJumpPunch} airborne={!pc.IsGrounded} recovery={combat.RecoveryRemaining(right)}");
-            ScreenCapture.CaptureScreenshot($"Logs/superman-load-{right}.png");
+            ScreenCapture.CaptureScreenshot($"Logs/superman-load-{shot}.png");
             last = "";
             for (float t = 0; t < 0.15f; t += Time.deltaTime)
             {
@@ -562,15 +569,37 @@ public sealed class CombatPlayground : MonoBehaviour
             }
             input.LookDegreesOverride = Vector2.zero;
             yield return new WaitForSeconds(0.055f);
-            ScreenCapture.CaptureScreenshot($"Logs/superman-hit-{right}.png");
+            ScreenCapture.CaptureScreenshot($"Logs/superman-hit-{shot}.png");
             yield return new WaitForSeconds(0.085f);
             Debug.Log($"Superman right={right} swing={combat.LastHook} hit={last} z={pc.transform.position.z:F2}");
             input.RightPunchOverride = input.PunchOverride = false;
-            if (combat.LastHook != PlayerCombat.HookStyle.Superman || !last.StartsWith("Dummy") ||
+            if (miss)
+            {
+                yield return new WaitForSeconds(0.24f);
+                bool rag = pc.IsFallen && pc.FallRagdolls && player.GetComponentInChildren<CharacterRagdoll>().Active;
+                Debug.Log($"Superman miss d={d} count={combat.SupermanMisses-before} stagger={drunk.IsStaggering} rag={rag}");
+                ScreenCapture.CaptureScreenshot($"Logs/superman-{shot}.png");
+                if (combat.SupermanMisses != before + 1 || (d < 0.85f && pc.IsFallen) ||
+                    (d > 0.85f && !rag))
+                { Fail("Superman miss balance"); yield break; }
+                if (rag)
+                {
+                    yield return new WaitForSeconds(0.55f);
+                    ScreenCapture.CaptureScreenshot("Logs/superman-faceplant.png");
+                    if (pc.FallDirection.z < 0.7f) { Fail("Superman fall direction"); yield break; }
+                }
+                float until = Time.time + 9f;
+                while ((pc.IsFallen || pc.IsGettingUp) && Time.time < until) yield return null;
+                if (pc.IsFallen || pc.IsGettingUp) { Fail("Superman recovery"); yield break; }
+                yield return new WaitForSeconds(0.9f);
+                continue;
+            }
+            if (combat.SupermanMisses != before || combat.LastHook != PlayerCombat.HookStyle.Superman || !last.StartsWith("Dummy") ||
                 combat.LastContact != PlayerCombat.HookStyle.Superman)
             { Fail("Superman contact"); yield break; }
             yield return new WaitForSeconds(0.9f);
         }
+        drunk.SetSobriety(1f);
         view.FirstPerson = true;
     }
 
@@ -613,7 +642,8 @@ public sealed class CombatPlayground : MonoBehaviour
         yield return new WaitForSeconds(0.12f);
         yield return Drag(-40,0.15f);
         Debug.Log($"Playground airborne swing {combat.LastHook}, y={pc.transform.position.y:F2}");
-        if (combat.LastHook != PlayerCombat.HookStyle.Jumping) { Fail("Air attack"); yield break; }
+        if (combat.LastHook != PlayerCombat.HookStyle.Jumping || combat.SupermanMisses != 3)
+        { Fail("Air attack"); yield break; }
         input.RightPunchOverride = false;
         yield return new WaitForSeconds(1);
 

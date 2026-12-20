@@ -315,7 +315,8 @@ public class PlayerCombat : MonoBehaviour
     float highPoint;
     bool Diving => _armed && LastHook == HookStyle.Superman;
     public bool JumpPunchReady => cocked && _pc.CanJumpPunch;
-    bool committedSpin;
+    bool committedSpin, committedDive;
+    public int SupermanMisses { get; private set; }
     Vector3 carryDirection;
     public int SpinMisses { get; private set; }
     public float SpinCharge => Mathf.InverseLerp(210f, 690f, Mathf.Abs(spinDegrees));
@@ -414,7 +415,9 @@ public class PlayerCombat : MonoBehaviour
         if (!LegacyGuardDrill && JumpPunchReady && _aimRate.y < -85f && highPoint - _handOffset.y >= 7f)
         {
             LastHook = HookStyle.Superman;
-            _pc.DriveJumpPunch(AimDirection);
+            committedDive = true;
+            carryDirection = Vector3.ProjectOnPlane(AimDirection, Vector3.up).normalized;
+            _pc.DriveJumpPunch(carryDirection);
             cocked = false;
         }
         else if (!LegacyGuardDrill && !_pc.IsGrounded) LastHook = HookStyle.Jumping;
@@ -435,13 +438,18 @@ public class PlayerCombat : MonoBehaviour
 
     void FinishSweep()
     {
-        if (committedSpin && !_touched)
+        // A committed dive survives lowering the fist. Resolve it exactly once,
+        // after the physical wrist has had its full contact window.
+        bool dive = committedDive;
+        committedDive = false;
+        if ((committedSpin || dive) && !_touched)
         {
             ClearSpin();
             _missUntil = Time.time + 0.30f;
             if (!_pc.IsFallen && !_pc.Dodging && !Reeling)
             {
-                SpinMisses++;
+                if (dive) SupermanMisses++;
+                else SpinMisses++;
                 _pc.Overbalance(carryDirection);
             }
         }
@@ -1005,6 +1013,7 @@ public class PlayerCombat : MonoBehaviour
         if (!LegacyGuardDrill && (_input.GrabHeld || (_net != null && _net.Grappling)))
         {
             _armed = false;
+            if (committedDive) FinishSweep();
             _fistPrev = _fistRel;
             _pc.ActionSpeedMultiplier = 0.42f;
             return;
@@ -1050,7 +1059,7 @@ public class PlayerCombat : MonoBehaviour
                 CaptureStance();
         }
         if (_armed && !LegacyGuardDrill && Time.time < fullUntil && straightTravel >= 21f &&
-            speed >= contactSpeed && !committedSpin)
+            speed >= contactSpeed && !committedSpin && !committedDive)
         {
             committedSpin = true;
             carryDirection = Vector3.ProjectOnPlane(AimDirection, Vector3.up).normalized;
@@ -1281,6 +1290,7 @@ public class PlayerCombat : MonoBehaviour
         }
 
         if (firstHit == null) return;
+        committedDive = false;
         _touched = true;
         _bigSwing = false;
         if (fists)
