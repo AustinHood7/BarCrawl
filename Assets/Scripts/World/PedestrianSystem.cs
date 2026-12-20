@@ -153,6 +153,11 @@ public class PedestrianSystem : MonoBehaviour
     {
         var tpl = Template();
         if (tpl == null) return (null, null, null);
+        if (Hash01(seed, 91) < .2f)
+        {
+            var regular = Resources.Load<GameObject>("NPC/Regular");
+            if (regular) tpl = regular;
+        }
         var go = Instantiate(tpl, parent, false);
         go.name = name;
         go.transform.localPosition = pos;

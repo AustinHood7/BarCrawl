@@ -6,24 +6,25 @@ from math import pi, sin, cos, sqrt, exp
 here = pathlib.Path(__file__).resolve().parent
 root = here.parents[1]
 out = root / 'Assets/Resources/Fitted'
-names = ('Frat21','Denim','Bomber')
-scale = (1,1.7758445,1.9868671)
+names = ('Frat21','Denim','Bomber','Regular')
+scale = (1,1.7758445,1.9868671,1)
 # Waist and neck cuts, half-width, depth, shoulder, hand joint, arm depth and height
-ankle = (.237,.224,.223)
-foot = (.128,.169,.184)
-waist = (.879,1.077,1.009)
-neck = (1.363,1.420,1.489)
-width = (.179,.107,.181)
-depth = (.137,.085,.141)
-shoulder = (.226,.149,.263)
-wrist = (.648,.55,.646)
-arm_y = (.032,.027,-.011)
-arm_z = (1.245,1.33,1.35)
-eye = (1.528,1.536,1.643)
+ankle = (.237,.224,.223,.256)
+foot = (.128,.169,.184,.158)
+waist = (.879,1.077,1.009,.762)
+neck = (1.363,1.420,1.489,1.376)
+width = (.179,.107,.181,.221)
+depth = (.137,.085,.141,.216)
+shoulder = (.226,.149,.263,.247)
+wrist = (.648,.55,.646,.68)
+arm_y = (.032,.027,-.011,.057)
+arm_z = (1.245,1.33,1.35,1.255)
+eye = (1.528,1.536,1.643,1.565)
 # Scalp centre and radii
 skull = ((-.005,.046,1.550,.105,.136,.135),
          (0,-.012,1.548,.092,.117,.113),
-         (0,.026,1.649,.099,.120,.126))
+         (0,.026,1.649,.099,.120,.126),
+         (0,-.064,1.591,.119,.151,.146))
 def sat(x): return max(0,min(1,x))
 def mix(x,y,t): return x+(y-x)*t
 def smooth(x):
@@ -31,12 +32,12 @@ def smooth(x):
     return t*t*(3-2*t)
 
 def source(i):
-    path=here.parent/('NightPeople' if i else 'Frat21')/(names[i]+'.blend')
+    path=here.parent/('Regular' if i==3 else 'NightPeople' if i else 'Frat21')/(names[i]+'.blend')
     bpy.ops.wm.open_mainfile(filepath=str(path))
     assert pathlib.Path(bpy.data.filepath).resolve()==path.resolve()
     ob,=[o for o in bpy.context.scene.objects if o.type=='MESH']
     assert ob.find_armature() and ob.matrix_world.is_identity
-    assert abs(ob.dimensions.z*scale[i]-(1.75,1.69,1.82)[i])<.001
+    assert abs(ob.dimensions.z*scale[i]-(1.75,1.69,1.82,1.815)[i])<.001
     return ob
 
 def read(i):
@@ -67,6 +68,9 @@ def hairline(v,i):
     x,y,z,rx,ry,rz=skull[i]
     # Preserve the temples and jaw. The rear cut curves down to the nape.
     h=v.z-eye[i]
+    if i==3:
+        return min(h+.071,max(h-.096+.026*(v.x/rx)**2,
+                   v.y+.012+min(0,h+.042),abs(v.x)-.145))
     side=abs(v.x-x)/rx
     # Isolate stray locks in front of Denim's brow and below the ears.
     edge=-1
@@ -78,12 +82,14 @@ def hairline(v,i):
         edge=max(v.y-.044-.05*smooth((-h-.122)/.025),
                  abs(v.x)-.096-.017*smooth((-h-.009)/.027)+.026*smooth((h-.016)/.028))
         if h<-.098:edge=max(edge,abs(v.x)-.083)
-    return max(edge,h-(.080,.072,.087)[i]+.033*side**2,
+    return max(edge,h-(.080,.072,.087,.106)[i]+.033*side**2,
                v.y-y+.005+min(0,h+.017)*1.45,
                abs(v.x-x)-rx*(1.08 if i!=1 else .87)-max(0,-h-.046)*.08,
                (abs(v.x-x)-rx*.80)*.62+(v.y-y)*.45+min(0,h+.025))
 
 def collar(v,i):
+    if i==3:
+        return v.z-neck[i]-.112*max(smooth((abs(v.x)-.075)/.086),smooth((v.y+.073)/.132))
     if i!=0:return v.z-neck[i]
     return v.z-neck[i]-.055*smooth((abs(v.x)-.071)/.034)*smooth((v.y+.057)/.044)
 
@@ -103,13 +109,15 @@ def split(i,triangles):
             parts['Original'].append(clip(head,lambda v:hairline(v,i)))
         if max(abs(v[0].x) for v in p)>wrist[i]:
             parts['Skin'].append(clip(p,lambda v:abs(v.x)-wrist[i]))
-        torso=clip(clip(p,lambda v:v.z-waist[i]),lambda v:neck[i]-v.z)
+        torso=clip(clip(p,lambda v:v.z-waist[i]),lambda v:-collar(v,i) if i==3 else neck[i]-v.z)
         if torso:parts['Top'].append(clip(torso,lambda v:wrist[i]-abs(v.x)))
     return parts
 
 def tailor(v,w,i,j,part):
     x,y,z=v
     a=abs(x)
+    # Retain the asymmetric work-shirt collar and sideburns at native scale.
+    if i==3 and j==3 and v.z>1.30 and a<.32:return v,w
     sign=1 if x>=0 else -1
     if part=='Shoes':
         x+=sign*(foot[j]-foot[i])
@@ -117,13 +125,13 @@ def tailor(v,w,i,j,part):
     elif part=='Bottom':
         # Keep footwear planted and broaden from hip to ankle along the destination leg.
         hip=smooth((z/waist[i]-.51)/.49)
-        x=mix(x+sign*(foot[j]-foot[i])*smooth(a/.115)*(1-hip),x*width[j]/width[i],hip**2)
+        x=mix(x+sign*(foot[j]-foot[i])*smooth(a/.115)*(1-hip),x*width[j]/width[i],hip**(5 if j==3 and i==1 else 2))
         y*=mix(1,depth[j]/depth[i],hip)
         z=mix(ankle[j],waist[j],(z-ankle[i])/(waist[i]-ankle[i]))
     elif part=='Top':
         t=(z-waist[i])/(neck[i]-waist[i])
         sleeve=smooth((a-.60*shoulder[i])/(wrist[i]*.38))*smooth((z-waist[i])/.15)
-        stretch=mix(width[j]/width[i],(.205,.156,.223)[j]/(.205,.156,.223)[i],smooth(t*1.65))
+        stretch=mix(width[j]/width[i],(.205,.156,.223,.26)[j]/(.205,.156,.223,.26)[i],smooth(t*1.65))
         u=(a-shoulder[i])/(wrist[i]-shoulder[i])
         x=mix(x*stretch,sign*(shoulder[j]+u*(wrist[j]-shoulder[j])),sleeve)
         y=mix(y*mix(depth[j]/depth[i],1,t),arm_y[j]+(y-arm_y[i])*sqrt(width[j]/width[i]),sleeve)
@@ -132,7 +140,7 @@ def tailor(v,w,i,j,part):
     if abs(v.z-ankle[i])<.042:
         k=1-smooth(abs(v.z-ankle[i])/.042)
         dx=x-sign*foot[j]
-        radius=(.044,.046,.059)[j]
+        radius=(.044,.046,.059,.064)[j]
         r=max(.1,math.hypot(dx,(y-.064)*.85)/radius)
         x=mix(x,sign*foot[j]+dx/r,k)
         y=mix(y,.064+(y-.064)/r,k)
@@ -155,9 +163,14 @@ def tailor(v,w,i,j,part):
         x*=1-.30*k
         y=mix(y,.019,k*.31)
         z-=.009*k
-    if abs(v.z-neck[i])<.040 and (a<.16 or (part=="Top" and i==0 and a<.225)):
-        k=1-smooth(abs(v.z-neck[i])/.040)
-        radius=(.069,.049,.061)[j]
+    seam=collar(v,i) if i==3 else v.z-neck[i]
+    if abs(seam)<.040 and (a<.16 or (part=="Top" and i==0 and a<.225)):
+        if i==3 and j!=3:
+            z=mix(z,neck[j]+seam,1-smooth(abs(seam)/.04))
+        if j==3 and i!=3:
+            z+=.071*smooth((y+.078)/.12)*(1-smooth(abs(seam)/.04))
+        k=1-smooth(abs(seam)/.040)
+        radius=(.069,.049,.061,.092)[j]
         r=max(.1,math.hypot(x,(y-.012)*.89)/radius)
         x=mix(x,x/r,k);y=mix(y,.012+(y-.012)/r,k)
         if part=='Top':
@@ -170,7 +183,7 @@ def tailor(v,w,i,j,part):
         if k>.999:w={'Neck':1}
     if abs(a-wrist[i])<.04:
         k=1-smooth(abs(a-wrist[i])/.04)
-        radius=(.042,.029,.044)[j]
+        radius=(.042,.029,.044,.047)[j]
         r=max(.1,math.hypot(y-arm_y[j],z-arm_z[j])/radius)
         y=mix(y,arm_y[j]+(y-arm_y[j])/r,k)
         z=mix(z,arm_z[j]+(z-arm_z[j])/r,k)
@@ -221,7 +234,7 @@ def haircut(j,style):
             t=mix(start,pi*.5,l/10)
             b=sin(a)*cos(t)
             forehead=smooth((sin(t)-.14)/.48)
-            front=mix((.74,.51,.57)[j],(.99,.82,.96)[j],forehead)
+            front=mix((.74,.51,.57,.6)[j],(.99,.82,.96,.92)[j],forehead)
             row.append(point(cos(a)*cos(t),b*(1 if b>0 else front),sin(t)))
         if l:strip(last,row,.31+.068*l)
         last=row
@@ -300,12 +313,13 @@ def transplant(original,i,j):
     tx,ty,tz,tw,td,th=skull[j]
     def border(p):
         a=abs(p.x-x)
+        if i==3:return max(p.z-1.722,p.y-.029,abs(p.x)-.151)
         if i==2:return p.z-1.739+max(0,p.y-.035)*.20
         if i==0:return max(p.z-1.614+.050*smooth((a-.043)/.065),a-.126,p.y-.116)
         return max(p.z-1.586,a-.085,p.y-.031)
     for poly in original:
         ring=clip(poly,border)
-        ring=clip(ring,lambda p:p.z-eye[i]+(.119,.103,.028)[i])
+        ring=clip(ring,lambda p:p.z-eye[i]+(.119,.103,.028,.05)[i])
         if len(ring)<3:continue
         face=[]
         for p,uv,_ in ring:
@@ -328,7 +342,7 @@ def nape(j,skin):
     _,uv,_=min((vertex for poly in skin for vertex in poly),
                key=lambda v:(v[0]-target).length_squared)
     last=None
-    r=(.069,.049,.061)[j]
+    r=(.069,.049,.061,.092)[j]
     for h,center,width,head in ((-.024,.014,.78,0),(.009,.018,.88,.06),
                                 (.044,.024,.80,.49),(.082,.023,.82,.95),(.108,.019,.68,1)):
         row=[]
@@ -351,8 +365,8 @@ def build(ob,j,i,part,polys,label):
         face=[];st=[]
         center=sum((v for v,_,_ in poly),Vector())/len(poly)
         a=abs(center.x)
-        skin=(part=="Top" and ((a>(.345,.299,1)[i]) or
-                (a<(.057,.052,.059)[i] and center.z>(1.26,1.32,1.376)[i] and center.y<.052))) or (
+        skin=(part=="Top" and ((a>(.345,.299,1,.404)[i]) or
+                (a<(.057,.052,.059,.07)[i] and center.z>(1.26,1.32,1.376,1.255)[i] and center.y<.052))) or (
                 part=="Bottom" and i==0 and .373<center.z<.651)
         for v,uv,w in poly:
             p,groups=tailor(v,w,i,j,part) if number<count and part not in ('Hair','Borrowed') else (v,w)
@@ -409,18 +423,18 @@ def build(ob,j,i,part,polys,label):
 def run():
     if not bpy.app.background:raise RuntimeError('Run in a separate background process')
     out.mkdir(exist_ok=True)
-    library=[split(i,read(i)) for i in range(3)]
+    library=[split(i,read(i)) for i in range(len(names))]
     for j,name in enumerate(names):
         ob=source(j)
         bpy.context.preferences.filepaths.save_version=0
         parts=[]
         for slot in ('Skin','Original','Top','Bottom','Shoes'):
-            for i in (range(3) if slot in ('Top','Bottom','Shoes') else [j]):
+            for i in (range(len(names)) if slot in ('Top','Bottom','Shoes') else [j]):
                 label=slot+str(i) if slot in ('Top','Bottom','Shoes') else slot
                 parts.append(build(ob,j,i,slot,library[i][slot],label))
         for style in ('Crop','Quiff','Knot','Hawk','Curls'):
             parts.append(build(ob,j,j,'Hair',haircut(j,style),style))
-        for i in range(3):
+        for i in range(len(names)):
             if i==j:continue
             polys=transplant(library[i]['Original'],i,j)
             parts.append(build(ob,j,i,'Borrowed',polys,'Borrowed'+str(i)))

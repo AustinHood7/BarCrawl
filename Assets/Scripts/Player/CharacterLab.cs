@@ -48,7 +48,7 @@ public class CharacterLab : MonoBehaviour
         };
     }
 
-    static readonly string[] Models={"Frat21","Denim","Bomber"};
+    static readonly string[] Models={"Frat21","Denim","Bomber","Regular"};
     static readonly string[] Clips={"Bind pose","Unarmed Walk Forward","Drunk Walk","Fast Run","Mutant Punch","Taking Punch","Soccer Trip"};
     static readonly string[] Lights={"Studio","Bar neon","Side light"};
     static readonly string[] Frames={"Full body","Face","Waist","Feet"};
@@ -199,7 +199,7 @@ public class CharacterLab : MonoBehaviour
             return true;
         }
         GUI.Label(new Rect(15,y,300,23),"BARCRAWL    /    CHARACTER LAB",heading);y+=28;
-        if(Row("Model",Models[model],ref model,3))Rebuild();
+        if(Row("Model",Models[model],ref model,Models.Length))Rebuild();
         if(!actor){GUI.Label(new Rect(15,y,300,30),"Missing source prefab");GUI.matrix=old;return;}
         if(Row("Light",Lights[lighting],ref lighting,3))Illuminate();
         Row("Frame",Frames[framing],ref framing,4);

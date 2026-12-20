@@ -7,9 +7,9 @@ from pathlib import Path
 
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
-targets = ("Frat21", "Denim", "Bomber")
+targets = ("Frat21", "Denim", "Bomber", "Regular")
 required = {"Skin", "Original", "Quiff", "Crop", "Knot", "Hawk", "Curls"}
-required.update(s+str(i) for s in ("Top","Bottom","Shoes") for i in range(3))
+required.update(s+str(i) for s in ("Top","Bottom","Shoes") for i in range(len(targets)))
 
 def verify(base):
     path = folder / (base+"Fits.blend")
@@ -18,7 +18,7 @@ def verify(base):
     rig, = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
     assert len(rig.data.bones) == 66
     parts = {o.name:o for o in bpy.context.scene.objects if o.type == "MESH"}
-    expected=required | {'Borrowed'+str(i) for i in range(3) if targets[i]!=base}
+    expected=required | {'Borrowed'+str(i) for i in range(len(targets)) if targets[i]!=base}
     assert expected == set(parts), expected.symmetric_difference(parts)
     for image in bpy.data.images:
         if image.source=='FILE' and image.filepath and not image.packed_file:

@@ -17,7 +17,7 @@ static class PaintedKitBuilder
     static void Bake()
     {
         if (EditorApplication.isPlaying) return;
-        foreach (string id in new[]{"Frat21","Denim","Bomber"})
+        foreach (string id in new[]{"Frat21","Denim","Bomber","Regular"})
         {
             string path = id == "Frat21" ? "Assets/Characters/Frat21/Frat21.prefab" : $"Assets/Resources/NPC/{id}.prefab";
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -39,7 +39,7 @@ static class PaintedKitBuilder
 
     static void Build(string id, Animator anim)
     {
-        bool frat = id == "Frat21", denim = id == "Denim";
+        bool regular=id=="Regular", frat = id == "Frat21", denim = id == "Denim";
         var skin = anim.GetComponentInChildren<SkinnedMeshRenderer>();
         var mesh = new Mesh();
         skin.BakeMesh(mesh);
@@ -48,10 +48,10 @@ static class PaintedKitBuilder
         var uv = mesh.uv;
         var tris = mesh.triangles;
         Object.DestroyImmediate(mesh);
-        float eyeY = frat ? 1.528f : denim ? 1.536f : 1.643f;
-        float gap = frat ? .041f : denim ? .033f : .042f;
+        float eyeY = regular ? 1.565f : frat ? 1.528f : denim ? 1.536f : 1.643f;
+        float gap = regular ? .047f : frat ? .041f : denim ? .033f : .042f;
         float cx = frat ? .006f : 0;
-        float front = frat ? .103f : denim ? .128f : .086f;
+        float front = regular ? .205f : frat ? .103f : denim ? .128f : .086f;
         float tilt = frat ? -.070f : 0;
 
         // Classify actual texels in bind space so articulation cannot move a dye boundary.
@@ -62,11 +62,11 @@ static class PaintedKitBuilder
             float dy = (y-eyeY-tilt*p.x)/.014f;
             if (z > front-.058f && dx*dx+dy*dy < 1f)
                 return new Color32(0,0,0,255);
-            bool hair = frat ? y>1.42f && (x>.09f && z>-.16f && y>1.51f || z<-.06f && y<1.51f && x<.112f)
+            bool hair = regular ? y>1.51f && (y>1.708f || z<.023f || x>.109f && y>1.595f) : frat ? y>1.42f && (x>.09f && z>-.16f && y>1.51f || z<-.06f && y<1.51f && x<.112f)
                 : denim ? y>1.415f && (x>.078f || y>1.603f || z<-.039f)
                 : y>1.744f || (y>1.708f && z<.02f);
             if (hair) return new Color32(255,0,0,0);
-            bool top = frat ? y>.87f && y<1.35f && x<.346f && !(y>1.198f && x<.067f && z>-.05f)
+            bool top = regular ? y>.761f && y<1.41f && x<.404f && !(y>1.225f && x<.072f && z>.045f) : frat ? y>.87f && y<1.35f && x<.346f && !(y>1.198f && x<.067f && z>-.05f)
                 : denim ? y>1.117f && y<1.414f && x<.30f && !(y>1.30f && x<.055f)
                 : y>1.01f && y<1.46f && x<.695f && !(y>1.343f && x<.073f);
             if (top)
@@ -80,7 +80,7 @@ static class PaintedKitBuilder
                 int plaid = Band(Warp(x+.007f*Mathf.Sin(15*y)))+Band(Warp(y+.006f*Mathf.Sin(25*x)));
                 return new Color32((byte)plaid,255,(byte)stripe,0);
             }
-            float waist = frat ? .935f : denim ? 1.121f : 1.023f;
+            float waist = regular ? .757f : frat ? .935f : denim ? 1.121f : 1.023f;
             if (y<waist && y>(frat ? .665f : .265f)) return new Color32(0,0,255,0);
             return default;
         }
@@ -91,8 +91,8 @@ static class PaintedKitBuilder
             float x=p.x-(frat?.006f:0);
             float y=eyeY+tilt*p.x-p.y;
             if (Mathf.Abs(x)>.117f || y<-.06f || y>.17f || p.z<-.015f) return default;
-            float half=denim?.065f:.086f;
-            float mouth=frat?.087f:denim?.058f:.075f;
+            float half=regular ? .098f : denim?.065f:.086f;
+            float mouth=regular ? .096f : frat?.087f:denim?.058f:.075f;
             return new Color(.5f+x/(4*half),.22f+y/(3*mouth),Mathf.InverseLerp(-.012f,.051f,p.z),1);
         }
         var faceMap=BakeMap(id+"Face",uv,tris,points,FaceUV);
@@ -128,7 +128,7 @@ static class PaintedKitBuilder
         kit.trim.SetTexture("_BaseMap",palette);
         kit.trim.SetFloat("_Trim",1);
         kit.trim.EnableKeyword("_TRIM");
-        kit.originalHair=Paint(frat ? "d59752" : denim ? "bb4725" : "382822");
+        kit.originalHair=Paint(regular ? "67564a" : frat ? "d59752" : denim ? "bb4725" : "382822");
 
         var head = new Sculpt(anim.GetBoneTransform(HumanBodyBones.Head));
         var chest = new Sculpt(anim.GetBoneTransform(HumanBodyBones.Chest));
@@ -163,10 +163,10 @@ static class PaintedKitBuilder
             kit.frames[i]=Part(sun?"Roadhouse shades":"Wire rounds",head);
         }
 
-        float crown = frat ? 1.618f : denim ? 1.614f : 1.703f;
-        float rz = frat ? .146f : denim ? .159f : .136f;
-        float rx = frat ? .128f : denim ? .158f : .134f;
-        float z0 = frat ? -.085f : denim ? .023f : -.03f;
+        float crown = regular ? 1.657f : frat ? 1.618f : denim ? 1.614f : 1.703f;
+        float rz = regular ? .168f : frat ? .146f : denim ? .159f : .136f;
+        float rx = regular ? .148f : frat ? .128f : denim ? .158f : .134f;
+        float z0 = regular ? .063f : frat ? -.085f : denim ? .023f : -.03f;
         Vector3 crownBase = new(cx,crown,z0);
         Vector3 Up(float h) => crownBase+Vector3.up*h;
         void Band(float y,float h,float lo,float hi,int pigment)
@@ -201,8 +201,8 @@ static class PaintedKitBuilder
         kit.hats[2]=Part("Bucket hat",head);
 
         kit.collars=new Mesh[3];
-        float neck=frat?1.297f:denim?1.36f:1.407f;
-        float bib=frat?.127f:denim?.112f:.137f;
+        float neck=regular ? 1.305f : frat?1.297f:denim?1.36f:1.407f;
+        float bib=regular ? .171f : frat?.127f:denim?.112f:.137f;
         Vector3 Neck(float x,float y,float z) => new(x,neck+y,z);
         chest.Ring(Neck(0,-.05f,0),.047f,.141f,bib,1.10f,.94f,Stitch,12);
         chest.Ring(Neck(0,-.026f,0),.056f,.141f,bib,1.11f,.76f,Wine,12);

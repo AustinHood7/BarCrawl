@@ -7,20 +7,20 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
     SkinnedMeshRenderer skin;
     SkinnedMeshRenderer crown, shirt, legs, feet;
     Dictionary<string, Mesh> parts;
-    static readonly Dictionary<string, Mesh>[] Libraries = new Dictionary<string, Mesh>[3];
-    readonly PaintedKit[] textiles = new PaintedKit[3];
+    static readonly string[] Models = { "Frat21", "Denim", "Bomber", "Regular" };
+    static readonly Dictionary<string, Mesh>[] Libraries = new Dictionary<string, Mesh>[Models.Length];
+    readonly PaintedKit[] textiles = new PaintedKit[Models.Length];
     int model;
-    static readonly string[] Models = { "Frat21", "Denim", "Bomber" };
-    static readonly Vector3[] SkinPaint = { new(.8f,.32f,.19f), new(.77f,.225f,.104f), new(.29f,.108f,.055f) };
+    static readonly Vector3[] SkinPaint = { new(.8f,.32f,.19f), new(.77f,.225f,.104f), new(.29f,.108f,.055f), new(.76f,.276f,.15f) };
     Vector4 Balance(int donor)
     {
         var a=SkinPaint[model];
         var b=SkinPaint[donor];
         return new Vector4(a.x/b.x,a.y/b.y,a.z/b.z,0);
     }
-    static readonly string[] Jackets = { "Rugby", "Denim", "Varsity" };
-    static readonly string[] Shoes = { "High tops", "Canvas", "Trainers" };
-    static readonly string[] Pants = { "Shorts", "Cuffed jeans", "Baggy jeans" };
+    static readonly string[] Jackets = { "Rugby", "Denim", "Varsity", "Mechanic" };
+    static readonly string[] Shoes = { "High tops", "Canvas", "Trainers", "Work boots" };
+    static readonly string[] Pants = { "Shorts", "Cuffed jeans", "Baggy jeans", "Patched jeans" };
     static readonly string[] Beards = { "Original", "Moustache", "Goatee", "Short beard" };
     static readonly string[] Stubble = { "None", "Shadow", "Rough" };
     static readonly string[] Marks = { "None", "Freckles", "Cheek scar", "Black eye", "Blemishes" };
@@ -30,8 +30,14 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
     MeshFilter hat, glasses, collar;
     MaterialPropertyBlock block;
     static readonly string[] Hair = { "Original", "Quiff", "Top knot", "Buzz cut", "Mohawk", "Wild curls" };
-    int HairDonor(int index) => (model + 1 + index - Crowns.Length) % Models.Length;
-    static readonly string[] NativeHair = { "Backwards cap", "Waves", "High fade" };
+    // Keep the three original bases' saved relative offsets when appending the new source.
+    int Donor(int offset)
+    {
+        offset %= Models.Length;
+        return model==3 ? (model+offset)%Models.Length : offset==3 ? 3 : (model+offset)%3;
+    }
+    int HairDonor(int index) => Donor(1+index-Crowns.Length);
+    static readonly string[] NativeHair = { "Backwards cap", "Waves", "High fade", "Receding" };
     static readonly string[] Hats = { "Original", "Dock beanie", "Bucket hat" };
     static readonly string[] Frames = { "None", "Wire rounds", "Shades" };
     static readonly string[] Shirts = { "Original", "Bar league", "Flannel" };
@@ -51,7 +57,7 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         var renderer = anim.GetComponentInChildren<SkinnedMeshRenderer>();
         if (!renderer || !renderer.sharedMaterial) return null;
         string id = renderer.sharedMaterial.name;
-        if (id != "Frat21" && id != "Denim" && id != "Bomber") return null;
+        if (System.Array.IndexOf(Models,id)<0) return null;
         var data = Resources.Load<PaintedKit>("PaintedKit/" + id);
         if (!data || !data.body || !data.trim) return null;
         var outfit = anim.gameObject.AddComponent<PaintedOutfit>();
@@ -119,6 +125,12 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         a.beard=(byte)(rng.Next(4)==0?rng.Next(1,Beards.Length):0);
         a.stubble=(byte)(rng.Next(3)==0?rng.Next(1,Stubble.Length):0);
         a.marks=(byte)(rng.Next(2)==0?rng.Next(1,Marks.Length):0);
+        // Keep the mechanic recognizable in most encounters.
+        if(outfit.model==3 && rng.Next(3)!=0)
+        {
+            a.hair=a.hat=a.jacket=a.top=a.body=a.hairColor=a.topColor=0;
+            a.bottom=a.shoes=a.bottomColor=0;
+        }
         outfit.Apply(a);
     }
 
@@ -138,7 +150,7 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
     {
         if (slot == AppearanceSlot.Hair && i >= Crowns.Length)
             return NativeHair[HairDonor(i)];
-        return Options(slot)[slot is AppearanceSlot.Jacket or AppearanceSlot.Bottom or AppearanceSlot.Shoes ? (model+i)%3 : i];
+        return Options(slot)[slot is AppearanceSlot.Jacket or AppearanceSlot.Bottom or AppearanceSlot.Shoes ? Donor(i) : i];
     }
 
     static void Sculpt(SkinnedMeshRenderer layer, int choice)
@@ -161,7 +173,7 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         int donor = borrowed ? HairDonor(cut) : model;
         crown.sharedMesh = parts[borrowed ? "Borrowed"+donor : Crowns[cut]];
         crown.sharedMaterial = borrowed || cut==0 ? textiles[donor].body : kit.trim;
-        int upper=(model+a.jacket)%3, lower=(model+a.bottom)%3;
+        int upper=Donor(a.jacket), lower=Donor(a.bottom);
         var sleeves=parts["Top"+upper];
         if (shirt.sharedMesh != sleeves)
         {
@@ -171,7 +183,7 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         }
         legs.sharedMesh = parts["Bottom"+lower];
         legs.sharedMaterial = textiles[lower].body;
-        int footwear=(model+a.shoes)%3;
+        int footwear=Donor(a.shoes);
         feet.sharedMesh = parts["Shoes"+footwear];
         feet.sharedMaterial = textiles[footwear].body;
         Sculpt(legs,a.body);

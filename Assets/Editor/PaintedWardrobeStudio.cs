@@ -6,7 +6,7 @@ using UnityEditor.SceneManagement;
 
 public static class PaintedWardrobeStudio
 {
-    static readonly string[] Models = { "Frat21", "Denim", "Bomber" };
+    static readonly string[] Models = { "Frat21", "Denim", "Bomber", "Regular" };
 
     [MenuItem("BarCrawl/Art/Wardrobe portraits")]
     static void Portraits()
@@ -147,7 +147,7 @@ public static class PaintedWardrobeStudio
                         new PlayerAppearance {valid=true,hat=2,hairColor=3,top=2,topColor=1,eyes=3},
                         new PlayerAppearance {valid=true,hair=1,hairColor=1,glasses=2,topColor=5,accessory=1,top=1}
                     };
-                    outfit.Apply(styles[n]);
+                    outfit.Apply(n<styles.Length?styles[n]:new PlayerAppearance {valid=true,glasses=1,topColor=4});
                     Refresh();
                     Shoot("styled",0,1.465f,.97f);
                     Shoot("turn",-35,1.465f,.97f);
@@ -161,13 +161,16 @@ public static class PaintedWardrobeStudio
                         Shoot("profile"+i,85,1.51f,.80f);
                         Shoot("back"+i,155,.95f,2f);
                     }
-                    for (byte i=6;i<=7;i++)
+                    for (byte i=6;i<=8;i++)
                     {
                         outfit.Apply(new PlayerAppearance {valid=true, hair=i, jacket=(byte)(i-5)});
                         Refresh();
                         Shoot("swap"+i,0,1.51f,.84f);
                         Shoot("side"+i,80,1.51f,.84f);
                     }
+                    outfit.Apply(new PlayerAppearance {valid=true, jacket=3, bottom=3, shoes=3,hair=8});
+                    Refresh();
+                    Shoot("transfer",0,.95f,2f);
                     outfit.Apply(new PlayerAppearance {
                         valid=true, jacket=1, bottom=2, shoes=1,
                         body=(byte)(n==0?3:n==1?2:1), face=(byte)(n==0?1:n==1?3:2),
