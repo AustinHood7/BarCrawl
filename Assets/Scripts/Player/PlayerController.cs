@@ -258,6 +258,7 @@ public class PlayerController : MonoBehaviour
         // NightManager teleports + re-enables us at run start: resync everything.
         _facingYaw = _facingTarget = transform.eulerAngles.y;
         _facingVel = 0f;
+        jumpDrive = false;
         _controlVel = _driftVel = _lastControlVel = Vector3.zero; RunUp = 0f; _wasIdle = false;
         _drunk.ResetBalance();
         _drunk.OnFall += TriggerFall;
@@ -506,14 +507,32 @@ public class PlayerController : MonoBehaviour
     //  JUMP & LANDING
     // ─────────────────────────────────────────────
 
+    // Owner only. A real takeoff grants one burst, shared by both hands.
+    bool jumpDrive;
+    internal bool CanJumpPunch => jumpDrive && !_isGrounded && !_isFallen && !Dodging && !InputBlocked;
+    internal void DriveJumpPunch(Vector3 aim)
+    {
+        if (!CanJumpPunch) return;
+        jumpDrive = false;
+        Vector3 forward = Vector3.ProjectOnPlane(aim, Vector3.up).normalized;
+        Vector3 v = _rb.linearVelocity;
+        float room = sprintSpeed + 1.5f - Vector3.Dot(v, forward);
+        v += forward * Mathf.Clamp(room, 0f, 3.8f);
+        v.y = Mathf.Min(v.y, 0.6f);
+        _rb.linearVelocity = v;
+    }
+
     void HandleJump()
     {
+        // The ground probe can overlap the floor for another tick on ascent.
+        if (_isGrounded && _rb.linearVelocity.y <= 0f) jumpDrive = false;
         if (_jumpQueued && _isGrounded)
         {
             Vector3 v = _rb.linearVelocity;
             float planar = new Vector2(v.x, v.z).magnitude;
             v.y = jumpForce;
             _rb.linearVelocity = v;
+            jumpDrive = true;
             OnJumped?.Invoke(planar > runningJumpSpeed);
             // Drunk jump takeoff wobbles your balance a bit.
             Vector2 rnd = Random.insideUnitCircle;
@@ -562,6 +581,7 @@ public class PlayerController : MonoBehaviour
     {
         if (_isFallen) return;
 
+        jumpDrive = false;
         _dodgeRemaining = 0f;
         _rollQueued = _dodgeQueued = false;
         _firstTap = -1f;
@@ -712,6 +732,7 @@ public class PlayerController : MonoBehaviour
         _facingYaw = _facingTarget = yaw;
         _facingVel = 0f;
 
+        jumpDrive = false;
         _controlVel = _driftVel = _lastControlVel = Vector3.zero; RunUp = 0f; _wasIdle = false;
         _drunk.ResetBalance();
     }
@@ -955,6 +976,7 @@ public class PlayerController : MonoBehaviour
         _rb.linearVelocity = Vector3.zero;
         _facingYaw = _facingTarget = rotation.eulerAngles.y;
         _facingVel = 0f;
+        jumpDrive = false;
         _controlVel = _driftVel = _lastControlVel = Vector3.zero; RunUp = 0f; _wasIdle = false;
         _drunk.ResetBalance();
         if (cameraRig != null) cameraRig.Snap();

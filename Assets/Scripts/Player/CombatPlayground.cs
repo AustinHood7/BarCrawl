@@ -389,6 +389,7 @@ public sealed class CombatPlayground : MonoBehaviour
             Label(32,100,$"Drunk  {drunk.Drunk:P0}     •     {(spar ? "Sparring" : "Practice")}     •     Tab  Tune",Gold,13);
             Fill(new(16,155,370,29),Ink);
             string read = player.Controller.Rolling ? "ROLL" :
+                combat.JumpPunchReady ? "Superman   /   Sweep down" :
                 combat.SpinCharge > 0f ? $"Windup  {combat.SpinCharge:P0}    /    Swing through" : combat.Chain > 0 ?
                 $"{combat.LastContact}    /    {combat.Chain}x chain" : "Shift twice  Roll      Ctrl  Dodge";
             Label(32,155,read,Gold);
@@ -530,6 +531,49 @@ public sealed class CombatPlayground : MonoBehaviour
         }
     }
 
+    IEnumerator JumpPunchCheck()
+    {
+        var pc = player.Controller;
+        foreach (bool right in new[] { true, false })
+        {
+            view.FirstPerson = right;
+            pc.Teleport(Origin + new Vector3(-2.8f,0.04f,-0.13f), Quaternion.identity);
+            yield return new WaitForSeconds(0.55f);
+            input.RightPunchOverride = right;
+            input.PunchOverride = !right;
+            yield return new WaitForSeconds(0.25f);
+            float side = right ? 1f : -1f;
+            for (float t = 0; t < 0.3f; t += Time.deltaTime)
+            {
+                input.LookDegreesOverride = new Vector2(side * 70, 65) * Time.deltaTime;
+                yield return null;
+            }
+            input.LookDegreesOverride = Vector2.zero;
+            yield return new WaitForSeconds(0.18f);
+            input.JumpOverride = true;
+            yield return new WaitForSeconds(0.13f);
+            Debug.Log($"Superman ready={combat.JumpPunchReady} available={pc.CanJumpPunch} airborne={!pc.IsGrounded} recovery={combat.RecoveryRemaining(right)}");
+            ScreenCapture.CaptureScreenshot($"Logs/superman-load-{right}.png");
+            last = "";
+            for (float t = 0; t < 0.15f; t += Time.deltaTime)
+            {
+                input.LookDegreesOverride = new Vector2(-side * 140, -285) * Time.deltaTime;
+                yield return null;
+            }
+            input.LookDegreesOverride = Vector2.zero;
+            yield return new WaitForSeconds(0.055f);
+            ScreenCapture.CaptureScreenshot($"Logs/superman-hit-{right}.png");
+            yield return new WaitForSeconds(0.085f);
+            Debug.Log($"Superman right={right} swing={combat.LastHook} hit={last} z={pc.transform.position.z:F2}");
+            input.RightPunchOverride = input.PunchOverride = false;
+            if (combat.LastHook != PlayerCombat.HookStyle.Superman || !last.StartsWith("Dummy") ||
+                combat.LastContact != PlayerCombat.HookStyle.Superman)
+            { Fail("Superman contact"); yield break; }
+            yield return new WaitForSeconds(0.9f);
+        }
+        view.FirstPerson = true;
+    }
+
     IEnumerator MobilityCheck()
     {
         var pc = player.Controller;
@@ -665,6 +709,9 @@ public sealed class CombatPlayground : MonoBehaviour
         if (!Mathf.Approximately(Time.timeScale,0.3f)) { Fail("Slow motion"); yield break; }
         slow = false;
         Clock();
+        SelectMode(2);
+        yield return JumpPunchCheck();
+        if (checkFailed) yield break;
         for (int i = 0; i < 3; i++)
         {
             ResetPad();

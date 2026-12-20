@@ -367,6 +367,15 @@ public class FirstPersonBody : MonoBehaviour
         {
             // The fist is a weight on a spring in PlayerCombat (it lags when you whip the camera): put the hand on it.
             Vector3 fist = _combat.FistWorld + frame * new Vector3(sway, 0f, 0f);
+            // Keep the cocked knuckles at the screen edge until the wrist comes forward.
+            // Only the local view mesh is adjusted. Contact still uses the simulated hand.
+            if (_combat.JumpPunchReady)
+            {
+                Vector3 local = Quaternion.Inverse(frame) * (fist - eye);
+                float tuck = Mathf.InverseLerp(0.45f, 0.16f, local.z);
+                Vector3 edge = new Vector3(_combat.FistRight ? 0.285f : -0.285f, 0.035f, 0.32f);
+                fist = eye + frame * Vector3.Lerp(local, edge, tuck);
+            }
             if (_combat.FistsUp)
             {
                 fist += frame * Mirror(lowered, _combat.FistRight ? 1f : -1f) * lower;

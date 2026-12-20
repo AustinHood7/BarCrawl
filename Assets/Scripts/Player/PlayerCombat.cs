@@ -311,6 +311,10 @@ public class PlayerCombat : MonoBehaviour
     float spinDegrees, lastSpinTurn;
     Vector2 straightAxis;
     float straightTravel, orbit, fullUntil;
+    bool cocked;
+    float highPoint;
+    bool Diving => _armed && LastHook == HookStyle.Superman;
+    public bool JumpPunchReady => cocked && _pc.CanJumpPunch;
     bool committedSpin;
     Vector3 carryDirection;
     public int SpinMisses { get; private set; }
@@ -320,6 +324,7 @@ public class PlayerCombat : MonoBehaviour
     {
         spinDegrees = straightTravel = orbit = fullUntil = 0f;
         committedSpin = false;
+        cocked = false;
         straightAxis = Vector2.zero;
         spinSegment = spinHeading = Vector2.zero;
     }
@@ -373,7 +378,7 @@ public class PlayerCombat : MonoBehaviour
     }
 
     private bool _armed;
-    public enum HookStyle { Quick, Planted, StepIn, Running, Retreat, Sidestep, Jumping }
+    public enum HookStyle { Quick, Planted, StepIn, Running, Retreat, Sidestep, Jumping, Superman }
     public HookStyle LastHook { get; private set; }
     public Vector3 HookPose { get; private set; }
     private float _lateral, _forwardAtStart;
@@ -384,6 +389,7 @@ public class PlayerCombat : MonoBehaviour
         HookStyle.Quick    => (4f, 20f, 0.60f),
         HookStyle.StepIn   => (8f, 23f, 0.98f),
         HookStyle.Running  => (16f, 35f, 1.12f),
+        HookStyle.Superman => (30f, 39f, 1.24f),
         HookStyle.Jumping  => (22f, 32f, 1.14f),
         HookStyle.Retreat  => (-8f, 18f, 0.75f),
         HookStyle.Sidestep => (4f, 26f, 0.90f),
@@ -405,7 +411,13 @@ public class PlayerCombat : MonoBehaviour
         }
         _touched = false;
         _missUntil = 0f;
-        if (!LegacyGuardDrill && !_pc.IsGrounded) LastHook = HookStyle.Jumping;
+        if (!LegacyGuardDrill && JumpPunchReady && _aimRate.y < -85f && highPoint - _handOffset.y >= 7f)
+        {
+            LastHook = HookStyle.Superman;
+            _pc.DriveJumpPunch(AimDirection);
+            cocked = false;
+        }
+        else if (!LegacyGuardDrill && !_pc.IsGrounded) LastHook = HookStyle.Jumping;
         else if (Mathf.Abs(_lateral) > Mathf.Max(0.9f, Mathf.Abs(_forwardAtStart)))
             LastHook = HookStyle.Sidestep;
         else if (_forwardAtStart < -0.65f) LastHook = HookStyle.Retreat;
@@ -836,6 +848,16 @@ public class PlayerCombat : MonoBehaviour
         // unless the player actually moves it there. Slow placement stays put.
         if (!_input.GrabHeld && !Reeling && (side > 0f) == _right)
         {
+            if (JumpPunchReady || Diving)
+            {
+                // The mouse drives extension and pitch, including partial and reversed swings.
+                float drop = highPoint - _handOffset.y;
+                float reach = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2f, 24f, drop));
+                float cross = Mathf.Clamp(x, -1f, 1f);
+                Vector3 loaded = new Vector3(0.49f, 0.06f, 0.065f);
+                Vector3 strike = new Vector3(0.09f + 0.26f * cross, -0.33f + 0.46f * y, 0.94f);
+                return Mirror(Vector3.Lerp(loaded, strike, reach), side);
+            }
             // A hand pulled away from its own shoulder is being cocked.
             // A backhand that started across the chest still has room to swing.
             float lateral = side * Vector3.Dot(frame * Vector3.right, _fistRel);
@@ -951,6 +973,18 @@ public class PlayerCombat : MonoBehaviour
         Quaternion frame = Frame();
         TrackAim(dt);
         float side = _right ? 1f : -1f;
+        if (LegacyGuardDrill || BothUp || orbit > 0f || _input.GrabHeld || Reeling ||
+            (_net != null && _net.Grappling) || (!_pc.IsGrounded && !_pc.CanJumpPunch))
+            cocked = false;
+        else if (!_armed && _handOffset.x * side >= 12f && _handOffset.y >= 9f)
+        {
+            highPoint = cocked ? Mathf.Max(highPoint, _handOffset.y) : _handOffset.y;
+            cocked = true;
+        }
+        else if (_handOffset.x * side < 2f || _handOffset.y < 0f)
+        {
+            if (!JumpPunchReady || _aimRate.y > -85f) cocked = false;
+        }
         Vector3 anchor = GripAnchor(frame, side);
         Vector3 otherAnchor = GripAnchor(frame, -side);
         Vector3 otherPrev = _otherRel;
@@ -1005,7 +1039,11 @@ public class PlayerCombat : MonoBehaviour
             Vector3 pull = frame * new Vector3(_aimRate.x, _aimRate.y, 0f);
             float along = Vector3.Dot(pull.normalized, _fistVel);
             bool drawBack = _aimRate.x * side > Mathf.Abs(_aimRate.y) && _handOffset.x * side > 0f;
-            deliberate = orbit < 0.5f && !drawBack && _aimRate.magnitude > 85f && along > 0.85f;
+            bool loading = !BothUp && _aimRate.y > 0f && _aimRate.x * side > 0f &&
+                _handOffset.x * side > 0f && _handOffset.y > 0f;
+            deliberate = !loading && orbit < 0.5f && !drawBack && _aimRate.magnitude > 85f && along > 0.85f;
+            if (JumpPunchReady)
+                deliberate = _aimRate.y < -85f && highPoint - _handOffset.y >= 7f && _fistVel.y < -0.35f;
             if (_armed && (along < 0.35f || _aimRate.magnitude < 24f || speed < 0.8f)) _armed = false;
             if (!_armed && deliberate && speed >= contactSpeed && RecoveryRemaining(_right) <= 0f &&
                 !Reeling && Time.time >= _fistRecoverUntil)
@@ -1040,6 +1078,7 @@ public class PlayerCombat : MonoBehaviour
             pose.y += twist;
             windPose.y += twist;
         }
+        if (JumpPunchReady) windPose = new Vector3(-12f, side * 32f, -side * 9f);
         HookPose = Vector3.Lerp(HookPose, Swinging ? pose : windPose, 1f - Mathf.Exp(-dt * 15f));
         FistTurn = Mathf.Lerp(FistTurn, turn, 1f - Mathf.Exp(-dt * 18f));
 
