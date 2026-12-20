@@ -13,6 +13,7 @@ internal sealed class PhysicalArm
     readonly HingeJoint hinge;
     float restBend;
     readonly ConfigurableJoint wrist;
+    public float Orbit { get; set; }
     public float Spin { get; set; }
     public PlayerCombat.ArmTuning Tuning { get; set; }
     public bool Active => root != null && root.activeSelf;
@@ -93,6 +94,11 @@ internal sealed class PhysicalArm
             float across = Mathf.Clamp(-side * Vector3.Dot(Goal - socket, frame * Vector3.right) * 2f, -1f, 1f);
             socket += frame * Vector3.forward * (across * 0.085f * Tuning.rotation);
         }
+        if (Orbit > 0f)
+        {
+            Vector3 local = Quaternion.Inverse(frame) * (Goal - socket);
+            socket += frame * new Vector3(side * 0.075f, local.y * 0.24f, -0.055f) * Orbit;
+        }
         // Shoulder protraction gives a little more reach without lengthening the bones.
         Vector3 offset = Goal - socket;
         return socket + offset.normalized * Mathf.Clamp(offset.magnitude - 0.71f, 0f, 0.175f);
@@ -106,6 +112,7 @@ internal sealed class PhysicalArm
         // Raise the elbow on high or crossing hooks and tuck it below low punches.
         Vector3 local = Quaternion.Inverse(frame) * dir;
         float flare = (Tuning?.assist ?? 0f) * Mathf.Clamp01(local.y + 0.35f - side * local.x);
+        flare = Mathf.Lerp(flare, 1.15f, Orbit);
         Vector3 pole = Vector3.ProjectOnPlane(frame * new Vector3(side * (0.55f + flare), -1f + 0.8f * flare, -0.2f), dir).normalized;
         float along = (Upper * Upper + d * d - (Forearm + Palm) * (Forearm + Palm)) / (2f * d);
         return socket + dir * along + pole * Mathf.Sqrt(Mathf.Max(0f, Upper * Upper - along * along));

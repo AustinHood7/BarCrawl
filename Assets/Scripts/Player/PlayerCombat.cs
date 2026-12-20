@@ -309,11 +309,18 @@ public class PlayerCombat : MonoBehaviour
     // Sample by distance so tiny jitter and high frame rates don't inflate the turn.
     Vector2 spinSegment, spinHeading;
     float spinDegrees, lastSpinTurn;
+    Vector2 straightAxis;
+    float straightTravel, orbit, fullUntil;
+    bool committedSpin;
+    Vector3 carryDirection;
+    public int SpinMisses { get; private set; }
     public float SpinCharge => Mathf.InverseLerp(210f, 690f, Mathf.Abs(spinDegrees));
 
     void ClearSpin()
     {
-        spinDegrees = 0f;
+        spinDegrees = straightTravel = orbit = fullUntil = 0f;
+        committedSpin = false;
+        straightAxis = Vector2.zero;
         spinSegment = spinHeading = Vector2.zero;
     }
 
@@ -329,6 +336,13 @@ public class PlayerCombat : MonoBehaviour
             spinDegrees = Mathf.MoveTowards(spinDegrees, 0f, 780f * dt);
             if (spinDegrees == 0f) spinHeading = Vector2.zero;
         }
+        // Distinguish a fast line leaving the loop from its continuously turning tangent.
+        if (travel.magnitude < 105f * dt || Vector2.Dot(straightAxis, travel.normalized) < 0.96f)
+        {
+            straightAxis = travel.normalized;
+            straightTravel = 0f;
+        }
+        if (travel.magnitude >= 105f * dt) straightTravel += travel.magnitude;
         spinSegment += travel;
         if (spinSegment.sqrMagnitude < 16f) return;
         Vector2 segment = spinSegment;
@@ -340,6 +354,7 @@ public class PlayerCombat : MonoBehaviour
         float turn = Mathf.Min(Mathf.Abs(angle), segment.magnitude * 6f);
         spinDegrees = Mathf.Clamp(spinDegrees + Mathf.Sign(angle) * turn, -690f, 690f);
         lastSpinTurn = Time.time;
+        if (SpinCharge >= 0.98f) fullUntil = Time.time + 0.75f;
     }
 
     public Vector2 SteerFist(Vector2 delta, float dt)
@@ -408,6 +423,16 @@ public class PlayerCombat : MonoBehaviour
 
     void FinishSweep()
     {
+        if (committedSpin && !_touched)
+        {
+            ClearSpin();
+            _missUntil = Time.time + 0.30f;
+            if (!_pc.IsFallen && !_pc.Dodging && !Reeling)
+            {
+                SpinMisses++;
+                _pc.Overbalance(carryDirection);
+            }
+        }
         if (_bigSwing && !_touched) _missUntil = Time.time + 0.30f;
         _bigSwing = false;
     }
@@ -635,6 +660,7 @@ public class PlayerCombat : MonoBehaviour
         Vector3 eye = Origin();
         bool gripping = _net != null && _net.Grappling && _net.GripRight == right;
         arm.Tuning = Tuning;
+        arm.Orbit = right == _right ? orbit : 0f;
         arm.Spin = right == _right ? SpinCharge : 0f;
         arm.Goal = gripping ? _net.GripPoint : eye + anchor;
         if (arm.Active && (arm.Position - eye).sqrMagnitude > 4f) arm.Lower();
@@ -768,6 +794,10 @@ public class PlayerCombat : MonoBehaviour
         {
             delta = _handDelta;
             TrackSpin(delta, dt);
+            // Winding rolls the arm out beside the shoulder. A straight throw exits immediately.
+            float loop = straightTravel >= 10f || Time.time - lastSpinTurn > 0.15f ? 0f :
+                Mathf.InverseLerp(65f, 175f, Mathf.Abs(spinDegrees));
+            orbit = Mathf.MoveTowards(orbit, loop, dt * (loop > orbit ? 8f : 18f));
             _handDelta = Vector2.zero;
         }
         float response = LegacyGuardDrill ? 0.045f : 0.065f;
@@ -827,6 +857,14 @@ public class PlayerCombat : MonoBehaviour
                 target.z += Tuning.assist * speed * extension * 0.11f;
                 target.z += Tuning.rotation * cross * (1f - Mathf.Abs(x)) * 0.075f;
             }
+        }
+        if (orbit > 0f && (side > 0f) == _right)
+        {
+            // Map the drawn circle onto a tilted wheel, rolling back on the outside.
+            Vector2 rim = Vector2.ClampMagnitude(new Vector2(x, y) * 1.8f, 1f);
+            Vector3 wheel = new Vector3(0.29f + rim.x * 0.29f, -0.075f + rim.y * 0.44f,
+                0.555f - rim.x * 0.145f);
+            target = Vector3.Lerp(target, wheel, orbit);
         }
         return Mirror(target, side);
     }
@@ -965,11 +1003,17 @@ public class PlayerCombat : MonoBehaviour
             Vector3 pull = frame * new Vector3(_aimRate.x, _aimRate.y, 0f);
             float along = Vector3.Dot(pull.normalized, _fistVel);
             bool drawBack = _aimRate.x * side > Mathf.Abs(_aimRate.y) && _handOffset.x * side > 0f;
-            deliberate = !drawBack && _aimRate.magnitude > 85f && along > 0.85f;
+            deliberate = orbit < 0.5f && !drawBack && _aimRate.magnitude > 85f && along > 0.85f;
             if (_armed && (along < 0.35f || _aimRate.magnitude < 24f || speed < 0.8f)) _armed = false;
             if (!_armed && deliberate && speed >= contactSpeed && RecoveryRemaining(_right) <= 0f &&
                 !Reeling && Time.time >= _fistRecoverUntil)
                 CaptureStance();
+        }
+        if (_armed && !LegacyGuardDrill && Time.time < fullUntil && straightTravel >= 21f &&
+            speed >= contactSpeed && !committedSpin)
+        {
+            committedSpin = true;
+            carryDirection = Vector3.ProjectOnPlane(AimDirection, Vector3.up).normalized;
         }
         if (!_armed) FinishSweep();
         else if (speed > 3.5f) _bigSwing = true;

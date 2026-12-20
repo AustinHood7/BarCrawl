@@ -122,8 +122,10 @@ public sealed class CombatPlayground : MonoBehaviour
         if (checking) yield return Exercise();
     }
 
+    bool checkFailed;
     void Fail(string reason)
     {
+        checkFailed = true;
         Debug.LogError("Combat Playground failed: " + reason);
         EditorApplication.ExitPlaymode();
     }
@@ -443,6 +445,49 @@ public sealed class CombatPlayground : MonoBehaviour
     }
 
     // Drive the same sprint edges, movement and hand deltas used in play.
+    IEnumerator MissCheck()
+    {
+        var pc = player.Controller;
+        foreach (float d in new[] { 0f, 0.6f, 0.95f })
+        {
+            view.FirstPerson = d < 0.5f;
+            pc.Teleport(Origin + new Vector3(-5,0.04f,-4), Quaternion.identity);
+            drunk.SetSobriety(1f - d);
+            yield return new WaitForSeconds(0.4f);
+            int before = combat.SpinMisses;
+            input.RightPunchOverride = true;
+            yield return new WaitForSeconds(0.25f);
+            bool captured = false;
+            Vector2 prev = Vector2.zero;
+            for (float t = 0; t < 1.8f; t += Time.deltaTime)
+            {
+                if (!captured && t > 1.14f)
+                {
+                    ScreenCapture.CaptureScreenshot($"Logs/lab-wheel{before}.png");
+                    captured = true;
+                }
+                float angle = t * 4f * Mathf.PI / 1.8f;
+                Vector2 point = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 17f;
+                input.LookDegreesOverride = point - prev;
+                prev = point;
+                yield return null;
+            }
+            if (combat.SpinMisses != before) { Fail("Circling counted as miss"); yield break; }
+            float start = pc.transform.position.z;
+            yield return Drag(-46f,0.18f);
+            input.LookDegreesOverride = Vector2.zero;
+            yield return new WaitForSeconds(0.55f);
+            float distance = pc.transform.position.z - start;
+            Debug.Log($"Windup miss drunk={d} carry={distance:F2} stagger={drunk.IsStaggering} fallen={pc.IsFallen} rag={pc.IsFallen && pc.FallRagdolls} misses={combat.SpinMisses}");
+            ScreenCapture.CaptureScreenshot($"Logs/lab-miss{before}.png");
+            input.RightPunchOverride = false;
+            if (combat.SpinMisses != before + 1 || (d == 0 && distance < 0.06f) ||
+                (d > 0.9f && !(pc.IsFallen && pc.FallRagdolls)))
+            { Fail("Windup miss response"); yield break; }
+            yield return new WaitForSeconds(1f);
+        }
+    }
+
     IEnumerator MobilityCheck()
     {
         var pc = player.Controller;
@@ -536,8 +581,8 @@ public sealed class CombatPlayground : MonoBehaviour
 
     IEnumerator CombinationCheck()
     {
-        // The fixed dummy stays within reach across each reversal.
-        player.Controller.Teleport(Origin + new Vector3(-2.8f,0.04f,0.16f), Quaternion.identity);
+        // Allow 6 cm of margin for wrist position between physics ticks.
+        player.Controller.Teleport(Origin + new Vector3(-2.8f,0.04f,0.22f), Quaternion.identity);
         yield return new WaitForSeconds(0.4f);
         input.PunchOverride = input.RightPunchOverride = true;
         yield return new WaitForSeconds(0.3f);
@@ -652,7 +697,9 @@ public sealed class CombatPlayground : MonoBehaviour
         input.RightPunchOverride = false;
         yield return new WaitForSeconds(0.35f);
         yield return MobilityCheck();
+        if (checkFailed) yield break;
         yield return CombinationCheck();
+        if (checkFailed) yield break;
         ResetPad();
         view.FirstPerson = false;
         Spar(true);
@@ -662,6 +709,10 @@ public sealed class CombatPlayground : MonoBehaviour
         view.FirstPerson = first;
         if (!fighter || !fighter.Fighting) { Fail("Sparring partner did not engage"); yield break; }
         ResetPad();
+        yield return MissCheck();
+        if (checkFailed) yield break;
+        view.FirstPerson = first;
+        if (combat.SpinMisses != 3) { Fail("Windup miss count"); yield break; }
         Debug.Log("Combat Playground check passed");
         EditorApplication.ExitPlaymode();
     }

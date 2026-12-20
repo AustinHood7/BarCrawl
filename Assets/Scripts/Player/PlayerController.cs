@@ -865,6 +865,17 @@ public class PlayerController : MonoBehaviour
     // ─────────────────────────────────────────────
 
     public void SetSobriety(float value) => _drunk.SetSobriety(value);
+    // Owner only. Keep the body and its drift component in sync between physics ticks.
+    internal void Overbalance(Vector3 forward)
+    {
+        float d = _drunk.Drunk;
+        Vector3 kick = forward * (2.6f + 1.6f * d);
+        _rb.linearVelocity += kick;
+        _driftVel += kick;
+        if (d >= 0.85f) _drunk.ForceFall(forward, true);
+        else _drunk.ImpactStagger(forward, Mathf.Min(0.94f, 0.42f + 0.78f * d));
+    }
+
     /// <summary>Kick balance in local space (x = right, y = forward).</summary>
     public void AddStumble(Vector2 force) => _drunk.ApplyImpulse(transform.right * force.x + transform.forward * force.y);
     /// <summary>Kick balance with a world-space force (punches, tackles, shoves).</summary>
