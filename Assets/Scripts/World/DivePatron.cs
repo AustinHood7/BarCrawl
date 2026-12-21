@@ -4,11 +4,14 @@ using UnityEngine;
 [DefaultExecutionOrder(90)]
 public sealed class DivePatron : MonoBehaviour
 {
+    public const int PoolTableGroup = 110, BluesTableGroup = 111;
+
     PedestrianBody body;
     Animator actor;
     Renderer skin, pint;
     Transform hips, chest, head, left, right, elbow, wrist, otherElbow, otherWrist;
-    bool dancer, drinking;
+    Transform thighL, shinL, footL, thighR, shinR, footR;
+    bool dancer, drinking, seated, leaning;
     float phase;
 
     public static void Dress(Animator anim, PedestrianBody ped, int group, int id, Material ale)
@@ -35,10 +38,22 @@ public sealed class DivePatron : MonoBehaviour
         a.wrist = Bone(HumanBodyBones.RightHand);
         a.otherElbow = Bone(HumanBodyBones.LeftLowerArm);
         a.otherWrist = Bone(HumanBodyBones.LeftHand);
+        if (group == PoolTableGroup || group == BluesTableGroup)
+        {
+            a.seated = Mathf.Abs((ped.transform.localRotation * Vector3.forward).z) > .75f;
+            a.leaning = !a.seated;
+            a.drinking = a.seated || group == BluesTableGroup;
+            a.thighL = Bone(HumanBodyBones.LeftUpperLeg);
+            a.shinL = Bone(HumanBodyBones.LeftLowerLeg);
+            a.footL = Bone(HumanBodyBones.LeftFoot);
+            a.thighR = Bone(HumanBodyBones.RightUpperLeg);
+            a.shinR = Bone(HumanBodyBones.RightLowerLeg);
+            a.footR = Bone(HumanBodyBones.RightFoot);
+        }
         if (!a.drinking) return;
         var cup = new GameObject("Pint");
         cup.transform.SetParent(ped.transform,false);
-        cup.transform.localScale = new Vector3(.079f,.074f,.079f);
+        cup.transform.localScale = new Vector3(.058f,.068f,.058f);
         cup.AddComponent<MeshFilter>().sharedMesh = Resources.GetBuiltinResource<Mesh>("Cylinder.fbx");
         a.pint = cup.AddComponent<MeshRenderer>();
         a.pint.sharedMaterial = ale;
@@ -51,6 +66,32 @@ public sealed class DivePatron : MonoBehaviour
     {
         var delta = Quaternion.FromToRotation(end.position-joint.position, transform.rotation*local);
         joint.rotation = Quaternion.Slerp(Quaternion.identity, delta, weight)*joint.rotation;
+    }
+
+    // Solve a two-bone chain toward a body-space contact point.
+    void Reach(Transform root, Transform middle, Transform tip, Vector3 target, Vector3 bend)
+    {
+        if (!root || !middle || !tip) return;
+        Vector3 ray = target - root.position;
+        float upper = Vector3.Distance(root.position, middle.position);
+        float lower = Vector3.Distance(middle.position, tip.position);
+        if (upper < .001f || lower < .001f || ray.sqrMagnitude < .000001f) return;
+        float distance = Mathf.Clamp(ray.magnitude, Mathf.Abs(upper - lower) + .001f, upper + lower - .001f);
+        Vector3 axis = ray.normalized;
+        float along = (upper * upper - lower * lower + distance * distance) / (2f * distance);
+        Vector3 across = Vector3.ProjectOnPlane(transform.TransformDirection(bend), axis).normalized;
+        Vector3 joint = axis * along + across * Mathf.Sqrt(Mathf.Max(0f, upper * upper - along * along));
+        Aim(root, middle, transform.InverseTransformDirection(joint), 1f);
+        Aim(middle, tip, transform.InverseTransformDirection(root.position + axis * distance - middle.position), 1f);
+    }
+
+    void SitLeg(Transform thigh, Transform shin, Transform foot, float side)
+    {
+        if (!foot) return;
+        Quaternion flat = foot.rotation;
+        Reach(thigh, shin, foot, transform.TransformPoint(new Vector3(side * .17f,.10f,.26f)),
+            new Vector3(side * .15f,0f,1f));
+        foot.rotation = flat;
     }
 
     void LateUpdate()
@@ -74,6 +115,21 @@ public sealed class DivePatron : MonoBehaviour
             return;
         }
 
+        if (seated || leaning)
+        {
+            float breath = Mathf.Sin(time * 1.7f + phase);
+            if (seated)
+            {
+                hips.position = transform.TransformPoint(new Vector3(.012f * breath,.55f,-.02f));
+                SitLeg(thighL, shinL, footL, -1f);
+                SitLeg(thighR, shinR, footR, 1f);
+            }
+            chest.rotation = Quaternion.AngleAxis((seated ? 11f : 21f) + 2f * breath, transform.right) * chest.rotation;
+            head.rotation = Quaternion.AngleAxis(seated ? -9f : -16f, transform.right) * head.rotation;
+            Vector3 support = transform.TransformPoint(new Vector3(-.19f,.80f,seated ? .37f : .41f));
+            Reach(left, otherElbow, otherWrist, support, new Vector3(-.7f,-1f,0f));
+        }
+
         if (!drinking)
         {
             float talk = Mathf.SmoothStep(0,1,.5f+.73f*Mathf.Sin(time*1.22f + phase));
@@ -83,7 +139,18 @@ public sealed class DivePatron : MonoBehaviour
             return;
         }
 
-        float sip = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.48f,.97f,Mathf.Sin(time*.89f+phase)));
+        float cycle = Mathf.Repeat(time + phase * 1.8f, 11.5f);
+        float sip = Mathf.SmoothStep(0,1,Mathf.Min(Mathf.InverseLerp(6f,7f,cycle),Mathf.InverseLerp(9.5f,8.2f,cycle)));
+        if (seated || leaning)
+        {
+            Quaternion glass = transform.rotation * Quaternion.Euler(-38f * sip, 0, 0);
+            Vector3 grip = glass * new Vector3(-.035f,.033f,.045f);
+            Vector3 rest = transform.TransformPoint(new Vector3(.19f,seated ? .88f : .96f,seated ? .28f : .34f));
+            Vector3 lip = head.position + transform.TransformDirection(new Vector3(.035f,-.108f,.134f));
+            Reach(right, elbow, wrist, Vector3.Lerp(rest,lip,sip) - grip, new Vector3(.7f,-1f,0f));
+            pint.transform.SetPositionAndRotation(wrist.position + grip, glass);
+            return;
+        }
         Aim(right,elbow,new(.29f,-1+.53f*sip,.32f+.71f*sip),1);
         Vector3 mouth = head.position + transform.rotation*new Vector3(.025f,.005f,.19f);
         Vector3 toward = transform.InverseTransformDirection(mouth-elbow.position).normalized;

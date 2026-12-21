@@ -1072,8 +1072,20 @@ public partial class CityGenerator : MonoBehaviour
             {
                 var at = new Vector3(tx, 0.03f, dive ? -3.1f : -2.4f);
                 int g = _patronSpots.Count;
-                PatronSpot(row, at + new Vector3(-0.75f, 0f, 0f), Vector3.right, g);
-                PatronSpot(row, at + new Vector3(0.75f, 0f, 0f), Vector3.left, g);
+                if (detailed && Kit("Int_Chair") != null)
+                {
+                    int group = tx > cx ? DivePatron.PoolTableGroup : DivePatron.BluesTableGroup;
+                    PatronSpot(row, at + new Vector3(0f, 0f, .70f), Vector3.back, group);
+                    float side = tx > cx ? -1f : 1f;
+                    PatronSpot(row, at + new Vector3(side * .79f, 0f, 0f), Vector3.left * side, group);
+                    PointLight(row, "Table amber", at + new Vector3(side * .32f, 1.84f, .32f),
+                        new Color(1f, .80f, .62f), 2.05f, 2.7f);
+                }
+                else
+                {
+                    PatronSpot(row, at + new Vector3(-.75f, 0f, 0f), Vector3.right, g);
+                    PatronSpot(row, at + new Vector3(.75f, 0f, 0f), Vector3.left, g);
+                }
                 if (!KitAt(row, "Int_Table", at, Face.Front, Vector3.one, furniture))
                     ColliderCapsule(row, at + Vector3.up * 0.4f, 0.43f, 0.8f);
                 // One interrupted game on the pool side. Leave the other table free.
