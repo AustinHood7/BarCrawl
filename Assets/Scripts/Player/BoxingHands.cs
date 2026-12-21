@@ -7,6 +7,7 @@ internal sealed class BoxingHands
     readonly Transform[] joints = new Transform[30];
     readonly Quaternion[] shield = new Quaternion[30];
     readonly Quaternion[] clinch = new Quaternion[30];
+    readonly Quaternion[] indexRest = new Quaternion[3];
     readonly Quaternion[] closed = new Quaternion[30];
 
     public BoxingHands(Animator animator)
@@ -14,6 +15,9 @@ internal sealed class BoxingHands
         for (int i = 0; i < joints.Length; i++)
             joints[i] = animator.GetBoneTransform(HumanBodyBones.LeftThumbProximal + i);
         if (!joints[3] && !joints[18]) return; // Fingerless characters.
+
+        for (int i = 0; i < indexRest.Length; i++)
+            if (joints[18+i]) indexRest[i] = joints[18+i].localRotation;
 
         // Sample Unity's humanoid muscles before the first animation frame. A human pose
         // round trip is lossy, so restore the exact bind transforms, including twist bones.
@@ -57,6 +61,16 @@ internal sealed class BoxingHands
             for (int i = 0; i < bones.Length; i++)
                 bones[i].SetLocalPositionAndRotation(original[i].position, original[i].rotation);
         }
+    }
+
+    internal void PointRight(Transform hand, Vector3 target)
+    {
+        for (int i = 15; i < joints.Length; i++)
+            if (joints[i])
+                joints[i].localRotation = i >= 18 && i <= 20 ? indexRest[i-18] : closed[i];
+        if (hand && joints[18] && joints[20])
+            hand.rotation = Quaternion.FromToRotation(joints[20].position - joints[18].position,
+                target - joints[18].position) * hand.rotation;
     }
 
     // Fit the fingers in a common palm plane. Independent muscle limits alone

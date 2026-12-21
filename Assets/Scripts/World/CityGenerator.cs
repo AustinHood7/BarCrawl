@@ -39,6 +39,7 @@ public partial class CityGenerator : MonoBehaviour
     /// <summary>Where you stand to order from the meeting bar's bartender (null without a city).</summary>
     public Transform MeetingOrderPoint { get; private set; }
     /// <summary>On the sidewalk outside the meeting bar's door.</summary>
+    public DiveDrinkShelf DrinkShelf { get; private set; }
     public Transform MeetingDoor { get; private set; }
     /// <summary>Where background patrons stand in the meeting bar (forward = the way they face). Same group index = chatting together.</summary>
     public IReadOnlyList<(Transform spot, int group)> PatronSpots => _patronSpots;
@@ -357,6 +358,7 @@ public partial class CityGenerator : MonoBehaviour
         _root = null;
         Home = null;
         MeetingOrderPoint = MeetingDoor = null;
+        DrinkShelf = null;
         MeetingBarName = "";
         PintMaterial = null;
         _meetingLot = null;
@@ -1037,10 +1039,14 @@ public partial class CityGenerator : MonoBehaviour
             ColliderBox(row, new Vector3(cx, 0.95f, backZ), new Vector3(3.7f * backScale, 1.9f, 0.5f));
 
         // The menu on the wall above the back bar, readable from the counter.
-        float menuX = dive ? cx - Mathf.Min(2.34f,inner*.5f-.94f) : cx;
-        Vector3 boardPos = new Vector3(menuX, dive ? 2.32f : 2.5f, -depth + t);
-        KitAt(row, "Int_MenuBoard", boardPos, Face.Front, Vector3.one * 0.9f, furniture);
-        MenuBoardText(row, boardPos + new Vector3(0f, 0f, 0.04f), new Vector2(1.3f, 0.82f));
+        if (dive)
+            BuildDrinkShelf(row, cx - Mathf.Min(1.8f, inner * .5f - 1.15f), -depth + t + .56f);
+        else
+        {
+            Vector3 boardPos = new Vector3(cx, 2.5f, -depth + t);
+            KitAt(row, "Int_MenuBoard", boardPos, Face.Front, Vector3.one * .9f, furniture);
+            MenuBoardText(row, boardPos + Vector3.forward * .04f, new Vector2(1.3f, .82f));
+        }
 
         int stools = Mathf.Clamp(Mathf.FloorToInt(L / 0.8f), 2, 5);
         int variant = 0;

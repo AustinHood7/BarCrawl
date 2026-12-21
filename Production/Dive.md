@@ -26,6 +26,12 @@ Keep high-contrast detail in small groups. The ordering position has a scratched
 
 These are static, non-interactive details with no per-frame scripts, extra lights, new textures or network messages. Placement uses existing local coordinates and the same lot dimensions on every peer. To rebuild just the five affected FBXs and the source scene, append `-- --wear-only` to the Blender command above.
 
+## Ordering from the shelf
+
+At The Dive counter, center a drink or its price plaque in the camera to highlight it and raise your pointing hand. Left-click or press the left trigger to buy. Grab the mouse with Tab if the briefing cursor is open. The shelf reads the same prices as the other bars.
+
+Aim, highlighting and pointing are local. The host still checks distance, phase and cash via the existing meeting-venue purchase request, then replicates the purchase as before. The shelf is rebuilt with the city, including for late joiners. It holds no shared selection or disconnect state.
+
 ## Review
 
 With saved Night_Greybox open in Edit Mode, run **BarCrawl → Test → Dive Review**. This starts a local solo host, loads Brooklyn 12345, checks first- and third-person views, tests the door-to-counter navigation path and orders one beer, then rerolls Brooklyn 7654. Check Editor.log for DiveReview, PathComplete, one completed order and the final completion line. Look at Logs/dive-*.png for sightlines and compare the two dance frames. Inspect dive-door from the sidewalk, dive-approach from inside the entrance and dive-close for counter details. Check dive-league and dive-blues for table and poster clearance. Run the Pedestrian Play Test separately.

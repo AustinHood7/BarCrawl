@@ -93,13 +93,18 @@ public class GrabHandIK : MonoBehaviour
         _fist = _prop == null && _net != null && _net.IsSpawned && _net.FistUp;
         _fistRight = _fist && _net.FistRightHand;
         float fistBlend = blendSpeed * 2.5f;   // fists snap up
-        _w = Mathf.MoveTowards(_w, _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? 1f : 0f, (_fist ? fistBlend : blendSpeed) * Time.deltaTime);
+        _w = Mathf.MoveTowards(_w, PointAt.HasValue || _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? 1f : 0f, (_fist ? fistBlend : blendSpeed) * Time.deltaTime);
         _wLeft = Mathf.MoveTowards(_wLeft, (_prop != null && _prop.Mass >= twoHandedMass) || (_fist && (!_fistRight || _net.BothFistsUp)) ? 1f : 0f, (_fist ? fistBlend : blendSpeed) * Time.deltaTime);
-        if (_drunkAnim != null) _drunkAnim.ArmsBusy = _w > 0.01f || _wLeft > 0.01f;
+        if (_drunkAnim != null) _drunkAnim.ArmsBusy = (!PointAt.HasValue && _w > 0.01f) || _wLeft > 0.01f;
     }
 
-    Vector3 RightGrip => _fist ? (_fistRight ? _net.FistWorld : _net.OffHandGuard) : _prop.transform.TransformPoint(_prop.GrabLocal);
-    bool HasTarget => _prop != null || _fist;
+    Vector3? PointAt => _net && _net.IsOwner && _net.Controller && _prop == null && !_fist
+        ? _net.Controller.OrderPointingAt : null;
+
+    Vector3 RightGrip => PointAt is Vector3 point && _right != null
+        ? _right.upper.position + (point - _right.upper.position).normalized * ((_right.upperLen + _right.lowerLen) * .89f)
+        : _fist ? (_fistRight ? _net.FistWorld : _net.OffHandGuard) : _prop.transform.TransformPoint(_prop.GrabLocal);
+    bool HasTarget => _prop != null || _fist || PointAt.HasValue;
 
     Vector3 LeftGrip
     {
@@ -141,13 +146,14 @@ public class GrabHandIK : MonoBehaviour
         bool gripping = _fist && _net.Grappling;
         _leftCurl = Mathf.MoveTowards(_leftCurl, gripping && !_net.GripRight ? -1f : close && (!_fistRight || _net.BothFistsUp) ? 1f : 0f, dt * 16f);
         _rightCurl = Mathf.MoveTowards(_rightCurl, gripping && _net.GripRight ? -1f : close && (_fistRight || _net.BothFistsUp) ? 1f : 0f, dt * 16f);
-        if (_grip > 0f) _hands?.Apply(_grip, _leftCurl, _rightCurl);
+        if (!PointAt.HasValue && _grip > 0f) _hands?.Apply(_grip, _leftCurl, _rightCurl);
         if (_fist && _net.IsOwner && _combat != null && _combat.PhysicalFists)
         {
             if (_fistRight || _net.BothFistsUp) AimElbow(_right, true, _w);
             if (!_fistRight || _net.BothFistsUp) AimElbow(_left, false, _wLeft);
         }
-        if (_right != null) Reach(_right, _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? RightGrip : (Vector3?)null, _w, dt, !_fist);
+        if (_right != null) Reach(_right, PointAt.HasValue || _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? RightGrip : (Vector3?)null, _w, dt, !_fist);
+        if (_right != null && PointAt is Vector3 target) _hands?.PointRight(_right.hand,target);
         if (_left != null) Reach(_left, (_prop != null && _wLeft > 0f) || (_fist && (!_fistRight || _net.BothFistsUp)) ? LeftGrip : (Vector3?)null, _wLeft, dt, !_fist);
     }
 

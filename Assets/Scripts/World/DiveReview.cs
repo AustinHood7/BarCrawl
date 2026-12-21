@@ -151,10 +151,44 @@ public sealed class DiveReview : MonoBehaviour
             if (venue == NightManager.MeetingVenue) sales++;
         }
         night.Purchased += Bought;
-        night.RequestBuy(Drinks.Menu[0],NightManager.MeetingVenue);
+        var shelf = city.DrinkShelf;
+        var camera = Camera.main;
+        for (int mode = 0; mode < 2; mode++)
+        {
+            view.FirstPerson = mode == 0;
+            yield return new WaitForSecondsRealtime(.5f);
+            yield return new WaitForEndOfFrame();
+            view.enabled = false;
+            Transform lens = camera.transform;
+            Vector3 origin = lens.position;
+            for (int slot = 0; slot < Drinks.Menu.Length; slot++)
+            {
+                lens.rotation = Quaternion.LookRotation(shelf.AimPoint(slot) - origin);
+                yield return null;
+                int hit = shelf.Pick(new Ray(origin,lens.forward),pc.transform,out _);
+                if (hit != slot || !pc.OrderPointingAt.HasValue)
+                    Debug.LogError($"DiveReview shelf {mode}/{slot} picked {hit}, pointing={pc.OrderPointingAt.HasValue}");
+            }
+            lens.rotation = Quaternion.LookRotation(shelf.AimPoint(0) - origin);
+            yield return new WaitForSecondsRealtime(.65f);
+            ScreenCapture.CaptureScreenshot($"Logs/drinks-point-{mode}.png");
+            yield return new WaitForSecondsRealtime(.35f);
+            if (mode == 1 && UnityEngine.InputSystem.Mouse.current is { } mouse)
+            {
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(mouse,
+                    new UnityEngine.InputSystem.LowLevel.MouseState().WithButton(UnityEngine.InputSystem.LowLevel.MouseButton.Left));
+                yield return new WaitForSecondsRealtime(.15f);
+                UnityEngine.InputSystem.InputSystem.QueueStateEvent(mouse,new UnityEngine.InputSystem.LowLevel.MouseState());
+                if (pc.GetComponent<PlayerCombat>().FistActive)
+                    Debug.LogError("DiveReview ordering click raised a fist");
+            }
+            view.enabled = true;
+        }
+        view.FirstPerson = true;
         yield return new WaitForSecondsRealtime(.5f);
         night.Purchased -= Bought;
         Debug.Log($"DiveReview completed orders={sales}");
+        if (sales != 1) Debug.LogError("DiveReview expected one shelf purchase");
         pc.Teleport(a-door.forward*7.7f+Vector3.up*.06f,Quaternion.LookRotation(-door.right));
         yield return new WaitForSecondsRealtime(1f);
         ScreenCapture.CaptureScreenshot("Logs/dive-dancing.png");

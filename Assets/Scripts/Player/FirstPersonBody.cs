@@ -313,7 +313,8 @@ public class FirstPersonBody : MonoBehaviour
         bool busy = _drunkAnim != null && _drunkAnim.ArmsBusy && !punching;   // holding a prop: GrabHandIK owns the arms
         if (_flinchT >= 0f) { _flinchT += dt; if (_flinchT > 0.5f) _flinchT = -1f; }
         _guardTimer -= dt;
-        bool up = _guardTimer > 0f || punching;
+        bool pointing = on && !busy && _pc != null && _pc.OrderPointingAt.HasValue && !punching;
+        bool up = pointing || _guardTimer > 0f || punching;
         // Keep the wide stance while lowering the hands after a button release.
         if (up) _cornerBlend = _combat != null && _combat.FistsUp ? 1f : 0f;
         _raise = Mathf.MoveTowards(_raise, up ? 1f : 0f, (up ? raiseSpeed : lowerSpeed) * dt);
@@ -384,12 +385,18 @@ public class FirstPersonBody : MonoBehaviour
             }
             if (_combat.FistRight) { tR = fist; turnR = _combat.FistTurn; } else { tL = fist; turnL = _combat.FistTurn; }
         }
+        if (pointing)
+        {
+            if (_r != null)
+                Pose(_r, eye, frame, eye + View.rotation * new Vector3(.16f,-.21f,.55f),0f,true);
+            return;
+        }
         if (_r != null) Pose(_r, eye, frame, tR, turnR);
         if (_l != null) Pose(_l, eye, frame, tL, turnL);
     }
 
     /// <summary>Moves the shoulder to its view-space spot, then two-bone IK to the hand target; all blended by _w.</summary>
-    void Pose(Arm a, Vector3 eye, Quaternion frame, Vector3 handWorld, float turn)
+    void Pose(Arm a, Vector3 eye, Quaternion frame, Vector3 handWorld, float turn, bool pointing = false)
     {
         bool active = _combat != null && _combat.FistActive;
         bool lead = active && (a.side > 0f) == _combat.FistRight;
@@ -455,6 +462,11 @@ public class FirstPersonBody : MonoBehaviour
         Vector3 ready = Vector3.Slerp(forearm, upright, 0.45f + 0.55f * a.cover);
         Vector3 along = Vector3.Slerp(ready, forearm, a.strike);
         Vector3 palm = Vector3.Slerp(inward, frame * new Vector3(-0.32f * a.side, -1f, 0f), a.strike);
+        if (pointing)
+        {
+            along = (_pc.OrderPointingAt.Value - a.hand.position).normalized;
+            palm = frame * new Vector3(-.4f,-1f,0f);
+        }
         float lockWeight = _w * Smooth(_raise);
         if (Vector3.Cross(forearm, palm).sqrMagnitude > 0.001f)
             a.lower.rotation = Quaternion.Slerp(a.lower.rotation,

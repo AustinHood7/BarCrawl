@@ -4,6 +4,54 @@ public partial class CityGenerator
 {
     internal Material PintMaterial { get; private set; }
 
+    void BuildDrinkShelf(Transform row, float x, float z)
+    {
+        var shelf = new GameObject("Drink shelf").AddComponent<DiveDrinkShelf>();
+        shelf.transform.SetParent(row,false);
+        shelf.transform.localPosition = new Vector3(x,2.36f,z);
+        DrinkShelf = shelf;
+
+        var walnut = Mat(new(.27f,.14f,.075f),.35f);
+        var dark = Mat(new(.065f,.045f,.035f),.25f);
+        var brass = Mat(new(.48f,.30f,.13f),.35f);
+        var normal = Mat(new(.10f,.075f,.047f),.28f);
+        var selected = Mat(new(.14f,.37f,.25f),.32f,new(.09f,.24f,.14f));
+        var pedestal = shelf.transform;
+        Box("Shelf backing",pedestal,new(0,.04f,-.10f),new(2.30f,.63f,.08f),dark,false);
+        Box("Shelf ledge",pedestal,new(0,-.105f,-.01f),new(2.31f,.07f,.30f),walnut,false);
+
+        for (int i = 0; i < Drinks.Menu.Length; i++)
+        {
+            float offset = DiveDrinkShelf.Center(i);
+            var info = Drinks.Get(Drinks.Menu[i]);
+            var tile = Box("Price plaque",pedestal,new(offset,-.20f,.13f),new(.53f,.17f,.035f),normal,false);
+            _static.Remove(tile); // Highlight changes the renderer material.
+            shelf.SetPlaque(i,tile.GetComponent<Renderer>(),normal,selected);
+            var label = SignText(pedestal,$"{info.Name}  ${info.Price}",new(offset,-.20f,.152f),
+                new(.43f,.14f),new(1f,.76f,.46f));
+            if (label)
+            {
+                label.fontSharedMaterial = TMPro.TMP_Settings.defaultFontAsset.material;
+                label.color = new Color(1f,.82f,.57f);
+            }
+            float width = i == 1 ? .096f : .158f;
+            float height = i == 1 ? .113f : .255f;
+            var drink = i switch
+            {
+                0 => Mat(new(.8f,.38f,.08f),.56f,new(.22f,.08f,.013f)),
+                1 => Mat(new(.56f,.24f,.10f),.56f,new(.20f,.07f,.02f)),
+                2 => Mat(new(.70f,.18f,.26f),.56f,new(.19f,.035f,.065f)),
+                _ => Mat(new(.30f,.63f,.69f),.58f,new(.058f,.19f,.23f))
+            };
+            Prim(PrimitiveType.Cylinder,info.Name,pedestal,new(offset,-.07f+height*.5f,.025f),
+                new(width,height*.5f,width),drink,false);
+            Prim(PrimitiveType.Cylinder,"Rim",pedestal,new(offset,-.07f+height,.025f),
+                new(width+.012f,.009f,width+.012f),i == 0 ? Mat(new(.89f,.77f,.49f),.27f) : brass,false);
+            if (i == 2)
+                Box("Cocktail straw",pedestal,new(offset+.034f,.218f,.05f),new(.012f,.115f,.012f),brass,false);
+        }
+    }
+
     System.Func<string,Material> DiveFinish(System.Func<string,Material> fallback)
     {
         // Readable Blender meshes keep their slots through the shared row batcher.

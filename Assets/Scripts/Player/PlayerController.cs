@@ -944,6 +944,8 @@ public class PlayerController : MonoBehaviour
 
     /// <summary>True while a menu has the controls (ordering a drink): no moving or jumping. Balance still runs.</summary>
     public bool InputBlocked { get; set; }
+    internal Vector3? OrderPointingAt { get; set; }
+    internal bool OrderClickConsumed { get; set; }
 
     /// <summary>Set by actions (punching) to slow you down while they play.</summary>
     public float ActionSpeedMultiplier { get; set; } = 1f;

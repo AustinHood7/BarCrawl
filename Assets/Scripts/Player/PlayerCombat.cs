@@ -556,7 +556,7 @@ public class PlayerCombat : MonoBehaviour
 
         if (_current == null)
         {
-            bool canAct = !_pc.IsFallen && _input != null && !_pc.InputBlocked && (Cursor.lockState == CursorLockMode.Locked || _input.GrabOverride.HasValue || _input.PunchOverride.HasValue || _input.CoverOverride.HasValue || _input.RightPunchOverride.HasValue);   // (tests drive Grab without a locked cursor) // no punches while clicking UI
+            bool canAct = !_pc.IsFallen && _input != null && !_pc.InputBlocked && !_pc.OrderClickConsumed && (Cursor.lockState == CursorLockMode.Locked || _input.GrabOverride.HasValue || _input.PunchOverride.HasValue || _input.CoverOverride.HasValue || _input.RightPunchOverride.HasValue);   // (tests drive Grab without a locked cursor) // no punches while clicking UI
             if (_grab == null) _grab = GetComponent<PlayerGrab>();
             bool hands = _grab != null && _grab.IsHolding;   // hands full: LMB throws instead (PlayerGrab)
             bool ready = canAct && !hands && Time.time >= _guardBrokenUntil;

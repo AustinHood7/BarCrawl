@@ -72,6 +72,7 @@ public class PlayerInputReader : MonoBehaviour
     }
     public bool DodgeOverride { get; set; }
     public bool DodgePressed => DodgeOverride || Pressed(_dodge);
+    internal bool OrderConfirmPressed => Pressed(_leftPunch);
     public bool PunchHeld => PunchOverride ?? IsHeld(_leftPunch);
     public bool PunchPressed => !PunchOverride.HasValue && !RightPunchOverride.HasValue && (Pressed(_leftPunch) || Pressed(_rightPunch));
     public bool ShoveOverride { get; set; }

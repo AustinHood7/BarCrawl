@@ -14,6 +14,7 @@ using UnityEngine;
 /// Also owns the cursor: locked while walking, free for menus, results, or after Tab.
 /// It sends only phase, reroll and purchase requests.
 /// </summary>
+[DefaultExecutionOrder(-50)]
 public class CrawlHUD : MonoBehaviour
 {
     struct FeedLine { public string text; public Color color; public float time; public DrinkType drink; }
@@ -27,6 +28,9 @@ public class CrawlHUD : MonoBehaviour
     HudView _view;
 
     // Drinks menu (local).
+    DiveDrinkShelf _drinkShelf;
+    int _shelfSlot = -1;
+    bool _consumingOrder;
     const int NoVenue = int.MinValue;
     bool _menuOpen, _cursorFree;
     // Wardrobe (local): change your look in the briefing or on the results screen.
@@ -154,6 +158,37 @@ public class CrawlHUD : MonoBehaviour
         bool walking = phase == NightPhase.Briefing || phase == NightPhase.Run;
         int venue = walking ? CurrentVenue(phase) : NoVenue;
 
+        var shelf = venue == NightManager.MeetingVenue && _night.City ? _night.City.DrinkShelf : null;
+        if (_drinkShelf != shelf)
+        {
+            if (_drinkShelf) _drinkShelf.Highlight(-1);
+            _drinkShelf = shelf;
+        }
+        var controller = local ? local.Controller : null;
+        _shelfSlot = -1;
+        if (controller)
+        {
+            controller.OrderPointingAt = null;
+            if (input == null || !input.PunchHeld) _consumingOrder = false;
+            var camera = Camera.main;
+            if (shelf && camera && input && input.enabled && !_cursorFree && !_wardrobeOpen &&
+                !_menuOpen && !controller.IsFallen && !controller.IsGettingUp)
+            {
+                _shelfSlot = shelf.Pick(camera.ViewportPointToRay(new Vector3(.5f,.5f,0f)), local.transform, out var point);
+                if (_shelfSlot >= 0)
+                {
+                    controller.OrderPointingAt = point;
+                    if (input.OrderConfirmPressed)
+                    {
+                        _consumingOrder = true;
+                        Buy(Drinks.Menu[_shelfSlot], NightManager.MeetingVenue);
+                    }
+                }
+            }
+            controller.OrderClickConsumed = _consumingOrder;
+        }
+        if (shelf) shelf.Highlight(_shelfSlot);
+
         if (input != null && input.enabled)
         {
             if (_menuOpen)
@@ -166,7 +201,7 @@ public class CrawlHUD : MonoBehaviour
             {
                 if (input.WardrobePressed || input.CursorPressed) _wardrobeOpen = false;
             }
-            else if (venue != NoVenue && input.InteractPressed) { _menuOpen = true; _menuVenue = venue; }
+            else if (venue != NoVenue && !shelf && input.InteractPressed) { _menuOpen = true; _menuVenue = venue; }
             else if (WardrobeAllowed(phase, local) && input.WardrobePressed) _wardrobeOpen = true;
             else if (input.CursorPressed) _cursorFree = !_cursorFree;
         }
@@ -202,11 +237,13 @@ public class CrawlHUD : MonoBehaviour
         local != null && (phase == NightPhase.Briefing || phase == NightPhase.Score)
         && (local.Controller == null || !local.Controller.IsFallen);
 
-    void Buy(DrinkType drink)
+    void Buy(DrinkType drink) => Buy(drink, _menuVenue);
+
+    void Buy(DrinkType drink, int venue)
     {
-        var why = _night.WhyNot(drink, _menuVenue, NetworkPlayer.Local);
+        var why = _night.WhyNot(drink, venue, NetworkPlayer.Local);
         if (why != null) { Toast(why, UIKit.Bad); return; }
-        _night.RequestBuy(drink, _menuVenue);
+        _night.RequestBuy(drink, venue);
     }
 
     static string PlayerName(ulong client)
@@ -343,6 +380,16 @@ public class CrawlHUD : MonoBehaviour
         {
             _view.SetMenu(false, null, Color.white, null);
             if (venue == NoVenue) GrabPrompt(local);
+            else if (_drinkShelf)
+            {
+                if (_shelfSlot < 0) _view.SetPrompt("Look at a drink on the shelf", VenueColor(venue), "Aim");
+                else
+                {
+                    var info = Drinks.Get(Drinks.Menu[_shelfSlot]);
+                    _view.SetPrompt($"Order {info.Name}  ${info.Price}", new Color(.43f,.9f,.68f),
+                        NetworkPlayer.Local.GetComponent<PlayerInputReader>().LookFromGamepad ? "LT" : "LMB");
+                }
+            }
             else _view.SetPrompt(venue == NightManager.MeetingVenue ? "Order from the bartender" : $"Order at {VenueName(venue)}", VenueColor(venue));
         }
 
