@@ -145,7 +145,7 @@ public class CrawlHUD : MonoBehaviour
         if (NetworkPlayer.Local != null && client == NetworkPlayer.Local.OwnerClientId)
         {
             if (venue >= 0 && info.Alcoholic) _menuOpen = false;
-            Toast(info.Action, UIKit.Good);
+            Toast(DrinkMix.IsPower(info.Move) ? "HOUSE POWER! " + info.Action : info.Action, UIKit.Good);
             if (venue >= 0 && info.Alcoholic) Gossip(venue, client);
         }
     }
@@ -357,6 +357,29 @@ public class CrawlHUD : MonoBehaviour
         return es != null && es.IsPointerOverGameObject();
     }
 
+    int _tier = -1;
+    float _tierToastAt;
+    /// <summary>Crossing a line is a moment: say what it's worth (after the drink's own toast has had its time).</summary>
+    void WatchSloshed(NightPhase phase, NetworkPlayer local)
+    {
+        if (phase != NightPhase.Run || local == null) { _tier = -1; _tierToastAt = 0f; return; }
+        int tier = Sloshed.Tier(local.Controller.Drunkness.Drunk);
+        if (_tier >= 0 && tier > _tier) _tierToastAt = Time.time + 1.8f;
+        else if (_tier >= 0 && tier < _tier) { _tierToastAt = 0f; Toast($"SOBERING UP: {Sloshed.Name(tier)}, {Sloshed.Promise(tier)}", UIKit.Muted); }
+        _tier = tier;
+        if (_tierToastAt <= 0f || Time.time < _tierToastAt || _night.IsHome(local.OwnerClientId)) return;
+        _tierToastAt = 0f;
+        Toast($"{Sloshed.Name(tier)}!  {Sloshed.Promise(tier)}", Sloshed.Tint(tier));
+    }
+
+    static string Powers(DrinkMix mix)
+    {
+        if (mix.PowerCount > 2) return $"{mix.PowerCount} house powers";   // the full list doesn't fit on the card
+        string text = "";
+        for (int i = 0; i < mix.PowerCount; i++) text += (i > 0 ? ", " : "") + Drinks.Hint(mix.Power(i)).Split(':')[0];
+        return text;
+    }
+
     // ─────────────────────────── presentation ───────────────────────────
 
     void Present(NightPhase phase, int venue)
@@ -396,6 +419,7 @@ public class CrawlHUD : MonoBehaviour
                 night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, quota = n.Quota, drinks = _night.DrinksFor(me),
                 crew = _night.Earnings(), secured = _night.Earnings(securedOnly:true),
                 carried = _night.Earnings(me), home = _night.IsHome(me), trackHome = _trackHome,
+                drunk = local != null ? local.Controller.Drunkness.Drunk : 0f,
                 clock = _night.FormatClock(clock),
                 chaos = _night.Chaos, chaosName = _night.ChaosName, chaosLevel = _night.ChaosLevel,
                 next = open ? $"LAST CALL AT {_night.FormatClock(lastCall)}" : $"LAST CALL!  HOME BY {_night.FormatClock(sunrise)}",
@@ -429,11 +453,13 @@ public class CrawlHUD : MonoBehaviour
                 met = _night.QuotaMet, rows = rows, secured = _night.Earnings(securedOnly:true),
                 carried = _night.Earnings(me), banked = _night.IsHome(me), client = !showRows,
                 lifetime = local ? local.LifetimeEarnings : 0, bonus = (local ? local.WalletBonus : 0) + _night.NextCrewBonus,
+                tier = local ? local.HomeTier : -1, kept = local ? Powers(local.Tomorrow) : "",
                 title = home ? (_night.IsHome(me) ? "YOU MADE IT HOME" : "THE SUN IS UP") : "THE MORNING AFTER",
                 button = home ? "GO TO SLEEP" : "NEXT NIGHT",
             });
         }
 
+        WatchSloshed(phase, local);
         PresentGuard(walking && !_menuOpen && !_wardrobeOpen ? local : null);
         // Ordering: cash, prompt, menu, toast, compass.
         if (!walking || local == null)

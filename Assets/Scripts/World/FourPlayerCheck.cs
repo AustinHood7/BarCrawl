@@ -309,7 +309,7 @@ public class FourPlayerCheck : MonoBehaviour
             guest.Cash = 100;
             float until = Time.realtimeSinceStartup + 25f;
             while (!guest.Has(theirs) && Time.realtimeSinceStartup < until) yield return null;
-            ok &= guest.Has(theirs) && night.Sold(second.bar, second.slot) && guest.Mix.Move == Drinks.Get(night.Concept(first.bar).Special).Move;
+            ok &= guest.Has(theirs) && night.Sold(second.bar, second.slot) && guest.Mix.Can(Drinks.Get(night.Concept(first.bar).Special).Move);
             Debug.Log($"BarsCheck host pass={ok} guest carries [{BarGoods.List(guest.Goods)}] cash={guest.Cash} move={guest.Mix.Move}");
             while (nm.ConnectedClientsIds.Count > 1) yield return null;
         }
@@ -328,7 +328,7 @@ public class FourPlayerCheck : MonoBehaviour
             int price = night.Price(special, first.bar, me.OwnerClientId, Mixer.Plain);
             night.RequestBuy(special, first.bar);
             yield return new WaitForSecondsRealtime(.8f);
-            bool drank = me.Cash == 100 - price + BarConcept.Tip && me.Mix.Move == Drinks.Get(special).Move;
+            bool drank = me.Cash == 100 - price + BarConcept.Tip && me.Mix.Can(Drinks.Get(special).Move);
             int left = me.Cash;
             At(second.bar);
             yield return new WaitForSecondsRealtime(1.2f);

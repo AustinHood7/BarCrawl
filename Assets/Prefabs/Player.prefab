@@ -504,7 +504,7 @@ MonoBehaviour:
   correctWastedLoss: 0.25
   simpleDampingSober: 7
   simpleDampingWasted: 3.5
-  wastedStart: 0.6
+  wastedStart: 0.4
   inertiaScale: 0.22
   soberInertiaFraction: 0.15
   maxInertiaAccel: 30

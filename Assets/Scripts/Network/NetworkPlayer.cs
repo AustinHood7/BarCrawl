@@ -117,7 +117,23 @@ public partial class NetworkPlayer : NetworkBehaviour
     // Session progression is server-owned. The lifetime record is local and never grants cash.
     readonly NetworkVariable<int> _bank = new();
     public int Bank => _bank.Value;
-    public int WalletBonus => Mathf.Min(15, Bank / 150 * 5);
+    public const int WalletCap = 60;
+    public int WalletBonus => Mathf.Min(WalletCap, Bank / 150 * 5);
+
+    // How sloshed you were at your front door (Sloshed.Tier + 1, 0 = not home). Decides the pay and what you keep.
+    readonly NetworkVariable<byte> _homeTier = new();
+    public int HomeTier => _homeTier.Value - 1;
+    /// <summary>House powers you'll wake up with. Everyone can read it off the replicated mix and tier.</summary>
+    public DrinkMix Tomorrow => HomeTier < 0 ? default : Mix.Morning(Sloshed.Kept(HomeTier));
+    DrinkMix _wokeWith;   // host only: survives a city reroll during the briefing
+    internal DrinkMix ServerWake()
+    {
+        if (HomeTier >= 0) { _wokeWith = Tomorrow; _homeTier.Value = 0; }
+        return _wokeWith;
+    }
+    internal void ServerHome(int tier) => _homeTier.Value = (byte)(tier + 1);
+    /// <summary>The night is on: what you woke up with is only yours again if you make it home again.</summary>
+    internal void ServerSetOut() { _wokeWith = default; _homeTier.Value = 0; }
     const string BankKey = "BarCrawl.LifetimeEarnings.v1";
     public int LifetimeEarnings { get; private set; }
     // Stable drink and mixer IDs keep discoveries independent from menu and recipe order.

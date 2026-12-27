@@ -54,10 +54,10 @@ public partial class NetworkPlayer
         _grit.Value = _health.Value > 0f ? Mathf.Min(35f, _grit.Value + dealt * GritShare) : 0f;
         _gritUntil = Time.time + GritSeconds;
         if (_health.Value > 0f) return;
-        if (Mix.Move == DrinkMove.ExtraLife)
+        if (Mix.Can(DrinkMove.ExtraLife))
         {
-            // The one knockout that doesn't count. The move is spent, the rest of the mix stays.
-            ServerSetMix(Mix.WithMove(DrinkMove.None));
+            // The one knockout that doesn't count. The power is spent, the rest of the mix stays.
+            ServerSetMix(Mix.Without(DrinkMove.ExtraLife));
             _health.Value = WakeHealth;
             SecondWindRpc();
             return;

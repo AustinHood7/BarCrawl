@@ -441,7 +441,7 @@ public partial class NightManager : NetworkBehaviour
             // they drank there (sobriety and cash are set when the night begins, see ServerStartNightFor).
             _drinks.Clear();
             _home.Clear();
-            foreach (var player in ServerPlayers()) IssueGear(player);
+            foreach (var player in ServerPlayers()) { IssueGear(player); player.ServerSetOut(); }
             _runStart.Value = NetworkManager.ServerTime.Time;
         }
         _phase.Value = phase;
@@ -498,7 +498,7 @@ public partial class NightManager : NetworkBehaviour
     {
         player.SetSobrietyRpc(startSobriety);
         player.ServerResetHealth();
-        player.ServerSetMix(default);
+        player.ServerSetMix(player.ServerWake());   // last night's house powers, if you got home sloshed enough
         player.ServerClearGoods();
         player.Cash = StartingCash + player.WalletBonus + _crewBonus.Value;
     }
@@ -558,12 +558,16 @@ public partial class NightManager : NetworkBehaviour
                 !client.PlayerObject || !client.PlayerObject.TryGetComponent<NetworkPlayer>(out var player)) return;
             _home.Add(clientId);
             SecureGear(player);
+            // The drunker you walk in, the more the same haul is worth.
+            int tier = Sloshed.Tier(player.Controller.Drunkness.Drunk);
+            player.ServerHome(tier);
             int payout = 0;
             for (int i = 0; i < _drinks.Count; i++)
             {
                 var record = _drinks[i];
                 if (record.Client != clientId || record.Secured) continue;
                 record.Secured = true;
+                record.Reward = Sloshed.Pay(record.Reward, tier);
                 payout += record.Reward;
                 _drinks[i] = record;
             }

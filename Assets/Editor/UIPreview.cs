@@ -108,7 +108,7 @@ public static class UIPreview
             hud.SetMode(HudMode.Run);
             hud.SetRun(new HudView.RunData
             {
-                night = 2, city = city, bars = 2, quota = 4, drinks = 3, clock = "11:48 PM", next = "LAST CALL AT 2:00 AM",
+                night = 2, city = city, bars = 2, quota = 4, drinks = 3, crew = 325, carried = 225, drunk = .74f, clock = "11:48 PM", next = "LAST CALL AT 2:00 AM",
                 progress = 0.3f, lastCallMark = 4f / 7f,
             });
             hud.SetFeed(new[]
@@ -144,7 +144,7 @@ public static class UIPreview
             hud.SetMenu(false, null, Color.white, null);
             hud.SetRun(new HudView.RunData
             {
-                night = 2, city = city, bars = 4, quota = 4, drinks = 6, clock = "2:41 AM", next = "LAST CALL!  HOME BY 5:00 AM",
+                night = 2, city = city, bars = 4, quota = 4, drinks = 6, crew = 700, carried = 450, drunk = .95f, clock = "2:41 AM", next = "LAST CALL!  HOME BY 5:00 AM",
                 lastCallPassed = true, progress = 0.67f, lastCallMark = 4f / 7f,
             });
             hud.SetFeed(new HudView.FeedItem[0]);
@@ -158,7 +158,7 @@ public static class UIPreview
             hud.SetMode(HudMode.Results);
             hud.SetResults(new HudView.ResultsData
             {
-                night = 2, city = city, bars = 3, quota = 4, playersHome = 2, met = false, title = "THE MORNING AFTER", button = "NEXT NIGHT",
+                night = 2, city = city, bars = 3, quota = 4, playersHome = 2, met = false, tier = 3, carried = 450, secured = 450, kept = "Low gravity, Hammer hands", title = "THE MORNING AFTER", button = "NEXT NIGHT",
                 rows = new[]
                 {
                     new HudView.ResultRow { name = "Austin", drinks = 6, home = true },

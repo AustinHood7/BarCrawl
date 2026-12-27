@@ -1756,7 +1756,7 @@ public class PlayerCombat : MonoBehaviour
         else momentum = MovementMomentum(fwd) * SpeedPower(speed);
         float basePower = knock * (1f + d * drunkPowerBonus) * momentum;
         basePower *= 1f + .4f * _drunk.Level(Trait.Rowdy) + (_drunk.CrewPower ? .12f : 0f) + (_drunk.Liability ? .15f : 0f)
-            + (_drunk.Mix.Move == DrinkMove.Hammer ? .45f : 0f) + (fists && _drunk.Wears(BarGood.Knuckles) ? .25f : 0f);
+            + (_drunk.Can(DrinkMove.Hammer) ? .45f : 0f) + (fists && _drunk.Wears(BarGood.Knuckles) ? .25f : 0f);
         bool manual = fists && !LegacyGuardDrill;
         int ChainFor(Transform target) => manual && Chain > 0 && (_lastRight != FistRight || _jabbing && _move != Move.None) && target == _lastTarget
             ? Mathf.Min(_chain + 1, 3) : 1;
@@ -1899,7 +1899,7 @@ public class PlayerCombat : MonoBehaviour
         impulse *= 1f - .22f * _drunk.Level(Trait.Fearless) - .15f * _drunk.Level(Trait.Wobbly)
             - (_drunk.CrewGuard ? .10f : 0f) - (_drunk.Combo(Trait.Loose,Trait.Wobbly) ? .16f : 0f);
         float full = impulse.magnitude;
-        if (_drunk.Mix.Move == DrinkMove.ThickSkin) impulse *= .45f;   // it still hurts, it just doesn't move you
+        if (_drunk.Can(DrinkMove.ThickSkin)) impulse *= .45f;   // it still hurts, it just doesn't move you
         if (_drunk.IsStaggering) { impulse *= staggerDodge; full *= staggerDodge; }   // already lurching: rolls with it
         LastTakenImpulse = impulse.magnitude;
         float damage = hurts ? full * damagePerForce * (1f - 0.3f * _drunk.Drunk) * (_drunk.Wears(BarGood.Jacket) ? .65f : 1f) : 0f;   // liquid courage

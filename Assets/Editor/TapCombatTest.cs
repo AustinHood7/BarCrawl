@@ -207,7 +207,7 @@ static class TapCombatTest
             Reset(1f);
             pc.Teleport(stand, Quaternion.Euler(0f, -20f, 0f));
             Pin(b, 1.3f);
-            yield return 0.3f;
+            yield return 1.8f;   // the view is still narrowing from the wasted round before
             int taps = 0, before = hits, landedTotal = 0; float began = Time.time, jolt = 0f, zoom = 0f;
             var view = Camera.main; float fov = view.fieldOfView;
             Vector3 last = view.transform.position - pc.transform.position;

@@ -23,7 +23,7 @@ Think of the structure of Lethal Company or R.E.P.O. (a new generated map each n
 
 | Decision | Choice | Why / consequence |
 |---|---|---|
-| Camera | First person by default with a third-person option, separate camera rig | The visible drunk body carries the comedy; the camera stays mild so nobody gets motion sick. |
+| Camera | First person by default with a third-person option, separate camera rig | The visible drunk body carries the comedy; the camera stays mild until about half drunk, then goes wild on purpose. `motionScale` and the effect intensity turn it down for anyone who gets motion sick. |
 | Players | 1–4 online co-op is the core experience | Every system must answer "who owns this, and how is it synced?" Solo must still work. |
 | Health | HP is separate from balance | Balance = short-term staggers and knockdowns. HP = damage over the whole night. |
 | Unconscious | HP 0 = unconscious, not dead | Teammates can drag or carry you to the finish. |
@@ -59,7 +59,7 @@ A new bar has to be worth the walk, so no two of the first eight in a city are a
 | Cantina | El Luchador | Flying press: Dodge in the air into somebody | Knuckles, Sandwich, Belt |
 | Laboratory | Moon Juice | Low gravity | Salts, Pistol, Rounds, Dice |
 
-A special is only poured in its own kind of bar, and like any drink it replaces the move you had.
+A special is only poured in its own kind of bar. It is a **house power**: it stays with you for the rest of the night and stacks with the others, whatever you drink next. Ordinary drinks still swap your one bottle move. With both air powers, Dodge flies you when you're steering and slams you down when you're not; a bottle move on Dodge (Dash, Heavy drop) goes first. Extra Life is used up by the knockout it saves you from.
 
 **House nights.** Four in five bars have something on: *Happy hour* (drinks half price), *Big tipper* (your first drink earns $50 more), *Doubles* (every drink pours its traits twice) or *First one's free*. The blade sign, the welcome at the door and the menu say so, and after your first drink the barkeep tells you what's on at the nearest bar you haven't been to.
 
@@ -82,12 +82,28 @@ Your first drink at each new bar also puts a $12 tip in your wallet, so there is
 
 The host checks range, stock and cash, takes the money and hands over the item. The room, menu and prices come from the seed on every machine. Only what has been sold and what each player carries is replicated, so late joiners find the same empty shelf. A leaving player's items go with them, and sold stock stays sold. A new night or city clears both. Use matching builds.
 
+### Why get drunk
+
+How sloshed you are **when you walk in your front door** decides what the night was worth.
+
+| Level | From | Pay | House powers you wake up with |
+|---|---:|---:|---|
+| Sober | 0% | as earned | none |
+| Buzzed | 25% | +25% | none |
+| Drunk | 45% | +50% | the newest one |
+| Hammered | 70% | +100% | the newest two |
+| Blackout | 90% | +200% | all of them |
+
+You wake up sober with those powers, so a run of messy nights builds a character and one failed night loses it all. Getting that drunk is also what makes the walk dangerous. Water and sandwiches are the other side of the bet: an easier walk for less pay. The panel under the crew target shows your level, what it pays and how far the next one is.
+
+The host reads the player's synced sobriety at the home trigger, multiplies that player's unsecured stops, and stores the level (`NetworkPlayer.HomeTier`). Kept powers are derived from the replicated mix and level, so everyone and any late joiner sees the same. They survive a reroll in the briefing and are at stake again once the run starts. A leaving player's are gone. The bonus counts toward the crew target.
+
 ### Crew earnings and extraction
 
 - Spend wallet cash on drinks. The first eligible order at a new bar earns $50 to carry, then $75, $100 and another $25 per additional stop. Each player has their own streak. A mixer costs $2 extra and adds $25 to that stop. The meeting bar, Water and Energy Drink never pay.
 - Use Tab and click Track Home to navigate back early. Track Bars resumes the crawl. Last call always points home. Crossing home before sunrise banks your haul once and locks further purchases. At sunrise, any earnings still outside are lost.
 - Each crew target equals the plain payouts from the configured stop count. Nights 1–5 use 3, 4, 5, 6 and 8 stops, yielding $225, $350, $500, $675 and $1,100. Multiple players can contribute at the same bar. Only banked money meets the goal. The live total includes money still at risk.
-- Meeting the target adds $5 to everyone's next starting wallet. Each $150 you personally bank in the current session adds $5 to future wallets, capped at $15 personal bonus. Missing the target still advances the night. Scars and bedtime tasks remain future work.
+- Meeting the target adds $5 to everyone's next starting wallet. Each $150 you personally bank in the current session adds $5 to future wallets, capped at $60 personal bonus. Missing the target still advances the night. Scars and bedtime tasks remain future work.
 - Lifetime earnings and discovered recipes persist on this device. They are records only. Wallet bonuses come from the current host session.
 
 ### Street encounters
@@ -191,13 +207,14 @@ The weather belongs to the night: wet, cold or dry, changing every couple of min
 
 Drunkenness is a single 0–1 value per player (sobriety, inverted). It doesn't take control away; it gives your control **momentum and wobble**.
 
-- **One rule: your lean is momentum you didn't choose.** Your balance is a single lean (`DrunkPhysics`), and it's the only thing that moves you on its own. While you steer, you always go where you steer, but bent: the lean curves your path toward the side you're leaning and speeds you up or slows you (never to a stall). It distorts your movement and never fights it. Stand still and it shuffles you around on the spot. Everything that throws you feeds the lean and nothing else: smooth drunk nudges (stronger the drunker you are), your own momentum (stop hard and you pitch forward, turn hard and you lean out) and hits. No random foot stumbles, no rotated steering, no hidden speed changes.
+- **One rule: your lean is momentum you didn't choose.** Your balance is a single lean (`DrunkPhysics`), and it's the only thing that moves you on its own. While you steer, you always go where you steer, but bent: the lean curves your path toward the side you're leaning and speeds you up or slows you (never to a stall). It distorts your movement and never fights it. Stand still and it shuffles you around on the spot. Everything that throws you feeds the lean and nothing else: smooth drunk nudges (stronger the drunker you are), your own momentum (stop hard and you pitch forward, turn hard and you lean out) and hits. No random foot stumbles and no hidden speed changes. Past about half drunk (or on drugs) your view is dragged off course too, and you walk where you look: you see it happen and can pull it back.
 - **Push against the lean.** While you're moving, a lean past a small dead zone keeps growing and curves your path harder, so you have to correct it: steer a little against the lean to straighten out and stand back up. Straight against is a full correction, diagonal partial, sideways nothing. Steering with it is fast, but you keep lurching.
 - **Standing still.** Let go of the stick and you sway and shuffle around the spot you stopped on. You never wander off into a wall by yourself.
 - **Stagger and falls.** On your own you never go down. Staggers (past ~70% lean) and falls (100%) only come from impacts: getting hit, or running into something big at speed. A stagger wears off; fall and you play a fall, lie there, and get back up.
 - **Momentum and the run-up.** Running is never the hard part: sprint in a straight line and you keep getting faster (more so the drunker you are), great for fleeing or chasing. The faster you go, the less grip you have, so the challenge is stopping, turning and not letting the sway carry you into a wall, a car or a lamp post at full tilt. Pulling back on the stick stops you faster than letting go. Drunk = lower acceleration and braking overall; turns lag and overshoot.
 - **Readable.** Every drunk effect shows on the body before it moves you, and every one can be corrected with the stick.
-- **Visuals.** A procedural layer on top of the character animation tilts the whole body from the ankles with the lean (it has to read: it's what moves you), tilts the head back toward level against it, lolls the head on a spring and throws the arms out for balance (the falling side reaches further). Screen effects (vignette, colour fringing, motion blur) are mild and steady; there's an accessibility slider for camera motion.
+- **Visuals.** A procedural layer on top of the character animation tilts the whole body from the ankles with the lean (it has to read: it's what moves you), tilts the head back toward level against it, lolls the head on a spring and throws the arms out for balance (the falling side reaches further). Screen effects are mild and steady until about half drunk; there's an accessibility slider for camera motion.
+- **Properly wasted.** From 40% everything ramps up to a peak at 100%: two of everything, a smeared edge of view, heavy eyelids and long slow blinks, muffled sound, a gaze that slides away, a head that sinks and a view that rolls with the body. On your feet, long lurches heave you across your path every few seconds, the lean bends your path harder, you grip less, and running into something low trips you. Your heading itself is dragged off course, your view follows your hand late and swings past, and your legs answer the stick later. In blackout a 10 m walk ends about 9 m off line if you do nothing and about 1 m if you fight it. You still never fall over on your own, and the stick still corrects all of it.
 
 Hits, shoves, collisions and hard landings all push the balance model, which is how combat and hazards plug into movement.
 
@@ -235,7 +252,7 @@ Hits, shoves, collisions and hard landings all push the balance model, which is 
 
 At any bar, point at the actual bottle, glass or item on the shelf and press LMB or LT. The prompt forecasts intoxication and the next unlock. E opens the menu with mixers: click, or press 1–4 for the drinks. Alcohol counts once per person per crawl bar. Energy Drink and Water never earn bar credit.
 
-Each vendor offers three drinks and Water. The meeting bar always serves Lager, Fireball Shot and Champagne. A crawl bar pours a strong one, an easy one and its house special, set by its kind (see *Bars* in §3). The most recent special gives you one move immediately, even below the mix threshold. Changing drinks replaces the move and keeps your trait points. Water clears the move.
+Each vendor offers three drinks and Water. The meeting bar always serves Lager, Fireball Shot and Champagne. A crawl bar pours a strong one, an easy one and its house special, set by its kind (see *Bars* in §3). The most recent ordinary drink gives you one move immediately, even below the mix threshold. Changing drinks replaces the move and keeps your trait points. Water clears the move.
 
 | Move | How to use it | Drinks |
 |---|---|---|
@@ -320,6 +337,13 @@ At a crawl bar's counter, press E, then F / B or click Mixer before ordering to 
 |---|---|---|
 | Spark Dust | Faster sprint, weaker brakes and turns | Roman Candle brings Fireball reload to 1.3 s. Rocket Dash doubles dash range. Frozen Margarita slides twice as far and is difficult to stop. |
 | Jellybeans | Bounce once on landing after a jump | Pinball gives IPA higher hops. Stout forces a strong rebound after its heavy drop. |
+
+Both are drugs, and both cost you control even when you're otherwise sober. They come up over about six seconds, then roll in waves for as long as they're in your mix, stronger the more you've drunk. Either one makes every punch, block and weapon sloppier (as much as a couple of drinks). Water washes them out.
+
+| Drug | What it does to you |
+|---|---|
+| Spark Dust | Your muscles twitch, your eyes jump to things that aren't there and the view never stops shaking. Hard, washed-out picture, tunnel vision, a pounding heart. |
+| Jellybeans | The street rolls like a deck, dragging your heading and your balance from side to side. The colours turn and the picture swims. |
 
 ### Future substances and venue specialties
 

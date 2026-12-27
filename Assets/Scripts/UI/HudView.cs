@@ -29,6 +29,7 @@ public class HudView : MonoBehaviour
     public struct RunData
     {
         public int night, bars, quota, drinks, crew, secured, carried;
+        public float drunk;
         public bool home, trackHome;
         public string city, clock, next, chaosName;
         public int chaos, chaosLevel;
@@ -46,6 +47,9 @@ public class HudView : MonoBehaviour
     public struct ResultsData
     {
         public int night, bars, quota, playersHome, secured, carried, lifetime, bonus;
+        /// <summary>How sloshed you got home (Sloshed.Tier; -1 = you didn't) and the powers you keep.</summary>
+        public int tier;
+        public string kept;
         public bool client, banked;
         public string city, title, button;
         public bool met;
@@ -347,6 +351,18 @@ public class HudView : MonoBehaviour
         _cashText = L(wallet, "Value", "$0", UIKit.Face.Display, 56f, UIKit.Good, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(96f, -32f), new Vector2(150f, 56f), UIKit.Glowing(UIKit.Face.Display, UIKit.Good));
 
         _goodsText = L(_root, "Goods", "", UIKit.Face.Bold, 21f, UIKit.Good, TextAlignmentOptions.BottomLeft, UIKit.BottomLeft, new Vector2(34f, 118f), new Vector2(620f, 30f));
+        // How sloshed you are and what it's worth at the front door.
+        _sloshed = UIKit.Panel(_root, "Sloshed", UIKit.Cyan, 0.2f, 16).At(UIKit.TopLeft, new Vector2(28f, -210f), new Vector2(380f, 84f));
+        _sloshedFade = AddFade(_sloshed, new Vector2(-40f, 0f));
+        _sloshedName = L(_sloshed, "Tier", "", UIKit.Face.Display, 32f, UIKit.Text, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -8f), new Vector2(170f, 36f));
+        _sloshedPay = L(_sloshed, "Pay", "", UIKit.Face.Bold, 17f, UIKit.Muted, TextAlignmentOptions.Right, UIKit.TopRight, new Vector2(-18f, -14f), new Vector2(230f, 24f));
+        var gauge = UIKit.Img(_sloshed, "Track", UIKit.Rounded(4), new Color(1f, 1f, 1f, 0.12f)).rectTransform;
+        gauge.At(UIKit.Bottom, new Vector2(0f, 16f), new Vector2(344f, 10f));
+        _sloshedFill = UIKit.Img(gauge, "Fill", UIKit.Rounded(4), Color.white);
+        _sloshedFill.rectTransform.At(UIKit.Left, Vector2.zero, new Vector2(0f, 10f));
+        for (int i = 1; i <= Sloshed.Top; i++)
+            UIKit.Img(gauge, "Tick", UIKit.Rounded(3), new Color(1f, 1f, 1f, 0.7f)).rectTransform.At(UIKit.Left, new Vector2(344f * Sloshed.Start(i) - 1.5f, 0f), new Vector2(3f, 18f));
+
         _perkText = L(_root, "Mix", "", UIKit.Face.Bold, 23f, UIKit.Text, TextAlignmentOptions.BottomRight,
             UIKit.BottomRight,new Vector2(-30f,130f),new Vector2(610f,186f));
         _perkText.raycastTarget = false;
@@ -456,7 +472,7 @@ public class HudView : MonoBehaviour
         _rStatus.root.At(UIKit.Top, new Vector2(0f, -170f), new Vector2(550f, 44f));
         _rScar = UIKit.Chip(_resultsRoot, "Scar", "TARGET MISSED", UIKit.Bad, 32f, 24f);
         _rScar.root.At(UIKit.Top, new Vector2(0f, -224f), new Vector2(240f, 32f));
-        _rHome = L(_resultsRoot, "Home", "", UIKit.Face.Body, 26f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -268f), new Vector2(700f, 32f));
+        _rHome = L(_resultsRoot, "Home", "", UIKit.Face.Body, 26f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -268f), new Vector2(720f, 108f));
         for (int i = 0; i < ConnectionMenu.MaxPlayers; i++)
         {
             var row = UIKit.Img(_resultsRoot, "Row " + i, UIKit.Rounded(12), new Color(1f, 1f, 1f, 0.045f)).rectTransform;
@@ -483,6 +499,7 @@ public class HudView : MonoBehaviour
         bool run = mode == HudMode.Run;
         Show(_clock, run);
         Show(_quota, run);
+        Show(_sloshedFade, run);
         Show(_feed, run);
         Show(_routeFade, run);
         var wielder = NetworkPlayer.Local;
@@ -549,11 +566,32 @@ public class HudView : MonoBehaviour
         _quotaHeader.text = $"NIGHT {d.night}   ·   CREW TARGET";
         _quotaValue.text = $"${d.crew} <color=#BBAAD2>/ ${goal}</color>";
         _quotaMet.gameObject.SetActive(d.secured >= goal);
-        string mine = d.home ? "You banked" : "You carry";
-        _drinksText.text = $"{mine} ${d.carried}   ·   {d.drinks} {(d.drinks == 1 ? "stop" : "stops")}\n" +
+        SetSloshed(d.drunk);
+        int worth = Sloshed.Pay(d.carried, Sloshed.Tier(d.drunk));
+        string mine = d.home ? $"You banked ${d.carried}" : worth > d.carried ? $"You carry ${d.carried}, worth ${worth}" : $"You carry ${d.carried}";
+        _drinksText.text = $"{mine}   ·   {d.drinks} {(d.drinks == 1 ? "stop" : "stops")}\n" +
             (d.crew >= goal && d.secured < goal ? "Get home to secure the target" : $"Crew banked ${d.secured}");
         _route.label.text = d.trackHome ? "TRACK BARS" : "TRACK HOME";
         _route.button.interactable = !d.home && !d.lastCallPassed;
+    }
+
+    RectTransform _sloshed;
+    Fade _sloshedFade;
+    TextMeshProUGUI _sloshedName, _sloshedPay;
+    Image _sloshedFill;
+    int _shownTier = -1;
+    void SetSloshed(float drunk)
+    {
+        _sloshedFill.rectTransform.sizeDelta = new Vector2(344f * Mathf.Clamp01(drunk), 10f);
+        int tier = Sloshed.Tier(drunk);
+        if (tier == _shownTier) return;
+        _shownTier = tier;
+        var c = Sloshed.Tint(tier);
+        _sloshedName.text = Sloshed.Name(tier);
+        _sloshedName.color = Color.Lerp(c, Color.white, 0.2f);
+        _sloshedPay.text = Sloshed.Promise(tier);
+        _sloshedFill.color = c;
+        UIKit.TintPanel(_sloshed, c, 0.12f + 0.08f * tier);
     }
 
     public void SetFeed(IReadOnlyList<FeedItem> items)
@@ -682,9 +720,9 @@ public class HudView : MonoBehaviour
         _mixerButton.button.interactable = reward > 0;
         _mixHint.text = mixer switch
         {
-            Mixer.SparkDust => "Faster sprints, weaker brakes. Some pairings clash.",
-            Mixer.Jellybeans => "Bounce on landing. Some pairings clash.",
-            _ => "Try a mixer for +$25. Each drink replaces your last mix."
+            Mixer.SparkDust => "Faster sprints, bad brakes. Jumpy eyes and hands.",
+            Mixer.Jellybeans => "Bounce on landing. The street rolls, colours swim.",
+            _ => "Try a mixer for +$25. House specials stack."
         };
         _rewardText.text = reward > 0 ? $"+${reward} for an alcoholic drink   ·   Bank it at home" : "No more earnings here";
         var c = UIKit.Neon(accent);
@@ -725,6 +763,11 @@ public class HudView : MonoBehaviour
         _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   Lifetime ${d.lifetime}   ·   Next wallet +${d.bonus}";
         var saved = NetworkPlayer.Local ? NetworkPlayer.Local.Stash.Saved : WeaponKind.None;
         if (d.banked && saved != WeaponKind.None) _rHome.text += $"   ·   {saved} saved";
+        // The receipt: how you came home, what it paid, what's still in your blood tomorrow.
+        string state = d.tier < 0 ? "You never made it home. Nothing paid, nothing kept."
+            : $"Got home {Sloshed.Name(d.tier)}: {(d.tier == 0 ? "no bonus" : $"+{Sloshed.BonusPercent(d.tier)}% pay")}";
+        if (d.tier >= 0) state += string.IsNullOrEmpty(d.kept) ? (d.tier < 2 ? "\nGet home drunk to keep a house power" : "\nNo house powers to keep. Try the specials") : $"\nStill yours tomorrow: {d.kept}";
+        _rHome.text = $"<color=#{ColorUtility.ToHtmlStringRGB(Sloshed.Tint(Mathf.Max(0, d.tier)))}><b>{state}</b></color>\n{_rHome.text}";
         float y = d.met ? -224f : -268f;
         _rHome.rectTransform.anchoredPosition = new Vector2(0f, y);
         int rows = d.rows?.Length ?? 0;
@@ -735,7 +778,7 @@ public class HudView : MonoBehaviour
             r.root.gameObject.SetActive(show);
             if (!show) continue;
             var row = d.rows[i];
-            r.root.anchoredPosition = new Vector2(0f, y - 50f - i * 58f);
+            r.root.anchoredPosition = new Vector2(0f, y - 126f - i * 58f);
             r.name.text = row.name;
             r.drinks.text = row.drinks == 1 ? "1 DRINK" : $"{row.drinks} DRINKS";
             var sc = row.home ? UIKit.Good : UIKit.Bad;
@@ -744,7 +787,7 @@ public class HudView : MonoBehaviour
             r.chip.fill.color = UIKit.A(sc, 0.16f);
             r.chip.root.Find("Border").GetComponent<Image>().color = UIKit.A(sc, 0.6f);
         }
-        float h = -y + 50f + rows * 58f + 120f;
+        float h = -y + 126f + rows * 58f + 120f;
         _resultsRoot.sizeDelta = new Vector2(780f, h);
         _rButton.label.text = d.client ? "WAITING FOR HOST" : d.button;
         _rButton.button.interactable = !d.client;
