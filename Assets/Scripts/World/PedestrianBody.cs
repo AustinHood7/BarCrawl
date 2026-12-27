@@ -720,7 +720,8 @@ public partial class PedestrianBody : MonoBehaviour
     /// <summary>Client: the host's position for this person (while they're off their loop).</summary>
     public void NetPose(Vector3 pos, Vector3 vel, float age, ulong pursuit, double time, int loot = 0)
     {
-        if (time < _lastEvent) return;
+        // Poses and events travel separately: one from the same tick may be from just before the event.
+        if (time <= _lastEvent) return;
         Carry(loot);
         if (pursuit != NoTarget) Recruit();
         // Repair a missed pursuit event after joining or a locally longer ragdoll.

@@ -570,6 +570,7 @@ public class PedestrianNet : MonoBehaviour
     {
         var s = _boots[player.OwnerClientId];
         s.next = Time.time + 1.7f;
+        s.seen = Time.time + 1.5f;   // nobody asks while the only one there is busy kicking: still the same fall
         s.count++;
         _boots[player.OwnerClientId] = s;
         SendCombatAction(body, PedReaction.Stomp, player.OwnerClientId, player.transform.position);
