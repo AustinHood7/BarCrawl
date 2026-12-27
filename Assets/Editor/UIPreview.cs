@@ -39,11 +39,12 @@ public static class UIPreview
         Directory.CreateDirectory("Logs");
         var temp = new List<GameObject>();
         RenderTexture rt = null;
+        CityGenerator gen = null;
         try
         {
             var genGo = new GameObject("UIPreview City (temp)") { hideFlags = HideFlags.HideAndDontSave };
             temp.Add(genGo);
-            var gen = genGo.AddComponent<CityGenerator>();
+            gen = genGo.AddComponent<CityGenerator>();
             var so = new SerializedObject(gen);
             so.FindProperty("hideObjectNames").arraySize = 0;
             so.ApplyModifiedPropertiesWithoutUndo();
@@ -112,8 +113,8 @@ public static class UIPreview
             });
             hud.SetFeed(new[]
             {
-                new HudView.FeedItem { text = $"<b>You</b> bought a shot at {bar0}", color = c0, drink = DrinkType.Shot, alpha = 1f },
-                new HudView.FeedItem { text = $"<b>Mags</b> bought a cocktail at {bar0}", color = c0, drink = DrinkType.Cocktail, alpha = 1f },
+                new HudView.FeedItem { text = $"<b>You</b> bought a shot at {bar0}", color = c0, drink = DrinkType.Tequila, alpha = 1f },
+                new HudView.FeedItem { text = $"<b>Mags</b> bought a cocktail at {bar0}", color = c0, drink = DrinkType.EspressoMartini, alpha = 1f },
                 new HudView.FeedItem { text = $"<b>Theo</b> bought water at {meeting}", color = new Color(1f, 0.8f, 0.5f), drink = DrinkType.Water, alpha = 0.6f },
             });
             hud.SetCash(31);
@@ -128,10 +129,11 @@ public static class UIPreview
             hud.SetToast(null, Color.white, 0f);
             hud.SetCompass(false, 0f, null, 0f, false);
             var rows = new List<HudView.MenuRow>();
-            foreach (var d in Drinks.Menu)
+            for(int i=0;i<Drinks.Shelf.Length;i++)
             {
+                var d = Drinks.Shelf[i];
                 var info = Drinks.Get(d);
-                rows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = info.Blurb, price = info.Price, reason = d == DrinkType.Cocktail ? "Not enough cash ($9)." : null });
+                rows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = info.MenuText, price = info.Price, reason = d == DrinkType.EspressoMartini ? "Not enough cash ($9)." : null });
             }
             hud.SetCash(7);
             hud.SetMenu(true, bar0, c0, rows);
@@ -167,12 +169,12 @@ public static class UIPreview
             hud.Snap();
             Shot(cam, rt, "ui_results", log);
 
-            gen.Clear();
             log.AppendLine("Snapshots: Logs/ui_*.png");
         }
         catch (System.Exception e) { log.AppendLine("FAILED: " + e); }
         finally
         {
+            if (gen) gen.Clear();
             for (int i = temp.Count - 1; i >= 0; i--) if (temp[i] != null) Object.DestroyImmediate(temp[i]);
             if (rt != null) { rt.Release(); Object.DestroyImmediate(rt); }
             RenderTexture.active = null;

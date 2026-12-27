@@ -386,7 +386,7 @@ MonoBehaviour:
   simpleFacingCommitment: 0.15
   aimTurnBoost: 2
   idleRadius: 0.9
-  leanBend: 45
+  leanBend: 65
   leanMinSpeed: 0.7
   leanMaxSpeed: 1.2
   movingDriftFraction: 0.25
@@ -492,12 +492,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DrunkPhysics
   sobriety: 0.2
-  nudgeStrength: 2
+  nudgeStrength: 3
   nudgeFrequency: 0.3
-  nudgeWastedBoost: 0.5
+  nudgeWastedBoost: 0
   settleSober: 14
   settleWasted: 3.5
-  leanGrowth: 5
+  leanGrowth: 3.5
   leanDeadZone: 0.12
   growthMinDrunk: 0.25
   correctStrength: 9
@@ -1032,8 +1032,8 @@ MonoBehaviour:
   parryRecoil: 2.5
   parryLockout: 0.6
   parryRange: 2.5
-  hitStopLight: 0.05
-  hitStopHeavy: 0.1
+  hitStopLight: 0.07
+  hitStopHeavy: 0.12
   aimHoldAfter: 0.2
 --- !u!1001 &7220628241826148463
 PrefabInstance:

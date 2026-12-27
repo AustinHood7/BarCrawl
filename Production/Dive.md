@@ -32,6 +32,12 @@ At The Dive counter, center a drink or its price plaque in the camera to highlig
 
 Aim, highlighting and pointing are local. The host still checks distance, phase and cash via the existing meeting-venue purchase request, then replicates the purchase as before. The shelf is rebuilt with the city, including for late joiners. It holds no shared selection or disconnect state.
 
+## What fills the room
+
+`ArtSource/PaintedWorld/dive.py` builds 38 painted models (`Int_P*`), and `CityGenerator.FillDive` places them. The other two meeting bars use the same function with a shorter layout. Behind the bartender are two bottle shelves, a mirror and a light strip under the four selectable drinks. Wall pieces go through `Hang`, which skips a piece when a sconce, print or earlier piece already holds that stretch of wall. The pool table, jukebox, booths, pinball machine, barrel tables, kegs and crates have simple colliders. Everything else is visual. Placement uses fixed offsets, so all peers and late joiners build the same room, and nothing is synced.
+
+Keep the counter clear in front of the order point, and keep the drinks and price plaques unobstructed. The Traffic Play Test renders fixed views as Logs/dive-0 to dive-5.
+
 ## Review
 
 With saved Night_Greybox open in Edit Mode, run **BarCrawl → Test → Dive Review**. This starts a local solo host, loads Brooklyn 12345, checks first- and third-person views, tests the door-to-counter navigation path and orders one beer, then rerolls Brooklyn 7654. Check Editor.log for DiveReview, PathComplete, one completed order and the final completion line. Look at Logs/dive-*.png for sightlines and compare the two dance frames. Inspect dive-door from the sidewalk, dive-approach from inside the entrance and dive-close for counter details. Check dive-league and dive-blues for table and poster clearance. Run the Pedestrian Play Test separately.

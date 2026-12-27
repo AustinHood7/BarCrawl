@@ -6,13 +6,19 @@ public sealed class DivePatron : MonoBehaviour
 {
     public const int PoolTableGroup = 110, BluesTableGroup = 111;
 
+    /// <summary>Tests: everybody drinks now.</summary>
+    public static bool ForceSip;
+
     PedestrianBody body;
     Animator actor;
     Renderer skin, pint;
     Transform hips, chest, head, left, right, elbow, wrist, otherElbow, otherWrist;
     Transform thighL, shinL, footL, thighR, shinR, footR;
     bool dancer, drinking, seated, leaning;
-    float phase;
+    const float GlassRadius = .029f;
+    float phase, palmLength;
+    Vector3 faceLocal = Vector3.forward;
+    readonly Transform[,] knuckles = new Transform[4,3];   // right index to little finger
 
     public static void Dress(Animator anim, PedestrianBody ped, int group, int id, Material ale)
     {
@@ -32,6 +38,7 @@ public sealed class DivePatron : MonoBehaviour
         a.hips = Bone(HumanBodyBones.Hips);
         a.chest = Bone(HumanBodyBones.Chest) ?? Bone(HumanBodyBones.Spine);
         a.head = Bone(HumanBodyBones.Head);
+        if (a.head) a.faceLocal = Quaternion.Inverse(a.head.rotation) * ped.transform.forward;   // dressed before the first pose
         a.left = Bone(HumanBodyBones.LeftUpperArm);
         a.right = Bone(HumanBodyBones.RightUpperArm);
         a.elbow = Bone(HumanBodyBones.RightLowerArm);
@@ -51,6 +58,10 @@ public sealed class DivePatron : MonoBehaviour
             a.footR = Bone(HumanBodyBones.RightFoot);
         }
         if (!a.drinking) return;
+        for (int f = 0; f < 4; f++)
+            for (int j = 0; j < 3; j++) a.knuckles[f,j] = Bone(HumanBodyBones.RightIndexProximal + f * 3 + j);
+        if (a.wrist && a.knuckles[0,0] && a.knuckles[1,0] && a.knuckles[3,0])
+            a.palmLength = Vector3.Distance(a.wrist.position, a.knuckles[1,0].position);
         var cup = new GameObject("Pint");
         cup.transform.SetParent(ped.transform,false);
         cup.transform.localScale = new Vector3(.058f,.068f,.058f);
@@ -141,22 +152,38 @@ public sealed class DivePatron : MonoBehaviour
 
         float cycle = Mathf.Repeat(time + phase * 1.8f, 11.5f);
         float sip = Mathf.SmoothStep(0,1,Mathf.Min(Mathf.InverseLerp(6f,7f,cycle),Mathf.InverseLerp(9.5f,8.2f,cycle)));
-        if (seated || leaning)
-        {
-            Quaternion glass = transform.rotation * Quaternion.Euler(-38f * sip, 0, 0);
-            Vector3 grip = glass * new Vector3(-.035f,.033f,.045f);
-            Vector3 rest = transform.TransformPoint(new Vector3(.19f,seated ? .88f : .96f,seated ? .28f : .34f));
-            Vector3 lip = head.position + transform.TransformDirection(new Vector3(.035f,-.108f,.134f));
-            Reach(right, elbow, wrist, Vector3.Lerp(rest,lip,sip) - grip, new Vector3(.7f,-1f,0f));
-            pint.transform.SetPositionAndRotation(wrist.position + grip, glass);
-            return;
-        }
-        Aim(right,elbow,new(.29f,-1+.53f*sip,.32f+.71f*sip),1);
-        Vector3 mouth = head.position + transform.rotation*new Vector3(.025f,.005f,.19f);
-        Vector3 toward = transform.InverseTransformDirection(mouth-elbow.position).normalized;
-        Aim(elbow,wrist,Vector3.Lerp(new(-.14f,.27f,1),toward,sip),1);
-        head.rotation = Quaternion.AngleAxis(-9*sip,transform.right)*head.rotation;
-        pint.transform.SetPositionAndRotation(wrist.position+transform.rotation*new Vector3(-.035f,.052f,.04f),
-            transform.rotation*Quaternion.Euler(-53*sip,0,0));
+        if (ForceSip) sip = 1f;
+        // The hand closes around the glass, so the glass follows the palm of whichever body this is.
+        // Whoever they were looking at waits while they drink.
+        Vector3 facing = Vector3.ProjectOnPlane(head.rotation * faceLocal, transform.up).normalized;
+        head.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(facing, transform.forward), .85f * sip) * head.rotation;
+        head.rotation = Quaternion.AngleAxis(-9f * sip, transform.right) * head.rotation;
+        facing = Vector3.ProjectOnPlane(head.rotation * faceLocal, transform.up).normalized;
+        Quaternion glass = transform.rotation * Quaternion.Euler(-38f * sip, 0, 0);
+        Vector3 fingers = glass * new Vector3(-.5f,0f,.866f), up = glass * Vector3.up;
+        Vector3 palm = Vector3.Cross(fingers, up);
+        Vector3 grip = fingers * (palmLength * .85f) + palm * (GlassRadius + .014f);
+        Vector3 rest = seated || leaning
+            ? transform.TransformPoint(new Vector3(.19f,seated ? .88f : .96f,seated ? .28f : .34f))
+            : right.position + transform.TransformDirection(new Vector3(-.02f,-.27f,.33f));
+        Vector3 lip = head.position + transform.up * -.045f + facing * .155f;
+        Reach(right, elbow, wrist, Vector3.Lerp(rest,lip,sip) - grip, new Vector3(.7f,-1f,0f));
+        Hold(fingers, up, palm);
+        pint.transform.SetPositionAndRotation(wrist.position + grip, glass);
+    }
+
+    void Hold(Vector3 fingers, Vector3 up, Vector3 palm)
+    {
+        if (palmLength <= 0f) return;
+        Vector3 along = knuckles[1,0].position - wrist.position, across = knuckles[0,0].position - knuckles[3,0].position;
+        wrist.rotation = Quaternion.LookRotation(fingers, up) * Quaternion.Inverse(Quaternion.LookRotation(along, across)) * wrist.rotation;
+        for (int f = 0; f < 4; f++)
+            for (int j = 0; j < 2; j++)
+            {
+                Transform a = knuckles[f,j], b = knuckles[f,j + 1];
+                if (!a || !b) break;
+                float curl = (j == 0 ? 38f : 112f) * Mathf.Deg2Rad;
+                a.rotation = Quaternion.FromToRotation(b.position - a.position, fingers * Mathf.Cos(curl) + palm * Mathf.Sin(curl)) * a.rotation;
+            }
     }
 }

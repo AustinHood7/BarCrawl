@@ -63,3 +63,7 @@ Thumbs.db
 /Audit/20??????-??????-???/
 /Assets/~UnityDirMonSyncFile~*
 *.blend[1-9]
+
+# Unity crash recovery scenes
+/Assets/_Recovery/
+/Assets/_Recovery.meta

@@ -1,23 +1,23 @@
-// Fake rooms behind windows ("interior mapping"): each pane casts the view ray into an imaginary box room
-// behind the wall and shades whatever it hits procedurally (walls, floor, ceiling, furniture, a lamp),
-// so flat glass reads as a lit apartment with depth and parallax. No textures.
+// Rooms behind the upper windows. The view ray goes through the pane into a real box room, 4.4 x 2.95 x 4.4 m, whose floor is the
+// building's own floor, so the perspective is right from any distance. The room itself is a picture rendered in Blender from in
+// front of the window (ArtSource/PaintedWorld/flats.py): where the ray meets a wall, that point is looked up in the picture.
+// Two more layers slide against it: furniture and people in the middle of the room, then the sill, the blinds or the curtains.
 //
-// Per-window data comes from the vertex colour (written by CityGenerator.FlushBatches):
-//   r = random seed (0..1), g = mode (0 dark, 0.5 lit, 1 TV).
-// UV0 spans the window's glass 0..1 (set in Blender, ArtSource/CityProps.blend). The room's horizontal axis
-// is cross(normal, up) in world space, which matches +u for the kit windows.
-// Lives in Resources so it is always included in builds (CityGenerator loads it by name).
+// Per window (CityGenerator.FlushGlass): colour r = seed, g = mode (0 dark, .5 lit, 1 TV), b = office, a = 0 on the ground floor.
+//   uv1 = metres in the window's frame (x along the wall, y above the floor, z out of the wall), uv2 = the wall's outward direction,
+//   uv3 = the pane: half width, bottom, top.
+// Lives in Resources so it is always in builds (CityGenerator loads it by name).
 Shader "BarCrawl/InteriorWindow"
 {
     Properties
     {
-        _LitColor ("Lit room colour", Color) = (1, 0.78, 0.5, 1)
+        [NoScaleOffset] _Rooms ("Rooms", 2DArray) = "" {}
+        [NoScaleOffset] _Mids ("Middle of the room", 2DArray) = "" {}
+        [NoScaleOffset] _Sill ("On the sill", 2D) = "black" {}
+        _LitColor ("Lit room tint", Color) = (1, 0.78, 0.5, 1)
         _TVColor ("TV colour", Color) = (0.35, 0.55, 1.3, 1)
-        _Depth ("Room depth (room widths)", Float) = 1.1
-        _Intensity ("Intensity", Float) = 0.9
-        _Reflection ("Glass reflection", Float) = 0.1
-        _WinScale ("Window size in the room (xy)", Vector) = (0.42, 0.55, 0, 0)
-        _Override ("Override: x=use, y=seed, z=mode", Vector) = (0, 0, 0, 0)
+        _Intensity ("Intensity", Float) = 1.25
+        _Reflection ("Glass reflection", Float) = 0.5
     }
     SubShader
     {
@@ -26,13 +26,8 @@ Shader "BarCrawl/InteriorWindow"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         CBUFFER_START(UnityPerMaterial)
-            float4 _LitColor;
-            float4 _TVColor;
-            float _Depth;
-            float _Intensity;
-            float _Reflection;
-            float4 _WinScale;
-            float4 _Override;
+            float4 _LitColor, _TVColor;
+            float _Intensity, _Reflection;
         CBUFFER_END
         ENDHLSL
 
@@ -41,170 +36,188 @@ Shader "BarCrawl/InteriorWindow"
             Name "Forward"
             Tags { "LightMode" = "UniversalForwardOnly" }
             HLSLPROGRAM
+            #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fog
-            #pragma multi_compile_instancing
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            TEXTURE2D_ARRAY(_Rooms); SAMPLER(sampler_Rooms);
+            TEXTURE2D_ARRAY(_Mids); SAMPLER(sampler_Mids);
+            TEXTURE2D(_Sill); SAMPLER(sampler_Sill);
+
+            static const float3 Size = float3(4.4, 2.95, 4.4);
+            static const float MidZ = -2.1;
+
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float3 at : TEXCOORD1; float3 face : TEXCOORD2; float3 pane : TEXCOORD3; float4 color : COLOR; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
-                float2 uv : TEXCOORD0;
-                nointerpolation float4 data : TEXCOORD1;   // per-window constants: never interpolate (hash amplifies tiny differences)
-                float3 positionWS : TEXCOORD2;
-                float3 normalWS : TEXCOORD3;
-                float fog : TEXCOORD4;
+                float3 at : TEXCOORD0;
+                float3 positionWS : TEXCOORD1;
+                float3 normalWS : TEXCOORD2;
+                float fog : TEXCOORD3;
+                nointerpolation float4 data : TEXCOORD4;   // per window: never interpolate, the hash amplifies tiny differences
+                nointerpolation float3 face : TEXCOORD5;
+                nointerpolation float3 pane : TEXCOORD6;
             };
 
             Varyings vert(Attributes i)
             {
-                UNITY_SETUP_INSTANCE_ID(i);
                 Varyings o;
                 VertexPositionInputs p = GetVertexPositionInputs(i.positionOS.xyz);
                 o.positionCS = p.positionCS;
                 o.positionWS = p.positionWS;
                 o.normalWS = TransformObjectToWorldNormal(i.normalOS);
-                o.uv = i.uv;
-                o.data = i.color;
+                o.at = i.at; o.face = i.face; o.pane = i.pane; o.data = i.color;
                 o.fog = ComputeFogFactor(p.positionCS.z);
                 return o;
             }
 
-            // sin-free hash (Dave Hoskins' hash11): stable across GPUs and precision.
+            // sin-free hash (Dave Hoskins' hash11): the same on every GPU.
             float H(float n) { n = frac(n * 0.1031); n *= n + 33.33; n *= n + n; return frac(n); }
-            float Box2(float2 p, float2 c, float2 hs) { float2 d = abs(p - c) - hs; return step(max(d.x, d.y), 0); }
 
-            float3 Palette(float h, float3 a, float3 b, float3 c, float3 d)
-            {
-                float k = h * 4;
-                return k < 1 ? a : k < 2 ? b : k < 3 ? c : d;
-            }
+            // Where the picture shows a point of the room. It was taken from one room depth in front of the window.
+            float2 Seen(float3 p) { float s = Size.z / (Size.z - p.z); return float2(p.x * s / Size.x + 0.5, (p.y - Size.y * 0.5) * s / Size.y + 0.5); }
 
             half4 frag(Varyings i) : SV_Target
             {
-                // Modes: 0 dark room, 1 lit room, 2 TV glow, 3 lit shop, 4 dark shop.
-                float seed = _Override.x > 0.5 ? _Override.y : floor(i.data.r * 255 + 0.5) / 255;
-                int mode = _Override.x > 0.5 ? (int)_Override.z : (int)round(i.data.g * 2);
-                bool shop = mode >= 3;
-                int lightMode = mode == 3 ? 1 : mode == 4 ? 0 : mode;
-                float h1 = H(seed * 91.7 + 1), h2 = H(seed * 53.3 + 2), h3 = H(seed * 17.9 + 3);
-                float h4 = H(seed * 7.13 + 4), h5 = H(seed * 3.37 + 5), h6 = H(seed * 29.1 + 6);
+                float seed = floor(i.data.r * 255 + 0.5);
+                int mode = (int)round(i.data.g * 2);
+                bool office = i.data.b > 0.5, ground = i.data.a < 0.5;
+                float h1 = H(seed + 1.7), h2 = H(seed * 3.1 + 11), h3 = H(seed * 7.7 + 23), h4 = H(seed * 13.3 + 37), h5 = H(seed * 19.9 + 41), h6 = H(seed * 29.1 + 59);
 
-                // Tangent frame from the world normal: x along the facade, y up, z out of the wall.
-                float3 N = normalize(i.normalWS);
-                float3 up = abs(N.y) > 0.9 ? float3(0, 0, 1) : float3(0, 1, 0);
-                float3 T = normalize(cross(N, up));
-                float3 B = cross(T, N);
-                float3 V = normalize(GetCameraPositionWS() - i.positionWS);
-                float3 r = -float3(dot(V, T), dot(V, B), dot(V, N));
-                r.z = min(r.z, -0.02);
-                r.x = abs(r.x) < 1e-4 ? 1e-4 : r.x;
-                r.y = abs(r.y) < 1e-4 ? 1e-4 : r.y;
+                // The window's own frame: x to the viewer's right, y up, z out of the wall.
+                float3 F = normalize(i.face), R = float3(-F.z, 0, F.x);
+                float3 ray = i.positionWS - GetCameraPositionWS();
+                float dist = length(ray);
+                float3 r = float3(dot(ray, R), ray.y, dot(ray, F)) / dist;
+                r.z = min(r.z, -0.04);
+                r.xy = abs(r.xy) < 1e-4 ? 1e-4 : r.xy;
+                float3 p = float3(-i.at.x, i.at.y, i.at.z);
 
-                // Room coordinates: x, y in [-1, 1] across the room, z from 0 (window) to -D (back wall).
-                // The window shows the middle of a room somewhat wider and taller than itself.
-                float2 win = _WinScale.xy;
-                float2 off = float2((h1 - 0.5) * 0.5, 0.12);
-                float3 p = float3((i.uv * 2 - 1) * win + off, 0);
-                float D = 2 * _Depth * (0.75 + h2 * 0.6);
+                // The window sits somewhere along the room's front wall. Some rooms are mirrored.
+                float room = max(0, Size.x * 0.5 - i.pane.x - 0.25);
+                float3 q = float3(p.x + (h1 * 2 - 1) * min(room, 0.9), clamp(p.y, 0.02, Size.y - 0.02), p.z);
+                float flip = h2 < 0.5 ? -1 : 1;
 
-                float tx = ((r.x > 0 ? 1 : -1) - p.x) / r.x;
-                float ty = ((r.y > 0 ? 1 : -1) - p.y) / r.y;
-                float tz = (-D - p.z) / r.z;
-                float t = min(tx, min(ty, tz));
-                float3 hit = p + r * t;
+                float tx = ((r.x > 0 ? 0.5 : -0.5) * Size.x - q.x) / r.x;
+                float ty = ((r.y > 0 ? Size.y : 0) - q.y) / r.y;
+                float tz = (-Size.z - q.z) / r.z;
+                float t = max(0, min(tx, min(ty, tz)));
+                float3 hit = q + r * t;
+                hit.x *= flip;
 
-                float3 wall = Palette(h3, float3(0.62, 0.55, 0.42), float3(0.45, 0.55, 0.5), float3(0.5, 0.5, 0.6), float3(0.68, 0.46, 0.4));
-                float3 floorC = h4 < 0.6 ? float3(0.36, 0.22, 0.12) * (0.9 + 0.1 * sin(hit.x * 18)) : float3(0.3, 0.26, 0.32);
-                float3 col;
-                if (t == tz)
+                float slice = office ? 12 + floor(h3 * 3.999) : floor(h3 * 11.999);
+                if (mode == 2) slice = h3 < 0.5 ? 0 : 7;                       // the two rooms with a television
+                float2 uv = Seen(hit);
+                // One mip for the whole pane: the picture's edges and the room's corners would otherwise seam.
+                float px = max(length(ddx(i.positionWS)), length(ddy(i.positionWS))) * (1 + max(0, -hit.z) / max(dist, 0.5));
+                float lod = max(0, log2(px * 1024 / Size.x) - 0.3);
+                half3 col = SAMPLE_TEXTURE2D_ARRAY_LOD(_Rooms, sampler_Rooms, uv, slice, lod).rgb;
+
+                float tm = (MidZ - q.z) / r.z;
+                if (tm < t)
                 {
-                    col = wall;
-                    float2 q = hit.xy;
-                    // furniture against the back wall: a sofa or dresser, a picture, maybe a shelf
-                    float fx = (h5 - 0.5) * 0.9;
-                    if (shop)
-                    {
-                        // shelves of goods across the back wall
-                        float shelfY = frac((q.y + 1) * 2.5);
-                        col = lerp(wall * 0.9, float3(0.3, 0.2, 0.12), step(shelfY, 0.08));
-                        float cell = floor((q.x + 2) * 6) + floor((q.y + 1) * 2.5) * 13;
-                        float goods = step(0.12, shelfY) * step(shelfY, 0.7) * step(0.25, H(cell + seed * 7));
-                        col = lerp(col, Palette(H(cell * 1.7 + seed), float3(0.75, 0.2, 0.15), float3(0.2, 0.45, 0.7), float3(0.85, 0.75, 0.25), float3(0.3, 0.6, 0.3)), goods * step(q.y, 0.6));
-                    }
-                    else
-                    {
-                    float sofa = Box2(q, float2(fx, -0.78), float2(0.55, 0.22));
-                    col = lerp(col, Palette(h6, float3(0.3, 0.12, 0.1), float3(0.14, 0.2, 0.3), float3(0.25, 0.25, 0.22), float3(0.32, 0.26, 0.14)), sofa);
-                    float pic = Box2(q, float2(fx + (h1 - 0.5) * 0.4, 0.15), float2(0.26, 0.18));
-                    float picIn = Box2(q, float2(fx + (h1 - 0.5) * 0.4, 0.15), float2(0.22, 0.14));
-                    col = lerp(col, float3(0.08, 0.06, 0.05), pic);
-                    col = lerp(col, Palette(h2, float3(0.6, 0.4, 0.2), float3(0.2, 0.4, 0.5), float3(0.5, 0.2, 0.3), float3(0.3, 0.5, 0.3)), picIn);
-                    if (h6 > 0.5) col = lerp(col, float3(0.2, 0.13, 0.08), Box2(q, float2(-fx, 0.45), float2(0.35, 0.025)));
-                    }
+                    float3 m = q + r * tm; m.x *= flip;
+                    half4 c = SAMPLE_TEXTURE2D_ARRAY_LOD(_Mids, sampler_Mids, Seen(m), slice, lod);
+                    float away = mode == 0 ? 0 : 1;                          // nobody stands about in the dark
+                    col = lerp(col, c.rgb, saturate((c.a - 0.5) * lerp(4, 1, saturate(lod * 0.5)) + 0.5) * away);
                 }
-                else if (t == tx)
-                {
-                    col = wall * 0.82;
-                    // a door or wardrobe on one side wall
-                    float door = Box2(float2(hit.z, hit.y), float2(-D * (0.35 + h4 * 0.4), -0.35), float2(0.28, 0.65));
-                    col = lerp(col, wall * 0.5 + float3(0.08, 0.05, 0.02), door * step(0, r.x * (h5 - 0.5)));
-                }
-                else col = r.y < 0 ? floorC : float3(0.78, 0.76, 0.72);
 
-                // Lighting: depth falloff, a ceiling lamp near the middle, TV flicker from the back.
-                float depthK = saturate(-hit.z / D);
-                float3 lamp = float3(0, 0.95, -D * (0.35 + h5 * 0.3));
-                float lampK = 1.0 / (1.0 + dot(hit - lamp, hit - lamp) * 0.9);
-                float3 light;
-                if (lightMode == 1) light = _LitColor.rgb * (0.25 + 0.95 * lampK) * lerp(1.0, 0.6, depthK);
-                else if (lightMode == 2)
+                half grey = dot(col, half3(0.3, 0.6, 0.1));
+                half3 behind;                                                 // light falling on curtains from inside
+                half3 tint = _LitColor.rgb / max(0.01, max(_LitColor.r, max(_LitColor.g, _LitColor.b)));
+                if (mode == 1)
                 {
-                    float flick = 0.55 + 0.45 * sin(_Time.y * (6 + h1 * 7) + seed * 40) * sin(_Time.y * (1.7 + h2) + seed * 13);
-                    light = _TVColor.rgb * flick * (0.06 + 0.55 * depthK * depthK) + float3(0.02, 0.02, 0.03);
+                    half level = 0.8 + 0.45 * h4;
+                    col *= level * (office ? half3(0.86, 0.96, 1.1) : lerp(half3(1,1,1), tint, 0.35));
+                    behind = (office ? half3(0.62, 0.72, 0.8) : lerp(tint, half3(1, 0.62, 0.32), h5 * 0.6)) * 0.5 * level;
                 }
-                else light = float3(0.03, 0.035, 0.05) * (1 - depthK * 0.6);
-                col *= light;
-
-                // Someone in the room (lit rooms only), drifting slowly side to side.
-                if (lightMode != 0 && h6 > (shop ? 0.35 : 0.55))
+                else if (mode == 2)
                 {
-                    float zo = -D * (0.35 + h4 * 0.3);
-                    float to = (zo - p.z) / r.z;
-                    if (to < t)
+                    half flick = 0.62 + 0.38 * sin(_Time.y * (5 + h1 * 6) + seed) * sin(_Time.y * (1.7 + h2) + seed * 2.3);
+                    col = lerp(col, grey.xxx, 0.7) * _TVColor.rgb * flick * 0.8;
+                    behind = _TVColor.rgb * flick * 0.13;
+                }
+                else
+                {
+                    col = lerp(col, grey.xxx, 0.6) * half3(0.032, 0.043, 0.072);   // street light finding its way in
+                    behind = half3(0.012, 0.015, 0.024);
+                }
+
+                // On the sill, 12 cm behind the glass.
+                float2 w = float2(i.pane.x * 2, i.pane.z - i.pane.y);
+                float3 s = p + r * ((-0.12 - p.z) / r.z);
+                float2 on = float2(s.x / 1.2 + 0.5, (s.y - i.pane.y) / 0.6);
+                if (!office && h5 < 0.55 && all(on > 0.01) && all(on < 0.99))
+                {
+                    float cell = floor(H(seed * 5.3 + 7) * 7.999);
+                    half4 c = SAMPLE_TEXTURE2D_LOD(_Sill, sampler_Sill, float2((fmod(cell, 4) + on.x) / 4, (on.y + (cell < 4 ? 1 : 0)) / 2), max(0, log2(px * 512 / 1.2)));
+                    c.rgb *= mode == 1 ? 1 : mode == 2 ? half3(0.12, 0.17, 0.3) : half3(0.04, 0.05, 0.08);
+                    col = lerp(col, c.rgb, saturate((c.a - 0.5) * 3 + 0.5));
+                }
+
+                // Curtains, a net or a blind, 6 cm behind the glass. People at street level like their privacy.
+                float3 k = p + r * ((-0.06 - p.z) / r.z);
+                float u = k.x / w.x + 0.5, v = (k.y - i.pane.y) / w.y;
+                float dress = h6;
+                if (office)
+                {
+                    if (dress < 0.45)
                     {
-                        float3 q = p + r * to;
-                        float px = (h2 - 0.5) * 1.1 + sin(_Time.y * (0.15 + h3 * 0.2) + seed * 31) * 0.45;
-                        float2 b = float2(q.x - px, q.y);
-                        float body = step(abs(b.x), 0.17 - max(0, b.y + 0.05) * 0.25) * step(b.y, 0.12) * step(-1.0, b.y);
-                        float head = step(length(b - float2(0, 0.25)), 0.12);
-                        col = lerp(col, light * 0.08, saturate(body + head));
+                        float drop = 0.12 + 0.5 * h5, y = v * w.y / 0.045, slat = frac(y);
+                        float seen = smoothstep(0, 0.12, slat) * smoothstep(1, 0.62, slat);
+                        col = lerp(col, behind * (0.55 + 0.6 * slat), step(1 - drop, v) * lerp(1, seen, saturate(1.4 - px * 60)));
                     }
                 }
-
-                // Curtains or blinds on the window itself (lit from behind when the room is lit).
-                float3 glow = lightMode == 0 ? float3(0.02, 0.02, 0.025) : (lightMode == 1 ? _LitColor.rgb * 0.55 : _TVColor.rgb * 0.25);
-                float u = i.uv.x, v = i.uv.y;
-                if (shop) { }
-                else if (h4 < 0.38)
+                else
                 {
-                    float cw = 0.16 + h1 * 0.14;
-                    float side = step(u, cw) + step(1 - cw, u);
-                    float fold = 0.8 + 0.2 * sin(u * 40 + h2 * 6);
-                    float3 cc = Palette(h5, float3(0.7, 0.25, 0.2), float3(0.85, 0.8, 0.65), float3(0.25, 0.4, 0.3), float3(0.5, 0.35, 0.55));
-                    col = lerp(col, cc * glow * fold * 1.4, side);
+                    bool blind = dress > (ground ? 0.72 : 0.84), curtains = dress < (ground ? 0.72 : 0.62);
+                    if (blind)
+                    {
+                        float drop = ground ? 0.55 + 0.4 * h5 : 0.2 + 0.55 * h5;
+                        half3 paper = lerp(half3(1, 0.93, 0.78), half3(0.85, 0.62, 0.42), h4);
+                        half3 c = paper * behind * (0.95 + 0.25 * v);
+                        c *= 1 - 0.45 * smoothstep(0.035, 0, abs(v - (1 - drop) - 0.03));   // the bar along its hem
+                        col = lerp(col, c, step(1 - drop, v));
+                    }
+                    else if (curtains)
+                    {
+                        // Gathered cloth: folds that widen towards the hem, drawn back a little at the bottom.
+                        half3 dye = h4 < 0.25 ? half3(0.85, 0.30, 0.20) : h4 < 0.5 ? half3(0.95, 0.80, 0.55) : h4 < 0.75 ? half3(0.35, 0.60, 0.50) : half3(0.62, 0.42, 0.66);
+                        float wide = ground ? 0.30 + 0.16 * h5 : 0.13 + 0.17 * h5;
+                        float tie = wide * (1 - 0.45 * smoothstep(0.75, 0.3, v) * step(0.4, h1));
+                        float x = min(u, 1 - u) * w.x, edge = tie * w.x + 0.012 * sin(v * 9 + h2 * 6);
+                        float fold = x / max(0.05, edge) * (4 + 3 * h3);
+                        half shade = 0.55 + 0.45 * abs(sin(fold * 3.14159)) + 0.12 * sin(fold * 7.7 + v * 3);
+                        half cloth = smoothstep(0.012, 0, x - edge);
+                        half3 c = dye * behind * shade * (1.15 - 0.3 * (1 - v));
+                        // A thin net across the rest, on the ground floor nearly always.
+                        if (h5 > (ground ? 0.15 : 0.75))
+                        {
+                            half net = ground ? 0.62 : 0.4;
+                            half gather = 0.8 + 0.2 * sin(u * w.x * 42 + sin(v * 3) * 1.5) * saturate(1.2 - px * 90);
+                            col = lerp(col, behind * half3(1.05, 1, 0.92) * gather, net);
+                        }
+                        col = lerp(col, c, cloth);
+                    }
                 }
-                else if (h4 < 0.56)
-                {
-                    float bh = 0.25 + h2 * 0.55;
-                    float slat = 0.85 + 0.15 * sin(v * 90);
-                    col = lerp(col, float3(0.9, 0.86, 0.78) * glow * slat * 1.3, step(1 - bh, v));
-                }
+                // The wall is 15 cm thick: its reveal shades the rim of the room.
+                float2 rim = min(float2(u, v), 1 - float2(u, v)) * w;
+                col *= 0.72 + 0.28 * smoothstep(0, 0.10, min(rim.x, rim.y));
+                col *= _Intensity;
 
-                // Glass: a little sky reflection at grazing angles.
-                float fres = pow(1 - saturate(dot(V, N)), 4);
-                col = col * _Intensity + fres * _Reflection * float3(0.35, 0.4, 0.55);
+                // The pane: the night sky and the lit street in it, a little uneven like old glass.
+                float3 N = normalize(i.normalWS), V = -ray / dist;
+                N = normalize(N + 0.012 * float3(sin(i.positionWS.y * 3 + seed), sin(i.positionWS.x * 2.3 + i.positionWS.z * 2.7), 0));
+                float3 m = reflect(-V, N);
+                half fres = 0.05 + 0.95 * pow(1 - saturate(dot(V, N)), 5);
+                half3 sky = lerp(unity_FogColor.rgb * 1.3 + half3(0.05, 0.045, 0.05), half3(0.02, 0.025, 0.05), saturate(m.y * 1.6));
+                sky += half3(0.9, 0.55, 0.25) * 0.10 * smoothstep(0.10, 0, abs(m.y + 0.04));   // lamps and shopfronts across the street
+                col = lerp(col, sky, fres * _Reflection);
+                half sheen = smoothstep(0.03, 0, abs(frac((u * w.x + v * w.y * 0.7) * 0.55 + h2) - 0.5) - 0.07);
+                col += sheen * half3(0.0025, 0.003, 0.005);
+
                 col = MixFog(col, i.fog);
                 return half4(col, 1);
             }
@@ -233,20 +246,10 @@ Shader "BarCrawl/InteriorWindow"
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
-            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
             struct A { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
             struct Vr { float4 positionCS : SV_POSITION; float3 normalWS : TEXCOORD0; };
             Vr vert(A i) { Vr o; o.positionCS = TransformObjectToHClip(i.positionOS.xyz); o.normalWS = TransformObjectToWorldNormal(i.normalOS); return o; }
-            half4 frag(Vr i) : SV_Target
-            {
-                float3 n = normalize(i.normalWS);
-                #if defined(_GBUFFER_NORMALS_OCT)
-                    float2 oct = PackNormalOctQuadEncode(n);
-                    return half4(PackFloat2To888(saturate(oct * 0.5 + 0.5)), 0);
-                #else
-                    return half4(n, 0);
-                #endif
-            }
+            half4 frag(Vr i) : SV_Target { return half4(normalize(i.normalWS), 0); }
             ENDHLSL
         }
     }

@@ -37,7 +37,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         public float Sobriety;
         public float SwayPhase;       // radians, wrapped to [0, 2π)
         public float IntendedSpeed;
-        public byte Flags, RollPhase, RollYaw;
+        public byte Flags, DashPhase, DashYaw, SlidePhase;
         public GuardDirection ExposedSide;
         public PlayerCombat.SwingRead Swing;
         public sbyte HookPitch, HookTwist, HookBank; // whole degrees, packed beside Flags
@@ -45,7 +45,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         public Vector3 Fist;          // fists up: the held fist, local to the player root
 
         public bool Equals(DrunkState o) =>
-            RollPhase == o.RollPhase && RollYaw == o.RollYaw && Lean == o.Lean && Velocity == o.Velocity && Sobriety == o.Sobriety &&
+            SlidePhase == o.SlidePhase && DashPhase == o.DashPhase && DashYaw == o.DashYaw && Lean == o.Lean && Velocity == o.Velocity && Sobriety == o.Sobriety &&
             SwayPhase == o.SwayPhase && IntendedSpeed == o.IntendedSpeed && Flags == o.Flags && Swing == o.Swing && ExposedSide == o.ExposedSide && Fist == o.Fist && OtherFist == o.OtherFist &&
             HookPitch == o.HookPitch && HookTwist == o.HookTwist && HookBank == o.HookBank;
     }
@@ -100,6 +100,60 @@ public partial class NetworkPlayer : NetworkBehaviour
 
     void OnAppearanceChanged(PlayerAppearance _, PlayerAppearance __) => ApplyAppearance();
 
+    readonly NetworkVariable<DrinkMix> _mix = new(default, NetworkVariableReadPermission.Everyone,
+        NetworkVariableWritePermission.Server);
+    public DrinkMix Mix => _mix.Value;
+    public void ServerSetMix(DrinkMix value)
+    {
+        if (!IsServer) return;
+        _mix.Value = value;
+        if (value.Empty)
+        {
+            _shot.Value = default;
+            _reloadAt.Value = 0;
+        }
+    }
+
+    // Session progression is server-owned. The lifetime record is local and never grants cash.
+    readonly NetworkVariable<int> _bank = new();
+    public int Bank => _bank.Value;
+    public int WalletBonus => Mathf.Min(15, Bank / 150 * 5);
+    const string BankKey = "BarCrawl.LifetimeEarnings.v1";
+    public int LifetimeEarnings { get; private set; }
+    // Stable drink and mixer IDs keep discoveries independent from menu and recipe order.
+    readonly HashSet<(DrinkType,Mixer)> _recipes = new();
+    public bool Discovered(DrinkType drink, Mixer mixer) => _recipes.Contains((drink,mixer));
+    static string RecipeKey(DrinkType drink, Mixer mixer) => $"BarCrawl.Recipe.v1.{(byte)drink}.{(byte)mixer}";
+    void Discover(DrinkType drink, Mixer mixer)
+    {
+        if (mixer == Mixer.Plain || !_recipes.Add((drink,mixer))) return;
+#if UNITY_EDITOR
+        if (SkipProfileSave) return;
+#endif
+        PlayerPrefs.SetInt(RecipeKey(drink,mixer),1);
+        PlayerPrefs.Save();
+    }
+#if UNITY_EDITOR
+    internal bool SkipProfileSave;
+#endif
+    internal void ServerBank(int amount)
+    {
+        if (!IsServer || amount <= 0) return;
+        _bank.Value += amount;
+        RecordEarningsRpc(amount);
+    }
+
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    void RecordEarningsRpc(int amount)
+    {
+        LifetimeEarnings += amount;
+#if UNITY_EDITOR
+        if (SkipProfileSave) return;
+#endif
+        PlayerPrefs.SetInt(BankKey,LifetimeEarnings);
+        PlayerPrefs.Save();
+    }
+
     public int Cash
     {
         get => _cash.Value;
@@ -137,6 +191,7 @@ public partial class NetworkPlayer : NetworkBehaviour
 
     private DrunkCharacterAnimator _anim;
     private PlayerCombat _combat;
+    CombatHud _combatHud;
 
     void Awake()
     {
@@ -161,20 +216,26 @@ public partial class NetworkPlayer : NetworkBehaviour
 
     /// <summary>Attacker → victim's owner: you got hit. The owner applies it to its own simulation.</summary>
     /// <summary>Owner only: a hit detected on this machine (e.g. a traffic car), applied like ReceiveHitRpc.</summary>
-    public void ApplyHitLocal(Vector3 impulse, bool heavy)
+    public void ApplyHitLocal(Vector3 impulse, bool heavy, bool hurts = false)
     {
         if (!IsOwner) return;
-        if (_combat != null) _combat.TakeHit(impulse, heavy, blockable: false);   // cars can't be blocked
+        if (_combat != null) _combat.TakeHit(impulse, heavy, blockable: false, hurts: hurts);   // cars can't be blocked
         else _drunk.ApplyImpulse(impulse);
     }
 
     // The host confirms NPC contact. Only the victim simulates guard and balance.
     [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
-    public void NpcStrikeRpc(int id, Vector3 impulse, GuardDirection incoming, bool heavy, RpcParams rpcParams = default)
+    public void NpcStrikeRpc(int id, Vector3 impulse, GuardDirection incoming, bool heavy, bool crush, RpcParams rpcParams = default)
     {
         if (rpcParams.Receive.SenderClientId != Unity.Netcode.NetworkManager.ServerClientId ||
             !IsOwner || _pc == null || _pc.IsFallen) return;
-        if (_combat != null) _combat.TakeHit(impulse, heavy, true, null, incoming);
+        if (_combat != null)
+        {
+            _combat.TakeHit(impulse, heavy, true, null, incoming, hurts: true, crush: crush);
+            // A perfect block throws their arm away. The host turns that into an opening.
+            if (_combat.LastBlock == PlayerCombat.BlockResult.Parried)
+                PedestrianNet.ReportHit(id, -impulse, PedHitKind.Parry);
+        }
         else _drunk.ApplyImpulse(impulse);
         var body = PedestrianSystem.Instance?.Find(id);
         if (body != null) PedestrianBody.Shoved?.Invoke(body);
@@ -211,10 +272,16 @@ public partial class NetworkPlayer : NetworkBehaviour
         {
             _appearance.Value = PlayerAppearance.Load();
             Local = this;
+            OpenLocker();
+            LifetimeEarnings = PlayerPrefs.GetInt(BankKey,0);
+            foreach (DrinkType drink in Enum.GetValues(typeof(DrinkType)))
+                foreach (Mixer mixer in new[]{Mixer.SparkDust,Mixer.Jellybeans})
+                    if (PlayerPrefs.HasKey(RecipeKey(drink,mixer))) _recipes.Add((drink,mixer));
             if (_anim != null) _anim.ActionPlayed += OnLocalActionPlayed;
             _name.Value = new FixedString32Bytes(ConnectionMenu.PlayerName);
             _pc.BindCamera(null);
             if (NightManager.Instance != null) NightManager.Instance.OnLocalPlayerSpawned(this);
+            if (!Application.isBatchMode && _combat != null) _combatHud = CombatHud.Attach(this);
             LocalPlayerSpawned?.Invoke(this);
         }
         else
@@ -234,18 +301,28 @@ public partial class NetworkPlayer : NetworkBehaviour
 
     public override void OnNetworkDespawn()
     {
+        _bat = default;
         _state.OnValueChanged -= OnRemoteStateChanged;
         _appearance.OnValueChanged -= OnAppearanceChanged;
+        _pendingSpawn = null;
+#if UNITY_EDITOR
+        if (testLocker) PlayerPrefs.DeleteKey(lockerKey);
+#endif
         All.Remove(this);
         if (_anim != null) _anim.ActionPlayed -= OnLocalActionPlayed;
         if (Local == this) Local = null;
+        if (_combatHud != null) Destroy(_combatHud.gameObject);
     }
 
     void Update()
     {
         if (!IsSpawned) return;
         if (_applyAppearanceFrame >= 0 && Time.frameCount >= _applyAppearanceFrame) { _applyAppearanceFrame = -1; ApplyAppearance(); }
+        if (_pendingSpawn.HasValue) ApplySpawnWhenReady();
+        TickHealth();
+        TickGear();
         TickGrip();
+        if (FireInFlight) DrawFireball();
         if (IsOwner) OwnerUpdate();
         else RemoteUpdate();
     }
@@ -277,9 +354,10 @@ public partial class NetworkPlayer : NetworkBehaviour
             SwayPhase = Mathf.Repeat(_drunk.SwayPhase, TwoPi),
             IntendedSpeed = _pc.IntendedSpeed,
             Flags = flags,
-            RollPhase = (byte)Mathf.RoundToInt(_pc.RollPhase * 255),
-            RollYaw = _pc.Rolling ? (byte)Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(_pc.RollDirection.x,
-                _pc.RollDirection.z) * Mathf.Rad2Deg, 360) * (255f / 360)) : (byte)0,
+            DashPhase = (byte)Mathf.RoundToInt(_pc.DashPhase * 255),
+            SlidePhase = (byte)Mathf.RoundToInt(_pc.SlidePhase * 255),
+            DashYaw = _pc.Dashing ? (byte)Mathf.RoundToInt(Mathf.Repeat(Mathf.Atan2(_pc.DashDirection.x,
+                _pc.DashDirection.z) * Mathf.Rad2Deg, 360) * (255f / 360)) : (byte)0,
             Swing = _combat != null ? _combat.ReadSwing : PlayerCombat.SwingRead.None,
             ExposedSide = fist ? _combat.ExposedSide : GuardDirection.None,
             HookPitch = (sbyte)Mathf.RoundToInt(pose.x),
@@ -315,28 +393,63 @@ public partial class NetworkPlayer : NetworkBehaviour
         PingMarker.Spawn(point, PlayerColor(OwnerClientId), DisplayName);
     }
 
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    internal void BadCanRpc()
+    {
+        _drunk.ForceFall(-transform.forward,true);
+    }
+
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    internal void EatStreetFoodRpc()
+    {
+        _drunk.SetSobriety(_drunk.Sobriety + .2f);
+        _drunk.ResetBalance();
+    }
+
     /// <summary>Host → owner: start the night at this sobriety.</summary>
-    [Rpc(SendTo.Owner)]
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
     public void SetSobrietyRpc(float sobriety)
     {
         _drunk.SetSobriety(sobriety);
     }
 
     /// <summary>Host → owner: you had a drink. Get drunker (negative = sober up), and wobble as it goes down.</summary>
-    [Rpc(SendTo.Owner)]
-    public void DrinkRpc(float strength)
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    public void DrinkRpc(DrinkType drink, Mixer mixer)
     {
+        Discover(drink,mixer);
+        var info = Drinks.Get(drink);
+        float strength = info.Strength;
         _drunk.SetSobriety(_drunk.Sobriety - strength);
         if (strength <= 0f) return; // water: no wobble
         Vector2 dir = UnityEngine.Random.insideUnitCircle.normalized;
         _drunk.ApplyImpulse(new Vector3(dir.x, 0f, dir.y) * Mathf.Lerp(0.8f, 2f, Mathf.Clamp01(strength / 0.2f)));
     }
 
+    (Vector3 position, Quaternion rotation, int seed)? _pendingSpawn;
+
     /// <summary>Host → owner: move to a spawn point (owner-authoritative, so the owner does it).</summary>
     [Rpc(SendTo.Owner)]
-    public void TeleportRpc(Vector3 position, Quaternion rotation)
+    public void TeleportRpc(Vector3 position, Quaternion rotation, int seed)
     {
-        _pc.Teleport(position, rotation);
+        // An RPC can precede the replicated night. Never resolve a new spawn
+        // against the old city's collision geometry. Latest reroll wins.
+        _pendingSpawn = (position, rotation, seed);
+        ApplySpawnWhenReady();
+    }
+
+    void ApplySpawnWhenReady()
+    {
+        var spawn = _pendingSpawn.Value;
+        var city = NightManager.Instance ? NightManager.Instance.City : null;
+        if (spawn.seed != 0 && (!city || !city.HasCity || city.Seed != spawn.seed)) return;
+        _pendingSpawn = null;
+        _pc.Teleport(spawn.position, spawn.rotation);
+        // Snap replicas as well. Interpolating the previous city's position
+        // across the sidewalk can physically sweep a teammate out of a slot.
+        var sync = GetComponent<Unity.Netcode.Components.NetworkTransform>();
+        if (sync && sync.CanCommitToTransform)
+            sync.Teleport(spawn.position, spawn.rotation, transform.localScale);
     }
 
     // ─────────────────────────── remote ───────────────────────────
@@ -360,7 +473,8 @@ public partial class NetworkPlayer : NetworkBehaviour
     /// <summary>The fist's world position (owner: simulated; remote: synced, smoothed).</summary>
     public Vector3 FistWorld => IsOwner ? (_combat != null ? _combat.FistWorld : transform.position) : transform.TransformPoint(_remoteFist);
     /// <summary>The fist is the right hand (else the left).</summary>
-    public PlayerCombat.SwingRead ReadSwing => IsOwner && _combat != null ? _combat.ReadSwing : _state.Value.Swing;
+    public PlayerCombat.SwingRead ReadSwing => IsServer && Gear.Kind == WeaponKind.Bat ? BatRead :
+        IsOwner && _combat != null ? _combat.ReadSwing : _state.Value.Swing;
     public GuardDirection ExposedSide => !FistUp ? GuardDirection.None :
         IsOwner ? _combat.ExposedSide : _state.Value.ExposedSide;
     public bool FistRightHand => IsOwner ? _combat == null || _combat.FistRight : (_state.Value.Flags & FlagFistLeft) == 0;
@@ -394,7 +508,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         _drunk.ApplyRemoteState(_lean, s.Sobriety, (s.Flags & FlagStaggering) != 0, _phase);
         _pc.ApplyRemoteState(fallen, (s.Flags & FlagGettingUp) != 0, s.IntendedSpeed,
                              new Vector3(s.Velocity.x, 0f, s.Velocity.y), (s.Flags & FlagGrounded) != 0, (s.Flags & FlagRagdoll) != 0,
-                             s.RollPhase / 255f, Quaternion.Euler(0, s.RollYaw * (360f / 255), 0) * Vector3.forward);
+                             s.DashPhase / 255f, Quaternion.Euler(0, s.DashYaw * (360f / 255), 0) * Vector3.forward, s.SlidePhase / 255f);
 
         UpdateNameTag();
     }
@@ -423,6 +537,12 @@ public partial class NetworkPlayer : NetworkBehaviour
         // Whoever was moving faster into the collision knocks the other one more.
         float theirShare = theirs.magnitude / (theirs.magnitude + mine.magnitude + 0.01f);
         float strength = (impact - bumpThreshold) * bumpImpulse * Mathf.Lerp(0.4f, 1.2f, theirShare);
+        // The victim uses the same replicated dash and velocity as the visible collision.
+        if (theirShare > .5f && other.Controller.Dashing && other._drunk.Combo(Trait.Fearless,Trait.Wobbly))
+            strength *= 1.65f;
+        else if (theirShare > .5f && theirs.magnitude > other.Controller.SprintSpeed &&
+                 other._drunk.Combo(Trait.Fearless,Trait.Wired))
+            strength *= 1.35f;
         _drunk.ApplyImpulse(away * strength);
     }
 

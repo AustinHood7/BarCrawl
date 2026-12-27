@@ -149,7 +149,7 @@ public class ThirdPersonCamera : MonoBehaviour
     private float _gazeT;
     private float _baseFov;
     private float _baseNear;
-    private Vector3 _eye;
+    private Vector3 _eye, _headOffset;
     private bool _fpActive;
     private Renderer[] _bodyRenderers;
     private UnityEngine.Rendering.ShadowCastingMode[] _bodyShadowModes;
@@ -226,6 +226,9 @@ public class ThirdPersonCamera : MonoBehaviour
         }
     }
 
+    /// <summary>Snap the view in by this many degrees. The normal smoothing eases it back out.</summary>
+    public void PunchIn(float degrees) { if (_cam != null) _cam.fieldOfView -= degrees * motionScale; }
+
     public void AddShake(float amount) => _shake = Mathf.Min(_shake + amount, maxShake);
 
     /// <summary>
@@ -242,12 +245,13 @@ public class ThirdPersonCamera : MonoBehaviour
     // Local framing only. Never turn wrist input into automatic hits.
     bool CanFocus(Transform opponent, float range, out Vector3 direction)
     {
-        Vector3 origin = target.position + Vector3.up * 1.55f;
-        direction = opponent.position + Vector3.up * 1.4f - origin;
+        // Players pivot at the capsule centre. Pedestrians pivot at their feet.
+        Vector3 origin = target.position + Vector3.up * eyeHeight;
+        bool isPlayer = opponent.TryGetComponent(out NetworkPlayer player);
+        direction = opponent.position + Vector3.up * (isPlayer ? .4f : 1.4f) - origin;
         if (!opponent.gameObject.activeInHierarchy || direction.sqrMagnitude > range * range ||
             direction.sqrMagnitude < 0.04f || Mathf.Abs(direction.y) > 1.6f) return false;
-        if (opponent.TryGetComponent(out NetworkPlayer player) &&
-            (!player.IsSpawned || player.Controller.IsFallen)) return false;
+        if (isPlayer && (!player.IsSpawned || player.Controller.IsFallen)) return false;
         if (opponent.TryGetComponent(out PedestrianBody ped) && ped.Current == PedestrianBody.State.Down) return false;
         int count = Physics.RaycastNonAlloc(origin, direction.normalized, _focusHits, direction.magnitude,
             Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
@@ -286,8 +290,7 @@ public class ThirdPersonCamera : MonoBehaviour
         float d = _drunk != null ? _drunk.Drunk : 0f;
         bool fallen = _player != null && _player.IsFallen;
         if (_input != null && _input.ToggleViewPressed) FirstPerson = !firstPerson;
-        bool rolling = _player != null && _player.Rolling;
-        bool fp = firstPerson && !fallen && !rolling && !_showcase && (_player == null || !_player.IsGettingUp);
+        bool fp = firstPerson && !fallen && !_showcase && (_player == null || !_player.IsGettingUp);
         if (fp != _fpActive)
         {
             _fpActive = fp;
@@ -353,15 +356,8 @@ public class ThirdPersonCamera : MonoBehaviour
         // ── Pivot follows the body (and a little of its lean) ──
         Vector3 desiredPivot = target.position + Vector3.up * pivotHeight + lean * leanFollow;
         if (_showcase) desiredPivot = target.position + Vector3.up * (Portrait ? .46f : -.03f);
-        // A rolling body sits below the standing eye line. Follow the capsule directly
-        // so the opening frames and sideways rolls stay in shot. Keep wall casts active.
-        if (rolling)
-        {
-            desiredPivot = target.position - Vector3.up * 0.14f;
-            _currentDistance = Mathf.Max(_currentDistance, 2.65f);
-        }
         float follow = Mathf.Lerp(soberFollow, wastedFollow, d);
-        _pivot = rolling ? desiredPivot : Vector3.Lerp(_pivot, desiredPivot, 1f - Mathf.Exp(-follow * dt));
+        _pivot = Vector3.Lerp(_pivot, desiredPivot, 1f - Mathf.Exp(-follow * dt));
 
         // ── Orientation: orbit + gaze wander ──
         float m = motionScale * d;
@@ -369,8 +365,7 @@ public class ThirdPersonCamera : MonoBehaviour
         _gazeT += dt * 0.25f;
         float wanderYaw   = (Mathf.PerlinNoise(_gazeT, 11.3f) * 2f - 1f) * gazeWander * m;
         float wanderPitch = (Mathf.PerlinNoise(47.7f, _gazeT) * 2f - 1f) * gazeWander * 0.6f * m;
-        float orbitPitch = rolling ? Mathf.Clamp(_pitch, 12f, 45f) : _pitch;
-        Quaternion orbit = Quaternion.Euler(orbitPitch + wanderPitch, _yaw + wanderYaw, 0f);
+        Quaternion orbit = Quaternion.Euler(_pitch + wanderPitch, _yaw + wanderYaw, 0f);
         // ── Distance + collision ──
         float wantDistance = fallen ? fallenDistance : _showcase ? (Portrait ? .88f : 2.27f) : distance;
         _currentDistance = Mathf.Lerp(_currentDistance, wantDistance, 1f - Mathf.Exp(-distanceSmoothing * dt));
@@ -418,7 +413,10 @@ public class ThirdPersonCamera : MonoBehaviour
         {
             // The real eyes on the posed body (lean, walk, loll); motionScale pulls them back toward the capsule.
             Vector3 still = target.position + Vector3.up * eyeHeight;
-            wantEye = still + (_fpBody.EyePoint - still) * Mathf.Lerp(0.3f, 1f, motionScale);
+            // A thrown punch twists the torso: the view follows that slowly instead of being thrown around by it.
+            bool punching = _combat != null && _combat.Punching;
+            _headOffset = Vector3.Lerp(_headOffset, _fpBody.EyePoint - still, 1f - Mathf.Exp(-(punching ? 4f : 60f) * dt));
+            wantEye = still + _headOffset * Mathf.Lerp(0.3f, 1f, motionScale);
         }
         else wantEye = target.position + Vector3.up * eyeHeight + lean * (eyeLeanShift * Mathf.Lerp(0.3f, 1f, motionScale));
         _eye = Vector3.Lerp(_eye, wantEye, 1f - Mathf.Exp(-30f * dt));

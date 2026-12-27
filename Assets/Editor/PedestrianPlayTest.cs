@@ -71,6 +71,7 @@ static class PedestrianPlayTest
     static void Begin()
     {
         _running = true; _shoves = 0;
+        PedestrianNet.Calm = true;   // these measure one opponent at a time; Brawl covers the rest
         _log.Clear(); _last.Clear(); _watch.Clear(); _used.Clear(); _played.Clear(); _stack.Clear();
         _log.AppendLine($"Pedestrian play test {DateTime.Now}");
         _tStart = EditorApplication.timeSinceStartup;
@@ -152,6 +153,7 @@ static class PedestrianPlayTest
         if (SessionState.GetInt(StateKey, 0) == 2)
         {
             yield return WeaponFight();
+            yield return GuardFight();
             yield break;
         }
 
@@ -284,12 +286,12 @@ static class PedestrianPlayTest
 
     static IEnumerator Bystanders()
     {
-        var b = Pick(x => x.name.StartsWith("Hangout"));
+        var b = Pick(x => x.name.StartsWith("Hangout") && x.Combat == null);
         if (b == null) { Log("3. no hangout found"); yield break; }
         Log($"3. knock down #{b.Id} {b.name} by its group");
         yield return GoTo(b, 1.4f);
         int from = _played.Count;
-        PedestrianNet.ReportHit(b.Id, b.transform.forward * 8f, PedHitKind.Punch);
+        PedestrianNet.ReportHit(b.Id, b.transform.forward * 8f, PedHitKind.Prop);
         yield return 0.5f;
         var reacts = _played.Skip(from).Where(x => x.b != b).ToList();
         foreach (var x in reacts) _watch.Add(x.b);
@@ -326,7 +328,7 @@ static class PedestrianPlayTest
         var mass = _peds.Bodies.Where(b => b != null && !b.Busy && !_used.Contains(b) && b.Id < 10000)
                                .OrderBy(b => (b.transform.position - _np.transform.position).sqrMagnitude).Take(6).ToList();
         Log($"5. knock down {mass.Count} walkers at once (prop hits)");
-        foreach (var b in mass) { _used.Add(b); PedestrianNet.ReportHit(b.Id, UnityEngine.Random.insideUnitSphere.normalized * 9f, PedHitKind.Prop); }
+        foreach (var b in mass) { _used.Add(b); PedestrianNet.ReportHit(b.Id, b.transform.forward * 12f, PedHitKind.Prop); }
         yield return 1.0f;
         Log($"  ragdolls active: {mass.Count(b => b.GetComponentInChildren<CharacterRagdoll>() is CharacterRagdoll r && r.Active)} of {mass.Count}");
         double t0 = Now;
@@ -349,6 +351,38 @@ static class PedestrianPlayTest
         yield return 4f;
     }
 
+    static IEnumerator GuardFight()
+    {
+        var npc = Pick(x => x.Combat != null && x.IK != null && x.Id < 10000);
+        if (!npc) throw new InvalidOperationException("No second fighter");
+        // Isolate the guard from the weapon search and the previous crew's attack reservation.
+        yield return 3f;
+        var forward = npc.transform.forward;
+        _pc.Teleport(npc.transform.position + forward * 1.2f + Vector3.up, Quaternion.LookRotation(-forward));
+        Physics.SyncTransforms();
+        PedestrianNet.ReportHit(npc.Id, -forward * 5f, PedHitKind.Punch, GuardDirection.High);
+        double deadline = Now + 1.1;
+        while (npc.GuardSide != GuardDirection.High && Now < deadline) yield return null;
+        if (npc.GuardSide != GuardDirection.High)
+            throw new InvalidOperationException($"No high cover after high hit, state={npc.Current}");
+        PedestrianNet.ReportHit(npc.Id, -forward * 5f, PedHitKind.Punch, GuardDirection.High);
+        if (!_played.Any(e => e.b == npc && e.r == PedReaction.Block) || npc.Current != PedestrianBody.State.Shove)
+            throw new InvalidOperationException($"No counter after block, state={npc.Current}");
+        Log("Covered the previous hit and countered the repeated high punch");
+        // Fix the plan so all three contact frames run against a stationary, unbuffed player.
+        var balance = _np.GetComponent<DrunkPhysics>();
+        balance.ResetBalance();
+        balance.SetSobriety(1);
+        int start = _shoves;
+        npc.StartCounter(_np.OwnerClientId, _pc.transform.position, new PedestrianBody.PunchPlan {
+            First=GuardDirection.Left, Second=GuardDirection.Right, Third=GuardDirection.High }, 0f);
+        deadline = Now + 4;
+        while (!_pc.IsFallen && Now < deadline) yield return null;
+        if (!_pc.IsFallen || _shoves-start != 3)
+            throw new InvalidOperationException($"Combo hits={_shoves-start} fallen={_pc.IsFallen} state={npc.Current}");
+        Log("Three clean strikes knocked down the stationary player");
+    }
+
     static IEnumerator WeaponFight()
     {
         var npc = Pick(x => x.Combat != null && x.IK != null && x.Id < 10000);
@@ -361,6 +395,8 @@ static class PedestrianPlayTest
         pipe.Body.rotation = npc.transform.rotation;
         pipe.Body.linearVelocity = pipe.Body.angularVelocity = Vector3.zero;
         PedestrianNet.ReportHit(npc.Id, forward * 4f, PedHitKind.Punch);
+        if (npc.Current != PedestrianBody.State.Stagger || !npc.Combat.Engaged)
+            throw new InvalidOperationException("Opening punch ended fight");
         double deadline = Now + 6;
         while (pipe.NpcHolder != npc.Id && Now < deadline) yield return null;
         if (pipe.NpcHolder != npc.Id || !pipe.Body.isKinematic || pipe.Colliders.Any(c => c != null && c.enabled))
@@ -379,7 +415,15 @@ static class PedestrianPlayTest
         }
         finally { PedestrianBody.Shoved -= Contact; }
         Log("Armed contact");
+        // A heavy punch alone used to floor a fresh fighter. Break stance with a follow-up.
         PedestrianNet.ReportHit(npc.Id, forward * 9f, PedHitKind.Punch);
+        for (int i = 0; i < 3 && npc.Current != PedestrianBody.State.Down; i++)
+        {
+            yield return .3f;
+            PedestrianNet.ReportHit(npc.Id, forward * 9f, PedHitKind.Punch);
+        }
+        if (npc.Current != PedestrianBody.State.Down)
+            throw new InvalidOperationException("Follow-up failed to break stance");
         yield return 0.3f;
         if (pipe.IsHeld || pipe.Body.isKinematic || pipe.Colliders.Any(c => c != null && !c.enabled))
             throw new InvalidOperationException("Knockdown did not release pipe");
@@ -432,7 +476,7 @@ static class PedestrianPlayTest
         Log($"7b. knock down timid #{b.Id} {b.name}");
         yield return GoTo(b, 1.4f);
         Vector3 src = _np.transform.position;
-        PedestrianNet.ReportHit(b.Id, b.transform.forward * 8f, PedHitKind.Punch);
+        PedestrianNet.ReportHit(b.Id, b.transform.forward * 8f, PedHitKind.Prop);
         double t0 = Now;
         while (b.Current != PedestrianBody.State.Flee && b.Busy && Now - t0 < 15) yield return null;
         if (b.Current != PedestrianBody.State.Flee) { Log($"  didn't flee ({b.Current})"); yield break; }

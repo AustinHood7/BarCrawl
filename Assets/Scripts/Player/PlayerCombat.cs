@@ -130,6 +130,35 @@ public class PlayerCombat : MonoBehaviour
     [Tooltip("Movement speed while your fists are up.")]
     [SerializeField] private float fistsMoveSlow = 0.85f;
 
+    [Header("Quick punches (press a fist button). x = sober, y = wasted")]
+    [Tooltip("Balance knock of a clean one. The third in a row on the same target, alternating hands, hits much harder.")]
+    [SerializeField] private float jabKnock = 5.8f;
+    [SerializeField] private float jabFinisher = 1.35f;
+    [Tooltip("Seconds between the press and the fist leaving.")]
+    [SerializeField] private Vector2 jabWindup = new Vector2(0.02f, 0.17f);
+    [Tooltip("Seconds from leaving until it can connect.")]
+    [SerializeField] private Vector2 jabTravel = new Vector2(0.06f, 0.11f);
+    [Tooltip("Seconds between two punches.")]
+    [SerializeField] private Vector2 jabInterval = new Vector2(0.27f, 0.52f);
+    [Tooltip("Reach past the knuckles (m): forgives a near miss when sober.")]
+    [SerializeField] private Vector2 jabReach = new Vector2(0.42f, 0.2f);
+    [Tooltip("How far a punch steps in to close the gap (m).")]
+    [SerializeField] private Vector2 jabStep = new Vector2(0.75f, 0.35f);
+    [Tooltip("Whip your view across them while you punch. Degrees swept in 0.1 s: where a whip starts / full power.")]
+    [SerializeField] private Vector2 whipDegrees = new Vector2(9f, 28f);
+    [Tooltip("Punch power without a whip (a poke) / with a full whip.")]
+    [SerializeField] private Vector2 whipPower = new Vector2(0.4f, 1.35f);
+    [Tooltip("How much a landed punch moves your own camera (kick and zoom; it never shakes). 0 = not at all.")]
+    [SerializeField, Range(0f, 1f)] private float punchCamera = 0.15f;
+    [Tooltip("How far to the side a wasted punch can go (degrees). It follows your sway, so you can time it.")]
+    [SerializeField] private float jabWild = 62f;
+    [Tooltip("A press this long (s) before you can punch still counts.")]
+    [SerializeField] private float jabBuffer = 0.2f;
+    [Tooltip("Hold the button this long (s) and the mouse starts moving the raised hand.")]
+    [SerializeField] private float holdToSteer = 0.28f;
+    [Tooltip("HP per unit of force that gets through to you.")]
+    [SerializeField] private float damagePerForce = 1.5f;
+
     [Header("Blocking (fists up): hits from the front land softer; raising your fists just before a hit parries it")]
     [Tooltip("A hit counts as from the front within this angle (°) of where you look.")]
     [SerializeField] private float blockAngle = 75f;
@@ -225,7 +254,8 @@ public class PlayerCombat : MonoBehaviour
         get
         {
             if (!LegacyGuardDrill)
-                return false;
+                return _cover && _fistsUp && _current == null && !Reeling && !GuardBroken &&
+                    Time.time >= _coverAt + 0.14f * _drunk.Impaired;   // drunk arms come up late
             if (!_fistsUp || _current != null || OpenStance || Swinging || Reeling ||
                 Time.time < _guardBrokenUntil || Time.time < _committedUntil ||
                 Time.time < _fistRecoverUntil || _fistSpeed >= blockMaxFistSpeed) return false;
@@ -263,7 +293,7 @@ public class PlayerCombat : MonoBehaviour
     public GuardDirection ExposedSide => !_fistsUp || _cover || Swinging || _current != null ||
         (!Overhead && ShoulderLoad(_right) < 0.32f) ? GuardDirection.None :
         _right ? GuardDirection.Right : GuardDirection.Left;
-    public GuardDirection GuardSide => !Guarding ? GuardDirection.None :
+    public GuardDirection GuardSide => !Guarding ? GuardDirection.None : !LegacyGuardDrill ? GuardDirection.High :
         _cover ? (_lastAim.y < -16f ? GuardDirection.Low : GuardDirection.High) :
         _right ? GuardDirection.Right : GuardDirection.Left;
 
@@ -275,12 +305,12 @@ public class PlayerCombat : MonoBehaviour
     }
 
     public bool Covers(GuardDirection incoming) =>
-        Guarding && (incoming == GuardDirection.None || GuardSide == incoming);
+        Guarding && (!LegacyGuardDrill || incoming == GuardDirection.None || GuardSide == incoming);
     private Vector3 _otherRel, _otherVel;
 
     [SerializeField, Min(0.25f)] float handRecovery = 0.45f;
     float _nextLeft, _nextRight;
-    Vector2 _handDelta;
+    Vector2 _handDelta, _sweepDirection;
     public float RecoveryRemaining(bool right) => Mathf.Max(0f, (right ? _nextRight : _nextLeft) - Time.time);
 
     // Degrees of input held by the hands. The view only receives overflow.
@@ -363,8 +393,371 @@ public class PlayerCombat : MonoBehaviour
         if (SpinCharge >= 0.98f) fullUntil = Time.time + 0.75f;
     }
 
+    // ── quick punches ──
+    bool _jabbing, _jabRight, _jabHit, _jabFinisher, _steering;
+    float _jabT, _jabAt, _nextJab, _leftUpUntil, _rightUpUntil, _leftSteerAt, _rightSteerAt, _bufferUntil;
+    bool _bufferRight;
+    Transform _jabTarget;
+    Vector2 _jabError;
+    float _coverAt = -10f, _coverOff = -10f;
+    bool _parryReady;
+    /// <summary>A tapped punch is on its way.</summary>
+    public bool Jabbing => _jabbing;
+    /// <summary>The block button is held and the arms are up (they may still be rising when drunk).</summary>
+    public bool Covering => _cover;
+    public bool GuardBroken => Time.time < _guardBrokenUntil;
+    /// <summary>Owner: a punch connected (who, where, force, stopped by a guard, combination finisher).</summary>
+    public event System.Action<Transform, Vector3, float, bool, bool> Landed;
+    /// <summary>Owner: a hit reached you (what your guard did, HP lost, push direction).</summary>
+    public event System.Action<BlockResult, float, Vector3> Took;
+
+    float Sloppy(Vector2 range) => Mathf.Lerp(range.x, range.y, _drunk.Impaired);
+
+    // The whip: degrees your view (or hand) swept over about the last tenth of a second.
+    const float WhipMemory = 0.1f;
+    Vector2 _whip, _jabWhip;
+
+    // What a whipped punch turns into, from what you were doing when you threw it.
+    public enum Move : byte { None, Superman, Dash, Counter, Hook, Uppercut, Overhand, Slide, Throw }
+    [Header("Moves (press + whip, by what you're doing)")]
+    [Tooltip("Power: superman (whip down in the air) / out of a dash / right after a dodge.")]
+    [SerializeField] private Vector3 movePower = new Vector3(1.7f, 1f, 1.15f);
+    [Tooltip("Seconds after a dash or a dodge in which a punch still counts as one out of it.")]
+    [SerializeField] private float moveWindow = 0.4f;
+    [Tooltip("How far a counter springs back in (m): sober / wasted.")]
+    [SerializeField] private Vector2 counterStep = new Vector2(1.5f, 0.7f);
+    [Tooltip("Strength of a slide kick (dodge at a sprint). It goes under any guard.")]
+    [SerializeField] private float slideKnock = 6.5f;
+    [Tooltip("How far you lunge to grab somebody (m): sober / wasted.")]
+    [SerializeField] private Vector2 grabStep = new Vector2(0.8f, 0.5f);
+    Move _move;
+    float _dashAt = -9f, _slipAt = -9f, _diveDown = -1f;   // when a dash / dodge last ran, when the dive touched down
+    /// <summary>The move of the current / last click punch; finishers are named once they land.</summary>
+    public Move LastMove { get; private set; }
+    /// <summary>The move a whip would give you right now (for the HUD).</summary>
+    public Move Opening => _pc.CanJumpPunch ? Move.Superman : Time.time - _dashAt < moveWindow ? Move.Dash
+        : Time.time - _slipAt < moveWindow && _pc.IsGrounded ? Move.Counter : Move.None;
+    static Move Finisher(Vector2 whip) => Mathf.Abs(whip.y) <= Mathf.Abs(whip.x) ? Move.Hook : whip.y > 0f ? Move.Uppercut : Move.Overhand;
+    float MovePower => _move switch { Move.Superman => movePower.x, Move.Dash => movePower.y, Move.Counter => movePower.z, _ => 1f }
+        * (_move == Move.None ? 1f : 1f - 0.3f * _drunk.Impaired);   // the bigger the move, the more of it drink costs you
+    float _punchedAt = -9f;
+    float WhipPower(Vector2 whip) => Mathf.InverseLerp(whipDegrees.x, whipDegrees.y, whip.magnitude);
+    bool Whipping => _whip.magnitude >= whipDegrees.x;
+    /// <summary>A click punch is out or just landed: the first-person view stays steady.</summary>
+    internal bool Punching => _jabbing || Time.time - _punchedAt < 0.3f;
+    /// <summary>0..1 how hard the current / last click punch was whipped.</summary>
+    public float LastWhip { get; private set; }
+
+    // Who the punch is meant for: the nearest standing body close to where you look.
+    Transform FindJabTarget(Vector2 whip)
+    {
+        bool whipped = whip.magnitude >= whipDegrees.x;
+        Transform best = null;
+        float score = float.MaxValue;
+        Vector3 look = AimDirection;
+        void Consider(Transform t)
+        {
+            Vector3 to = Vector3.ProjectOnPlane(t.position - transform.position, Vector3.up);
+            float distance = to.magnitude, off = Vector3.SignedAngle(look, to, Vector3.up), angle = Mathf.Abs(off);
+            // Whip toward them or across them. Whipping away from somebody doesn't hit them.
+            if (whipped && angle > 18f && off * whip.x <= 0f) return;
+            if (distance > (_move == Move.Superman ? 4.2f : _move == Move.None ? 2.5f : 3.2f) || distance < 0.05f || angle > (whipped ? 60f : 30f) || Mathf.Abs(t.position.y - transform.position.y) > (_move == Move.Superman ? 3f : 1.8f)) return;
+            float s = angle + distance * 9f;
+            if (s < score) { score = s; best = t; }
+        }
+        foreach (var p in NetworkPlayer.All) if (p != null && p != _net && !p.Controller.IsFallen) Consider(p.transform);
+        if (PedestrianSystem.Instance != null)
+            foreach (var p in PedestrianSystem.Instance.Bodies)
+                if (p != null && p.gameObject.activeInHierarchy && p.Current != PedestrianBody.State.Down) Consider(p.transform);
+        return best;
+    }
+
+    // ── Slide kick ──
+    readonly HashSet<Object> _kicked = new();
+    bool _kicking;
+
+    void StepSlide()
+    {
+        if (!_pc.SlideKicking || _pc.IsFallen)
+        {
+            if (!_kicking) return;
+            _kicking = false;
+            if (_kicked.Count > 0 || _pc.IsFallen || _drunk.IsStaggering) return;
+            // Nobody there: a beat to get up again. Wasted, you stay on the floor.
+            _nextJab = Mathf.Max(_nextJab, Time.time + 0.25f);
+            if (_drunk.Impaired > 0.85f) _drunk.ForceFall(_pc.SlideDirection);
+            else if (_drunk.Impaired > 0.05f) _drunk.ApplyImpulse(_pc.SlideDirection * (2.5f * _drunk.Impaired), false);
+            return;
+        }
+        if (!_kicking)
+        {
+            _kicking = true;
+            _kicked.Clear();
+            CombatFX.Whoosh(transform.position, true);
+            PedestrianNet.ReportCommotion(transform.position);
+        }
+        if (_pc.SlidePhase > 0.85f) return;
+        Vector3 dir = _pc.SlideDirection, shin = transform.position + Vector3.down * 0.6f;
+        float power = slideKnock * (1f - 0.35f * _drunk.Impaired) * (1f + 0.4f * _drunk.Level(Trait.Rowdy));
+        int n = Physics.OverlapCapsuleNonAlloc(shin, shin + dir * 0.95f, 0.3f, _overlap, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < n; i++)
+        {
+            var c = _overlap[i];
+            if (c.transform.IsChildOf(transform)) continue;
+            Vector3 point = c.bounds.ClosestPoint(shin + dir * 0.9f);
+            if (Physics.Linecast(shin, point, out var wall, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && wall.collider != c &&
+                wall.rigidbody == null && PedestrianBody.From(wall.collider) == null) continue;
+            var friend = c.GetComponentInParent<NetworkPlayer>();
+            var ped = friend == null ? PedestrianBody.From(c) : null;
+            Transform hit;
+            if (friend != null)
+            {
+                if (friend == _net || friend.Controller.IsFallen || !_kicked.Add(friend)) continue;
+                hit = friend.transform;
+                friend.ReceiveHitRpc(dir * power, false, GuardDirection.Low);
+            }
+            else if (ped != null)
+            {
+                if (ped.Current == PedestrianBody.State.Down || !_kicked.Add(ped)) continue;
+                hit = ped.transform;
+                CombatFX.Claim(hit);
+                PedestrianNet.ReportHit(ped.Id, dir * power, PedHitKind.Kick, GuardDirection.Low);
+            }
+            else
+            {
+                if (c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic && _kicked.Add(c.attachedRigidbody))
+                    c.attachedRigidbody.AddForce((dir + Vector3.up * 0.3f) * power * 0.6f, ForceMode.Impulse);
+                continue;
+            }
+            // Counts toward a combo, but the finisher stays a punch.
+            _chain = Chain > 0 && hit == _lastTarget ? Mathf.Min(_chain + 1, 2) : 1;
+            _chainUntil = Time.time + 1.1f;
+            _lastTarget = hit;
+            LastMove = Move.Slide;
+            LastHitPower = power;
+            if (_anim != null) _anim.HitStop(hitStopLight);
+            CombatFX.Hit(hit, point, Mathf.InverseLerp(2f, 12f, power), true);
+            Landed?.Invoke(hit, point, power, false, false);
+        }
+    }
+
+    // ── Grab and throw ──
+    bool _seizing, _grabSpent, _throwArmed, _throwRight;
+    float _seizeUntil, _throwAt, _throwGo;
+    Vector2 _throwWhip;
+    /// <summary>Somebody close enough to grab right now (for the HUD).</summary>
+    public Transform GrabTarget
+    {
+        get
+        {
+            if (_grab != null && (_grab.Target != null || _grab.IsHolding)) return null;   // a prop comes first
+            var t = FindJabTarget(Vector2.zero);
+            return t != null && Vector3.ProjectOnPlane(t.position - transform.position, Vector3.up).magnitude < 1.9f ? t : null;
+        }
+    }
+
+    // Grab with empty hands takes hold of whoever is in front of you.
+    void UpdateGrab(bool ready, bool gripped)
+    {
+        if (!_input.GrabHeld || !ready) { _seizing = _grabSpent = _throwArmed = false; return; }
+        if (gripped) { _seizing = _grabSpent = true; return; }
+        _throwArmed = false;
+        if (_grabSpent) { _seizing = false; return; }   // let go of the button before the next one
+        if (_seizing) { if (Time.time > _seizeUntil) { _seizing = false; _grabSpent = true; } return; }
+        var target = GrabTarget;
+        if (target == null) return;
+        _seizing = true;
+        _seizeUntil = Time.time + 0.7f;
+        Vector3 to = Vector3.ProjectOnPlane(target.position - transform.position, Vector3.up);
+        float gap = Mathf.Clamp(to.magnitude - 0.88f, 0f, Sloppy(grabStep));
+        if (gap > 0.02f) _pc.StepIn(_drunk.SwayAim(to.normalized, 16f), gap, 0.13f);
+    }
+
+    // While you hold somebody: press a fist and whip, and they go where you whipped. Just a click pushes them off.
+    void UpdateThrow(bool left, bool right)
+    {
+        if (!_throwArmed) return;
+        if (_throwGo > 0f)
+        {
+            if (_whip.magnitude > _throwWhip.magnitude) _throwWhip = _whip;
+            if (Time.time < _throwGo) return;
+        }
+        else if (Whipping) { _throwGo = Time.time + 0.07f; _throwWhip = _whip; return; }
+        else if (_throwRight ? right : left) return;   // still held: waiting for the whip
+        else _throwWhip = Vector2.zero;
+        float strength = _throwGo > 0f ? Mathf.Lerp(0.25f, 1f, WhipPower(_throwWhip)) : 0f;
+        Transform held = _net.GripTarget;
+        _throwArmed = false;
+        _throwGo = 0f;
+        if (held == null || !_net.Throw(_throwWhip, strength)) return;
+        _nextJab = Mathf.Max(_nextJab, Time.time + 0.2f + 0.2f * _drunk.Impaired);
+        _bufferUntil = 0f;
+        CombatFX.Whoosh(held.position + Vector3.up * 0.4f, strength > 0f);
+        LastMove = strength > 0f ? Move.Throw : Move.None;
+        LastHitPower = Mathf.Lerp(5f, 10.5f, strength);
+        Landed?.Invoke(held, _net.GripPoint, LastHitPower, false, false);
+        // Wasted, some of you goes with them.
+        if (strength > 0f && _drunk.Impaired > 0.05f)
+            _drunk.ApplyImpulse(_pc.CameraRig != null ? _pc.CameraRig.YawRotation * new Vector3(Mathf.Sign(_throwWhip.x), 0f, 0.5f) * (1.8f * strength * _drunk.Impaired) : Vector3.zero, false);
+    }
+
+    void LaunchJab()
+    {
+        if (_right != _jabRight) SelectHand(_jabRight);
+        float d = _drunk.Drunk;
+        _handOffset = _handDelta = _aimRate = Vector2.zero;
+        ClearSpin();
+        UpdateAim();
+        if (committedDive) FinishSweep();
+        // Whip down in the air: a superman punch. Anything else up there is a flying punch.
+        _move = !Whipping ? Move.None : Opening;
+        if (_move == Move.Superman && (_whip.y > -4f || -_whip.y < Mathf.Abs(_whip.x) * 0.6f)) _move = Move.None;
+        LastMove = _move;
+        CaptureStance();
+        if (LastHook == HookStyle.Quick) LastHook = HookStyle.Planted;
+        if (_move == Move.Dash) LastHook = HookStyle.Running;
+        if (_move == Move.Counter) LastHook = HookStyle.Planted;   // the dodge is over, you come back in
+        _dashAt = _slipAt = -9f;   // one punch per dash or dodge
+        if (_right) _nextRight = Time.time + 0.3f; else _nextLeft = Time.time + 0.3f;
+        _jabWhip = _whip;
+        _punchedAt = Time.time;
+        _jabTarget = FindJabTarget(_jabWhip);
+        // Drunk hands go roughly where you meant.
+        float wild = jabWild * Mathf.Pow(_drunk.Impaired, 1.3f);   // tipsy is a bit off, wasted is all over the place
+        _jabError = new Vector2(Mathf.Sin(_drunk.SwayPhase) * 0.65f + Random.Range(-0.35f, 0.35f),
+            Mathf.Cos(_drunk.SwayPhase * 1.3f) * 0.2f) * wild;
+        _jabPoint = JabPoint();
+        if (_move == Move.Superman)
+        {
+            _jabError *= 0.5f;   // drunk, half of the miss is where you fly
+            LastHook = HookStyle.Superman;
+            committedDive = true;
+            _diveDown = -1f;
+            Vector3 at = _jabTarget != null ? _jabTarget.position - transform.position : AimDirection;
+            carryDirection = Quaternion.AngleAxis(_jabError.x * 0.7f, Vector3.up) * Vector3.ProjectOnPlane(at, Vector3.up).normalized;
+            _pc.DriveJumpPunch(carryDirection, _jabTarget != null ? Mathf.Max(0.1f, Vector3.ProjectOnPlane(at, Vector3.up).magnitude - 1.1f) : 1.4f);
+            // The arm stays out for the whole flight.
+            float up = Time.time + JabWindup + Sloppy(jabTravel) + JabLive + 0.2f;
+            if (_right) _rightUpUntil = up; else _leftUpUntil = up;
+        }
+        else if (_jabTarget != null)
+        {
+            Vector3 to = Vector3.ProjectOnPlane(_jabTarget.position - transform.position, Vector3.up);
+            float gap = Mathf.Clamp(to.magnitude - 1.08f, 0f, Sloppy(_move == Move.Counter ? counterStep : jabStep));
+            if (gap > 0.02f) _pc.StepIn(Quaternion.Euler(0f, Random.Range(-28f, 28f) * d, 0f) * to.normalized, gap, _move == Move.Counter ? 0.16f : 0.11f);
+        }
+        // Wasted, a big whip takes you with it.
+        if (_drunk.Impaired > 0.05f) _drunk.ApplyImpulse(Quaternion.Euler(0f, _aimYaw, 0f) * Vector3.right * (Mathf.Sign(_jabWhip.x) * WhipPower(_jabWhip) * 1.5f * _drunk.Impaired), false);
+        PedestrianNet.ReportCommotion(transform.position);
+    }
+
+    // The head you're punching at. It stops following them once the fist leaves, so they can slip it.
+    Vector3 _jabPoint;
+    Vector3 JabPoint() => _jabTarget == null ? Origin() + Frame() * Vector3.forward * 1.2f
+        : _jabTarget.position + Vector3.up * (_jabTarget.TryGetComponent<NetworkPlayer>(out _) ? 0.38f : 1.42f);
+    // World line of the punch from the eye, drunk error included: the fist and the hit test both use it.
+    Vector3 JabLine()
+    {
+        Vector3 to = _jabPoint - Origin();
+        Vector3 flat = Vector3.ProjectOnPlane(to, Vector3.up);
+        if (flat.sqrMagnitude < 0.01f) return to;
+        return Quaternion.AngleAxis(_jabError.x, Vector3.up)
+            * Quaternion.AngleAxis(-_jabError.y, Vector3.Cross(Vector3.up, flat).normalized) * to;
+    }
+
+    // A counter has no wind-up. A dive can land until you do, the other moves carry you in a little longer.
+    float JabWindup => _move == Move.Counter ? 0f : Sloppy(jabWindup);
+    float JabLive => _move == Move.Superman ? 0.55f : _move == Move.None ? 0.1f : 0.16f;
+
+    // View space: tucked back, then straight through the target's head.
+    Vector3 JabGoal(Quaternion frame, float side)
+    {
+        Vector3 rest = Mirror(swingGrip, side);
+        float t = _jabT - JabWindup;
+        if (t < 0f) return rest + new Vector3(side * 0.05f, 0.02f, -0.1f);
+        if (_jabHit || t > Sloppy(jabTravel) + JabLive) return rest;
+        Vector3 strike = new Vector3(side * 0.05f, -0.06f, 0.88f);
+        if (_jabTarget != null)
+        {
+            Vector3 to = Quaternion.Inverse(frame) * JabLine();
+            strike = Vector3.RotateTowards(Vector3.forward, to.normalized, Mathf.Lerp(28f, 58f, WhipPower(_jabWhip)) * Mathf.Deg2Rad, 0f)
+                * Mathf.Clamp(to.magnitude + 0.1f, 0.62f, 0.92f);
+        }
+        else strike = Quaternion.Euler(-_jabError.y, _jabError.x, 0f) * strike;
+        // A little outside on the way in, so left and right look different.
+        // Whipped, it comes round from where the whip started: a hook, an overhand or an uppercut.
+        float open = 1f - Mathf.Clamp01(t / Sloppy(jabTravel)), swing = WhipPower(_jabWhip);
+        strike.x += side * 0.13f * open * (1f - swing);
+        strike -= (Vector3)(_jabWhip.normalized * (0.38f * open * swing));
+        return strike;
+    }
+
+    void StepJab(Quaternion frame, float side, float dt)
+    {
+        _jabT += dt;
+        // Keep whipping until it lands: the hardest moment counts.
+        if (!_jabHit && _whip.magnitude > _jabWhip.magnitude) _jabWhip = _whip;
+        LastWhip = WhipPower(_jabWhip);
+        Vector3 travel = _fistRel - _fistPrev;
+        _fistPrev = _fistRel;
+        _fistSpeed = _fistVel.magnitude;
+        float windup = JabWindup, arrive = windup + Sloppy(jabTravel), over = arrive + JabLive;
+        if (_move == Move.Superman)
+        {
+            if (_diveDown < 0f && _pc.IsGrounded && _jabT > 0.12f) _diveDown = _jabT;
+            if (_diveDown >= 0f) over = Mathf.Min(over, _diveDown + 0.06f);   // down again: that was it
+        }
+        if (_jabT <= windup + dt) _jabPoint = JabPoint();
+        if (!_whooshed && _jabT >= windup) { _whooshed = true; CombatFX.Whoosh(FistWorld, false); }
+        if (!_jabHit && _jabT >= arrive && _jabT <= over)
+        {
+            Vector3 eye = Origin(), through = (_fistRel + frame * Vector3.forward * 0.4f).normalized;
+            // The way this hand travels decides which guard stops it.
+            Vector3 way = frame * new Vector3(-side * 0.12f, 0f, 0.3f);
+            bool across = false;
+            if (LastWhip > 0f)
+            {
+                way = frame * ((Vector3)_jabWhip.normalized * 0.3f + Vector3.forward * 0.12f);
+                across = Mathf.Abs(_jabWhip.x) >= Mathf.Abs(_jabWhip.y) && _jabWhip.x < 0f != _right;   // a backhand comes from the other side
+            }
+            _armed = true;
+            Vector3 from = eye + _fistRel - travel, to = eye + _fistRel + through * Sloppy(jabReach);
+            if (_jabTarget != null)
+            {
+                through = JabLine().normalized;
+                from = eye + through * 0.35f;
+                to = eye + through * (Mathf.Max(0.6f, _fistRel.magnitude) + Sloppy(jabReach));
+            }
+            Sweep(from, to, way, fistsPlainSpeed, jabKnock * Mathf.Lerp(whipPower.x, whipPower.y, LastWhip) * MovePower * (1f - 0.35f * _drunk.Impaired), false, fistsRadius * 0.85f, true, across);
+            if (_touched)
+            {
+                _jabHit = true;
+                committedDive = false;
+                if (_jabFinisher) { _chain = 0; _chainUntil = 0f; _nextJab += 0.14f; }
+            }
+        }
+        if (_jabT > over || _jabHit) _armed = false;
+        if (!_touched && _jabT > over && !_whiffChecked)
+        {
+            _whiffChecked = true;
+            float d = _drunk.Drunk;
+            _missUntil = Time.time + 0.12f + 0.25f * d;
+            _nextJab += 0.06f + 0.16f * d;
+            if (committedDive) FinishSweep();   // a missed dive: you stumble on, or land on your face
+            else if (d > 0.05f) _drunk.ApplyImpulse(AimDirection * (whiffLurch * d * 0.8f), false);
+        }
+        if (_jabT > over + 0.05f) { _jabbing = false; _punchedAt = Time.time; }
+
+        float u = _jabT < windup ? -0.35f : _jabHit ? 0.7f : 1f;
+        FistTurn = Mathf.Lerp(FistTurn, u, 1f - Mathf.Exp(-dt * 26f));
+        HookPose = Vector3.Lerp(HookPose, new Vector3(7f * Mathf.Max(0f, u), -side * 27f * u, side * 4f * u), 1f - Mathf.Exp(-dt * 24f));
+    }
+
     public Vector2 SteerFist(Vector2 delta, float dt)
     {
+        if (dt > 0f) _whip = _whip * Mathf.Exp(-dt / WhipMemory) + delta;
+        if (_net && _net.BatBusy) return _net.SteerBat(delta);
+        if (!LegacyGuardDrill && (_cover || _jabbing || !_steering)) return delta;   // the mouse is yours to look around
         if (LegacyGuardDrill || !_fistsUp || _current != null || dt <= 0f) return delta;
         if (_input.GrabHeld) return delta;
         float gain = Tuning?.sensitivity ?? 1f;
@@ -406,6 +799,7 @@ public class PlayerCombat : MonoBehaviour
         if (!LegacyGuardDrill)
         {
             float recovery = Tuning?.recovery ?? handRecovery;
+            _sweepDirection = _aimRate.normalized;
             if (_right) _nextRight = Time.time + recovery;
             else _nextLeft = Time.time + recovery;
             _fistCooldown.Clear();
@@ -487,6 +881,7 @@ public class PlayerCombat : MonoBehaviour
     {
         var cam = _pc.CameraRig;
         _aimYaw = cam != null ? cam.Yaw : transform.eulerAngles.y;
+        if (_current != null && _current.heavy) _aimYaw += Mathf.Sin(_drunk.SwayPhase) * 14f * _drunk.Impaired;   // a drunk haymaker goes where you sway
         if (_current != null) _pc.HoldFacing(_aimYaw, Mathf.Max(0f, LiveEnd - _timer) + aimHoldAfter);
     }
 
@@ -545,8 +940,24 @@ public class PlayerCombat : MonoBehaviour
         bool isLocal = _net == null || (_net.IsSpawned && _net.IsOwner);
         if (!isLocal || !_pc.enabled) { Cancel(); LowerFists(); return; }
 
-        if (_pc.IsFallen || _pc.Rolling)
+        StepSlide();
+        if (_pc.Dashing) _dashAt = Time.time;
+        else if (_pc.Dodging) _slipAt = Time.time;
+        // A punch thrown during a dash waits for its second half, then comes out of it.
+        bool early = _pc.Dashing && _pc.DashPhase < 0.45f;
+        if (early && !_pc.IsFallen && !(_net && _net.Armed) && _input != null && !_pc.InputBlocked)
         {
+            bool tl = _input.PunchTapped(false), tr = _input.PunchTapped(true);
+            if (tl || tr)
+            {
+                _bufferRight = tr;
+                _bufferUntil = Time.time + 0.4f;
+                if (tr) _rightSteerAt = Time.time + holdToSteer; else _leftSteerAt = Time.time + holdToSteer;
+            }
+        }
+        if (_pc.IsFallen || (_pc.Dashing && (early || (!_jabbing && Time.time >= _bufferUntil && !_input.PunchHeld && !_input.RightPunchHeld))) || (_net && _net.Armed))
+        {
+            _jabbing = false;
             _chainUntil = 0;
             Cancel();
             LowerFists();
@@ -561,9 +972,67 @@ public class PlayerCombat : MonoBehaviour
             bool hands = _grab != null && _grab.IsHolding;   // hands full: LMB throws instead (PlayerGrab)
             bool ready = canAct && !hands && Time.time >= _guardBrokenUntil;
             if (!LegacyGuardDrill) ready &= !Reeling;
-            bool cover = ready && LegacyGuardDrill && _input.CoverOverride == true;
+            bool cover = ready && (LegacyGuardDrill ? _input.CoverOverride == true :
+                _input.BlockHeld && !_input.GrabHeld && (_net == null || !_net.Grappling));
             bool left = ready && _input.PunchHeld;
             bool right = ready && (LegacyGuardDrill ? _input.GrabHeld : _input.RightPunchHeld);
+            bool launch = false, gripped = !LegacyGuardDrill && _net != null && _net.Grappling;
+            if (!LegacyGuardDrill)
+            {
+                UpdateGrab(ready, gripped);
+                bool tapLeft = _input.PunchTapped(false), tapRight = _input.PunchTapped(true);
+                if ((tapLeft || tapRight) && gripped)
+                {
+                    _throwArmed = true;
+                    _throwRight = tapRight;
+                    _throwGo = 0f;
+                }
+                else if (tapLeft || tapRight)
+                {
+                    _bufferRight = tapRight;
+                    _bufferUntil = Time.time + jabBuffer;
+                    if (tapRight) _rightSteerAt = Time.time + holdToSteer; else _leftSteerAt = Time.time + holdToSteer;
+                }
+                UpdateThrow(left, right);
+                // The hand that has them stays up, whatever the buttons do.
+                if (gripped) { if (_net.GripRight) right = true; else left = true; }
+                else if (_seizing && !left && !right) right = true;
+                // Mid-air, dashing or just out of a dodge the button stays cocked for a whip instead of freeing the hand.
+                // A fist you were already holding is cocked again, so hold, jump, whip works as well as jump, press, whip.
+                if (_steering && !_jabbing && !cover && (left || right) && Opening != Move.None)
+                {
+                    _bufferRight = right;
+                    _bufferUntil = Time.time + jabBuffer;
+                    _steering = false;
+                }
+                if (_bufferUntil > 0f && !_steering && Opening != Move.None) _leftSteerAt = _rightSteerAt = Time.time + holdToSteer;
+                _steering = left && Time.time >= _leftSteerAt || right && Time.time >= _rightSteerAt;
+                if (cover != _cover)
+                {
+                    // Raising your arms right into a hit is a perfect block. Tapping the button over and over isn't.
+                    if (cover) { _parryReady = Time.time - _coverOff > 0.35f; _coverAt = Time.time; _jabbing = false; }
+                    else _coverOff = Time.time;
+                }
+                // Held: the hand is cocked and goes the moment you whip. Let go without a whip and it's a poke.
+                bool cocked = _bufferRight ? right : left;
+                if (cocked && _bufferUntil > 0f) _bufferUntil = _steering ? 0f : Time.time + jabBuffer;
+                launch = ready && (!cocked || Whipping) && !cover && !_jabbing && Time.time < _bufferUntil && Time.time >= _nextJab &&
+                    !_input.GrabHeld && (_net == null || !_net.Grappling);
+                if (launch)
+                {
+                    _bufferUntil = 0f;
+                    _jabbing = true;
+                    _jabRight = _bufferRight;
+                    _jabT = 0f;
+                    _jabHit = _jabFinisher = _whiffChecked = false;
+                    _nextJab = Time.time + Sloppy(jabInterval);
+                    float up = Time.time + Sloppy(jabInterval) + 0.2f;
+                    if (_jabRight) _rightUpUntil = up; else _leftUpUntil = up;
+                }
+                // A tap keeps that hand up long enough to finish, and ready for the next one.
+                left = !cover && ready && (left || Time.time < _leftUpUntil);
+                right = !cover && ready && (right || Time.time < _rightUpUntil);
+            }
             if (_cover != cover && _fistsUp) ResetFlick();
             _cover = cover;
             if (!LegacyGuardDrill && _fistsUp && (left != _leftFree || right != _rightFree))
@@ -579,7 +1048,16 @@ public class PlayerCombat : MonoBehaviour
             else if (!_fistsUp) RaiseFists();
             else if (!_cover && (_right ? !_rightFree : !_leftFree)) SelectHand(!_right);
             bool canShove = LegacyGuardDrill || (ready && !cover && (_net == null || !_net.Grappling) && !_input.GrabHeld && Time.time >= _fistRecoverUntil);
-            if (canAct && !hands && canShove && _input.ShovePressed && !Reeling) { Begin(haymaker); return; }
+            if (canAct && !hands && canShove && _input.ShovePressed && !Reeling) {
+                if (_net && _net.Mix.Move == DrinkMove.Fireball)
+                {
+                    LowerFists();
+                    _net.AimFireball(Camera.main);
+                }
+                else Begin(haymaker);
+                return;
+            }
+            if (launch && _fistsUp) LaunchJab();
             if (_fistsUp) FistsUpdate();
             return;
         }
@@ -596,6 +1074,7 @@ public class PlayerCombat : MonoBehaviour
     void Begin(Attack attack)
     {
         LowerFists();
+        LastMove = Move.None;
         _current = attack;
         _touched = false;
         _missUntil = 0f;
@@ -647,6 +1126,9 @@ public class PlayerCombat : MonoBehaviour
 
     PhysicalArm _leftArm, _rightArm;
     float _lastArmStep;
+    // Set on contact, applied to the physical fist when the hit-stop ends.
+    Vector3 _rebound;
+    bool _reboundPending, _reboundRight;
     public bool PhysicalFists => _fistsUp && !LegacyGuardDrill;
     public Vector3 ElbowWorld(bool right) => (right ? _rightArm : _leftArm)?.Elbow ?? Vector3.zero;
 
@@ -655,6 +1137,20 @@ public class PlayerCombat : MonoBehaviour
         if (!PhysicalFists) return;
         Vector3 eye = Origin();
         Quaternion frame = Frame();
+        if (_anim != null && _anim.HitStopped)
+        {
+            // Only the hand that connected stops. The other one is already on its way to the next punch.
+            PhysicalArm stopped = _right ? _rightArm : _leftArm, free = _right ? _leftArm : _rightArm;
+            if (stopped != null && stopped.Active) stopped.Hold(eye, frame, _pc.Velocity);
+            if (free != null && free.Active) free.Drive(eye, frame, _pc.Velocity, _drunk.Drunk);
+            return;
+        }
+        if (_reboundPending)
+        {
+            _reboundPending = false;
+            PhysicalArm struck = _reboundRight ? _rightArm : _leftArm;
+            if (struck != null && struck.Active) struck.Release(_pc.Velocity + _rebound);
+        }
         if (_leftArm != null && _leftArm.Active) _leftArm.Drive(eye, frame, _pc.Velocity, _drunk.Drunk);
         if (_rightArm != null && _rightArm.Active) _rightArm.Drive(eye, frame, _pc.Velocity, _drunk.Drunk);
     }
@@ -682,6 +1178,7 @@ public class PlayerCombat : MonoBehaviour
         arm.Tuning = Tuning;
         arm.Orbit = right == _right ? orbit : 0f;
         arm.Spin = right == _right ? SpinCharge : 0f;
+        arm.Snap = _jabbing && right == _jabRight ? 1f - 0.8f * _drunk.Impaired : 0f;
         arm.Goal = gripping ? _net.GripPoint : eye + anchor;
         if (arm.Active && (arm.Position - eye).sqrMagnitude > 4f) arm.Lower();
         if (!arm.Active)
@@ -695,12 +1192,16 @@ public class PlayerCombat : MonoBehaviour
 
     void LowerFists()
     {
+        _jabbing = false;
+        _leftUpUntil = _rightUpUntil = 0f;
         if (!_fistsUp) return;
+        if (_cover && !LegacyGuardDrill) { _cover = false; _coverOff = Time.time; }
         FinishSweep();
         _fistsUp = false;
         _leftArm?.Lower();
         _rightArm?.Lower();
         HookPose = Vector3.zero;
+        _reboundPending = false;
         ResetFlick();
         if (_current == null && _pc != null) _pc.ActionSpeedMultiplier = 1f;
     }
@@ -908,7 +1409,9 @@ public class PlayerCombat : MonoBehaviour
         if (!LegacyGuardDrill)
         {
             bool raised = side > 0f ? _rightFree : _leftFree;
+            if (_seizing && side > 0f == _right && raised) return frame * new Vector3(side * 0.12f, -0.06f, 0.8f);   // reaching for them
             if (!raised) return frame * Mirror(new Vector3(0.38f, -0.65f, 0.18f), side);
+            if (_jabbing && (side > 0f) == _jabRight) return frame * JabGoal(frame, side);
             return frame * ManualGrip(frame, side);
         }
         if (!BothUp && (side > 0f) != _right)
@@ -975,12 +1478,30 @@ public class PlayerCombat : MonoBehaviour
         float dt = _anim != null && _anim.HitStopped ? 0f : Time.deltaTime;
         UpdateAim();
         _pc.HoldFacing(_aimYaw, 0.25f);
-        _pc.ActionSpeedMultiplier = fistsMoveSlow;
-        if (dt <= 0f) return;
+        _pc.ActionSpeedMultiplier = _cover ? 0.6f : fistsMoveSlow;
+        if (dt <= 0f)
+        {
+            // The grip already moved. Replaying the travel in one frame afterwards would read as a flick.
+            _handDelta = Vector2.zero;
+            if (!LegacyGuardDrill) SampleArm(!_right, GripAnchor(Frame(), _right ? -1f : 1f), ref _otherRel, ref _otherVel);
+            return;
+        }
 
         Quaternion frame = Frame();
-        TrackAim(dt);
         float side = _right ? 1f : -1f;
+        if (_jabbing)
+        {
+            _handDelta = Vector2.zero;
+            SampleArm(_right, GripAnchor(frame, side), ref _fistRel, ref _fistVel);
+            SampleArm(!_right, GripAnchor(frame, -side), ref _otherRel, ref _otherVel);
+            if (_lastArmStep == Time.fixedTime) return;
+            float step = Mathf.Clamp(Time.fixedTime - _lastArmStep, Time.fixedDeltaTime, 0.04f);
+            _lastArmStep = Time.fixedTime;
+            StepJab(frame, side, step);
+            return;
+        }
+        TrackAim(dt);
+        side = _right ? 1f : -1f;
         if (LegacyGuardDrill || BothUp || orbit > 0f || _input.GrabHeld || Reeling ||
             (_net != null && _net.Grappling) || (!_pc.IsGrounded && !_pc.CanJumpPunch))
             cocked = false;
@@ -1053,7 +1574,11 @@ public class PlayerCombat : MonoBehaviour
             deliberate = !loading && orbit < 0.5f && !drawBack && _aimRate.magnitude > 85f && along > 0.85f;
             if (JumpPunchReady)
                 deliberate = _aimRate.y < -85f && highPoint - _handOffset.y >= 7f && _fistVel.y < -0.35f;
-            if (_armed && (along < 0.35f || _aimRate.magnitude < 24f || speed < 0.8f)) _armed = false;
+            // As the elbow opens the fist can travel mostly forward for a
+            // physics tick. Keep that part of a live hook, never its recoil.
+            bool extending = Vector3.Dot(_fistVel, frame * Vector3.forward) >= contactSpeed &&
+                Vector2.Dot(_aimRate, _sweepDirection) > 0f;
+            if (_armed && ((!extending && along < 0.35f) || _aimRate.magnitude < 24f || speed < 0.8f)) _armed = false;
             if (!_armed && deliberate && speed >= contactSpeed && RecoveryRemaining(_right) <= 0f &&
                 !Reeling && Time.time >= _fistRecoverUntil)
                 CaptureStance();
@@ -1119,7 +1644,7 @@ public class PlayerCombat : MonoBehaviour
     /// <summary>One step of the fist's spring toward target (view-relative world vector from the eyes); the arm can't over-reach.</summary>
     void Spring(Vector3 target, float stiffness, float damping, float dt)
     {
-        float k = stiffness * (1f - 0.25f * _drunk.Drunk), z = damping;
+        float k = stiffness * (1f - 0.4f * _drunk.Impaired), z = damping;
         int steps = Mathf.Max(1, Mathf.CeilToInt(dt * k / 0.2f));
         float h = dt / steps;
         for (int i = 0; i < steps; i++)
@@ -1226,19 +1751,22 @@ public class PlayerCombat : MonoBehaviour
             float run = Mathf.Clamp01(_forwardAtStart / Mathf.Max(0.1f, _pc.SprintSpeed));
             float drive = 1f + run * momentumSpeedBonus + Mathf.Max(0f, Vector3.Dot(_drunk.LeanWorld, fwd)) * momentumLeanBonus;
             momentum = Profile.power * drive * SpeedPower(speed, fistsPlainSpeed);
-            if (!LegacyGuardDrill) momentum *= 1f + 0.38f * SpinCharge;
+            if (!LegacyGuardDrill) momentum *= 1f + (_drunk.Combo(Trait.Rowdy,Trait.Loose) ? .75f : .38f) * SpinCharge;
         }
         else momentum = MovementMomentum(fwd) * SpeedPower(speed);
         float basePower = knock * (1f + d * drunkPowerBonus) * momentum;
+        basePower *= 1f + .4f * _drunk.Level(Trait.Rowdy) + (_drunk.CrewPower ? .12f : 0f) + (_drunk.Liability ? .15f : 0f)
+            + (_drunk.Mix.Move == DrinkMove.Hammer ? .45f : 0f) + (fists && _drunk.Wears(BarGood.Knuckles) ? .25f : 0f);
         bool manual = fists && !LegacyGuardDrill;
-        int ChainFor(Transform target) => manual && Chain > 0 && _lastRight != FistRight && target == _lastTarget
+        int ChainFor(Transform target) => manual && Chain > 0 && (_lastRight != FistRight || _jabbing && _move != Move.None) && target == _lastTarget
             ? Mathf.Min(_chain + 1, 3) : 1;
-        float PowerFor(Transform target) => basePower * (1f + 0.08f * (ChainFor(target) - 1));
+        float PowerFor(Transform target) => basePower * (_jabbing && ChainFor(target) == 3 && LastWhip > 0.25f ? jabFinisher : 1f) * (1f + (_drunk.Combo(Trait.Rowdy,Trait.Wired) ? .22f : .08f) * (ChainFor(target) - 1));
         bool heavy = heavyAttack || (fists && basePower >= fistsHeavyPower);
 
         Transform firstHit = null;
         Vector3 firstPoint = to;
-        bool blocked = false;
+        bool blocked = false, guarded = false;
+        float landed = basePower;
         int n = Physics.OverlapCapsuleNonAlloc(from, to, radius, _overlap, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < n; i++)
         {
@@ -1253,7 +1781,7 @@ public class PlayerCombat : MonoBehaviour
             {
                 if (victim == _net || !Claim(victim, fists)) continue;
                 float power = PowerFor(victim.transform) * (1f + Random.Range(-1f, 1f) * drunkPowerVariance * d);
-                LastHitPower = power;
+                LastHitPower = landed = power;
                 if (firstHit == null) { firstHit = victim.transform; firstPoint = c.ClosestPoint(to); }
                 var victimAnim = victim.GetComponent<DrunkCharacterAnimator>();
                 if (victimAnim != null) victimAnim.HitStop(heavy ? hitStopHeavy : hitStopLight);   // their copy here
@@ -1271,8 +1799,11 @@ public class PlayerCombat : MonoBehaviour
             {
                 if (!Claim(ped, fists)) continue;
                 float power = PowerFor(ped.transform) * (1f + Random.Range(-1f, 1f) * drunkPowerVariance * d);
-                LastHitPower = power;
-                if (firstHit == null) { firstHit = ped.transform; firstPoint = c.ClosestPoint(to); }
+                LastHitPower = landed = power;
+                // Guards follow the shared clock, so the attacker can tell a stopped punch right away.
+                // Ask before reporting: on the host the reaction plays immediately.
+                if (firstHit == null) { firstHit = ped.transform; firstPoint = c.ClosestPoint(to); guarded = ped.Guards(incoming, transform.position); }
+                CombatFX.Claim(ped.transform);
                 Vector3 dir = ped.transform.position - transform.position;
                 dir.y = 0f;
                 dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : fwd;
@@ -1304,6 +1835,10 @@ public class PlayerCombat : MonoBehaviour
         {
             ClearSpin();
             _chain = ChainFor(firstHit);
+            _jabFinisher = _jabbing && _chain == 3 && LastWhip > 0.25f;
+            heavy |= _jabFinisher || _jabbing && _move == Move.Superman;
+            if (_jabbing && LastWhip <= 0.25f) LastMove = Move.None;
+            else if (_jabFinisher && _move == Move.None) LastMove = Finisher(_jabWhip);
             _lastTarget = firstHit;
             _lastRight = FistRight;
             _chainUntil = Time.time + 0.85f;
@@ -1318,33 +1853,59 @@ public class PlayerCombat : MonoBehaviour
         {
             // The fist stops in them and bounces off: no more hits this swing (fists up: for a moment).
             if (!fists) _connected = true;
+            if (manual)
+            {
+                // A guard throws the hand back. A clean hit digs in, then your drag carries it on through.
+                _rebound = _fistVel * (guarded ? -0.55f : 0.45f);
+                _reboundRight = _right;
+                _reboundPending = true;
+            }
             _fistVel = -_fistVel * 0.25f;
             if (fists) PedestrianNet.ReportCommotion(transform.position);
         }
         // Feel: a hard stop, a jolt and a thud when it connects.
         float pause = heavy ? hitStopHeavy : hitStopLight;
         if (fists) pause *= LastHook == HookStyle.Quick ? 0.7f : 1.18f;
+        if (guarded) pause = hitStopLight * 0.6f;
         if (_anim != null) _anim.HitStop(pause);
-        float strength = Mathf.InverseLerp(2f, 12f, LastHitPower > 0f ? LastHitPower : basePower);
-        CombatFX.Hit(firstHit, firstPoint, strength, heavy);
+        float strength = Mathf.InverseLerp(2f, 12f, landed);
+        Landed?.Invoke(firstHit, firstPoint, landed, guarded, _jabFinisher && manual);
+        if (guarded) CombatFX.Block(firstHit, firstPoint);
+        else CombatFX.Hit(firstHit, firstPoint, strength, heavy);
         var cam = _pc.CameraRig;
         if (cam != null)
         {
             float side = Vector3.Dot(flatMove, cam.YawRotation * Vector3.right);
-            cam.AddShake(Mathf.Lerp(0.04f, 0.18f, strength));
-            cam.Kick(-side * Mathf.Lerp(0.5f, 3f, strength), Mathf.Lerp(0.5f, 2f, strength));   // the swing jars to a stop
+            // The hit-stop, sound and sparks sell it. Your own view barely moves.
+            if (!guarded) cam.PunchIn(Mathf.Lerp(1.5f, 6f, strength) * punchCamera);
+            cam.Kick(-side * Mathf.Lerp(0.8f, 4.5f, strength) * punchCamera, Mathf.Lerp(0.5f, 2.5f, strength) * punchCamera);
         }
+    }
+
+    /// <summary>On the owner whose punch floored someone (from the host's event): a longer stop and a jolt.</summary>
+    public void OnKnockdown()
+    {
+        if (_anim != null) _anim.HitStop(hitStopHeavy * 1.3f);
+        if (_pc.CameraRig != null) _pc.CameraRig.PunchIn(5f * punchCamera);
     }
 
     /// <summary>Called on the victim's owner when someone lands a hit on them. blockable: false for cars and the like;
     /// attacker (if known) hears about a block / parry.</summary>
-    public void TakeHit(Vector3 impulse, bool heavy, bool blockable = true, NetworkPlayer attacker = null, GuardDirection incoming = GuardDirection.None)
+    public void TakeHit(Vector3 impulse, bool heavy, bool blockable = true, NetworkPlayer attacker = null, GuardDirection incoming = GuardDirection.None, bool hurts = false, bool crush = false)
     {
         LastBlock = BlockResult.None;
         if (_pc.IsFallen) { _drunk.ApplyImpulse(impulse * 0.3f); LastTakenImpulse = impulse.magnitude * 0.3f; return; }
-        if (blockable && Covers(incoming) && TryBlock(ref impulse, heavy, attacker)) return;
-        if (_drunk.IsStaggering) impulse *= staggerDodge;   // already lurching: rolls with it
+        if (blockable && Covers(incoming) && TryBlock(ref impulse, heavy, attacker, crush)) { Took?.Invoke(LastBlock, 0f, impulse); return; }
+        impulse *= 1f - .22f * _drunk.Level(Trait.Fearless) - .15f * _drunk.Level(Trait.Wobbly)
+            - (_drunk.CrewGuard ? .10f : 0f) - (_drunk.Combo(Trait.Loose,Trait.Wobbly) ? .16f : 0f);
+        float full = impulse.magnitude;
+        if (_drunk.Mix.Move == DrinkMove.ThickSkin) impulse *= .45f;   // it still hurts, it just doesn't move you
+        if (_drunk.IsStaggering) { impulse *= staggerDodge; full *= staggerDodge; }   // already lurching: rolls with it
         LastTakenImpulse = impulse.magnitude;
+        float damage = hurts ? full * damagePerForce * (1f - 0.3f * _drunk.Drunk) * (_drunk.Wears(BarGood.Jacket) ? .65f : 1f) : 0f;   // liquid courage
+        if (_net != null) _net.TakeDamage(damage);
+        Took?.Invoke(LastBlock, damage, impulse);
+        _nextJab = Mathf.Max(_nextJab, Time.time + 0.16f + 0.2f * _drunk.Impaired);
         if (!LegacyGuardDrill) LowerFists();
         Cancel();
         // Feel (owner = the victim's own screen): head snaps away from the hit.
@@ -1371,13 +1932,23 @@ public class PlayerCombat : MonoBehaviour
         return Covers(incoming) && TryBlock(ref impulse, false, null);
     }
 
+    /// <summary>Owner: somebody put the boot in while you were down. No balance left to lose, only health.</summary>
+    internal void TakeBoot(Vector3 push)
+    {
+        float damage = PedestrianBody.BootDamage * (1f - 0.3f * _drunk.Drunk) * (_drunk.Wears(BarGood.Jacket) ? .65f : 1f);
+        if (_net != null) _net.TakeDamage(damage);
+        Took?.Invoke(BlockResult.None, damage, push);
+        if (_pc.CameraRig != null) _pc.CameraRig.AddShake(0.28f);
+    }
+
     void GuardImpact(Vector3 kick, float strength)
     {
         _fistVel += kick;
-        CombatFX.Hit(transform, FistWorld, strength, false);
+        if (LegacyGuardDrill) CombatFX.Hit(transform, FistWorld, strength, false);
+        else CombatFX.Block(transform, FistWorld);
     }
 
-    bool TryBlock(ref Vector3 impulse, bool heavy, NetworkPlayer attacker)
+    bool TryBlock(ref Vector3 impulse, bool heavy, NetworkPlayer attacker, bool crush = false)
     {
         if (!Guarding || impulse.sqrMagnitude < 1e-4f) return false;
         Vector3 from = -impulse; from.y = 0f;   // the hit pushes you away from where it came from
@@ -1391,7 +1962,8 @@ public class PlayerCombat : MonoBehaviour
         var cam = _pc.CameraRig;
         float camSide = cam != null ? Vector3.Dot(dir, cam.YawRotation * Vector3.right) : 0f;
 
-        if (Time.time - _fistsUpAt <= parryWindow)
+        if (LegacyGuardDrill ? Time.time - _fistsUpAt <= parryWindow :
+            _parryReady && Time.time - _coverAt <= parryWindow * (1f - 0.4f * _drunk.Impaired))
         {
             // Parry: fists came up right into it. Nothing gets through, their swing is knocked away.
             LastBlock = BlockResult.Parried;
@@ -1405,7 +1977,8 @@ public class PlayerCombat : MonoBehaviour
 
         _guardDelayUntil = Time.time + guardRegenDelay;
         float cost = (heavy ? blockCostHeavy : blockCost) * Mathf.Clamp(power / 5f, 0.5f, 2f);
-        if (cost > _guard + 1e-3f)
+        if (!LegacyGuardDrill) cost *= 1f + 0.5f * _drunk.Impaired;
+        if (crush || cost > _guard + 1e-3f)   // a haymaker goes through arms
         {
             // Guard broken: fists knocked down, the hit lands in full (the caller carries on).
             _guard = 0f;

@@ -22,6 +22,22 @@ public static class CityLook
     // ─────────────────────────── atmosphere / sky / grade (play mode) ───────────────────────────
 
     static Material _sky;
+    /// <summary>How well you can see between the lamps.</summary>
+    const float Moonlight = 1.75f;
+
+    /// <summary>Weather on top of the theme's air: haze (extra fog density), overcast 0..1 hides the stars, flash = lightning.</summary>
+    public static void Weather(CityTheme t, float haze, float overcast, Color hazeTint, float flash)
+    {
+        if (t == null || !t.overrideAtmosphere) return;
+        Color fog = Color.Lerp(t.fogColor + t.skyGlow * 0.35f, hazeTint, overcast * 0.45f) + new Color(.10f, .12f, .18f) * flash;
+        RenderSettings.fog = t.fogDensity + haze > 0f;
+        RenderSettings.fogDensity = t.fogDensity + haze;
+        RenderSettings.fogColor = fog;
+        if (_sky == null) return;
+        _sky.SetFloat("_Stars", t.stars * (1f - overcast));
+        _sky.SetColor("_Horizon", Color.Lerp(t.fogColor, fog, overcast));
+        _sky.SetColor("_Zenith", Color.Lerp(t.skyZenith, fog * .55f, overcast) + new Color(.16f, .19f, .28f) * flash);
+    }
 
     public static void ApplyAtmosphere(CityTheme t)
     {
@@ -34,9 +50,9 @@ public static class CityLook
 
         // Trilight: light from above a little cooler and brighter, the ground bounce darker and warmer.
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = Color.Lerp(t.ambientColor * 1.35f, t.shadowTint * 0.45f, 0.25f);
-        RenderSettings.ambientEquatorColor = t.ambientColor;
-        RenderSettings.ambientGroundColor = Color.Lerp(t.ambientColor * 0.45f, t.lampColor * 0.12f, 0.35f);
+        RenderSettings.ambientSkyColor = Color.Lerp(t.ambientColor * 1.6f, t.shadowTint * 0.45f, 0.25f) * Moonlight;
+        RenderSettings.ambientEquatorColor = t.ambientColor * 1.2f * Moonlight;
+        RenderSettings.ambientGroundColor = Color.Lerp(t.ambientColor * 0.45f, t.lampColor * 0.12f, 0.35f) * Moonlight;
 
         var shader = Resources.Load<Shader>("CityProps/NightSky");
         if (shader != null && shader.isSupported)
@@ -101,15 +117,24 @@ public static class CityLook
     /// </summary>
     public static Material WetRoad(Color roadColor, CityTheme t, Vector2 roadSize, float tileMetres = 16f)
     {
-        var shader = Shader.Find("Universal Render Pipeline/Lit");
-        var m = new Material(shader) { name = "City_WetRoad", enableInstancing = true };
-        m.SetColor("_BaseColor", roadColor);
         var (albedo, gloss) = WetMaps(t.wetness, t.puddles);
+        Material m;
+        if (PaintedLook.Available)
+        {
+            m = PaintedLook.Make("City_WetRoad", roadColor * 1.9f, 1f, patch: 0f);   // the painted patches in the map bring it back down in places
+            m.SetTexture("_GlossMap", gloss);     // alpha = smoothness; the weather wets it further
+            m.SetFloat("_Road", 1f);
+        }
+        else
+        {
+            m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "City_WetRoad", enableInstancing = true };
+            m.SetColor("_BaseColor", roadColor * 1.9f);
+            m.SetTexture("_MetallicGlossMap", gloss);
+            m.EnableKeyword("_METALLICSPECGLOSSMAP");
+            m.SetFloat("_Smoothness", 1f);
+            m.SetFloat("_Metallic", 0f);
+        }
         m.SetTexture("_BaseMap", albedo);
-        m.SetTexture("_MetallicGlossMap", gloss);
-        m.EnableKeyword("_METALLICSPECGLOSSMAP");
-        m.SetFloat("_Smoothness", 1f);            // the map's alpha is the smoothness
-        m.SetFloat("_Metallic", 0f);
         m.SetTextureScale("_BaseMap", new Vector2(roadSize.x / tileMetres, roadSize.y / tileMetres));
         return m;
     }
@@ -134,7 +159,9 @@ public static class CityLook
             float stain = Fbm(u, v, 8, 3, 91);                       // oil / patching
             float puddle = puddles > 0f ? Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(cut, cut + 0.06f, big)) : 0f;
             float shade = 0.82f + 0.3f * fine - 0.18f * Mathf.Clamp01((stain - 0.55f) * 4f);
-            shade = Mathf.Lerp(shade, 0.62f, puddle);                // water darkens the asphalt
+            // Brush patches: angular planes of tar, a few of them old repairs, like the painted walls.
+            shade *= 0.80f + 0.34f * Patch(u, v, 13, 5) + 0.16f * Patch(v, u, 29, 8) - (Patch(u, v, 5, 23) > 0.8f ? 0.2f : 0f);
+            shade = Mathf.Lerp(shade, 0.42f, puddle);                // water darkens the asphalt
             float smooth = Mathf.Lerp(dry + 0.15f * (fine - 0.5f) + 0.1f * Mathf.Clamp01((stain - 0.5f) * 3f), 0.97f, puddle);
             byte s = (byte)(Mathf.Clamp01(shade) * 255f);
             a[y * N + x] = new Color32(s, s, s, 255);
@@ -145,6 +172,23 @@ public static class CityLook
         maps = (albedo, gloss);
         _wet[key] = maps;
         return maps;
+    }
+
+    /// <summary>Tileable flat-toned angular cells, 0..1.</summary>
+    static float Patch(float u, float v, int cells, int seed)
+    {
+        float x = u * cells, y = v * cells, best = 99f, tone = 0f;
+        int cx = Mathf.FloorToInt(x), cy = Mathf.FloorToInt(y);
+        for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++)
+        {
+            uint h = (uint)((((cx + i) % cells + cells) % cells) * 374761393 + (((cy + j) % cells + cells) % cells) * 668265263 + seed * 144665);
+            h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+            float dx = cx + i + (h & 255) / 255f - x, dy = cy + j + ((h >> 8) & 255) / 255f - y;
+            float d = Mathf.Abs(dx) * 0.7f + Mathf.Abs(dy) + Mathf.Abs(dx + dy) * 0.4f;   // straight-edged, not round
+            if (d < best) { best = d; tone = ((h >> 16) & 255) / 255f; }
+        }
+        return tone;
     }
 
     /// <summary>Tileable value-noise fbm (period 1 in u/v), 0..1.</summary>

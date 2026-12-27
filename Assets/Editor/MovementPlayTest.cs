@@ -48,6 +48,8 @@ static class MovementPlayTest
     static float _maxSpeed, _maxLat, _maxDist, _maxLean, _leanSum, _releaseAt = -1f, _stopT = -1f, _stopDist = -1f, _alignedT = -1f;
     static int _leanN;
     static bool _fell, _ragdoll;
+    static float _controlSpeed, _controlHeight, _height;
+    static bool _jumped;
     static float _nextSample;
     static readonly StringBuilder _curve = new();
 
@@ -167,6 +169,11 @@ static class MovementPlayTest
         var step = _steps[_step];
         var (move, sprint) = step.input(t);
         _in.MoveOverride = move; _in.SprintOverride = sprint;
+        if (_level == Sobriety.Length)
+        {
+            if (!_jumped && t > 3f) { _in.JumpOverride = true; _jumped = true; }
+            _height = Mathf.Max(_height, _np.transform.position.y - _start.y);
+        }
         Measure(step, t, move);
         if (t >= step.duration || (step.done != null && step.done(t))) { Report(step, t); NextStep(); }
     }
@@ -235,7 +242,36 @@ static class MovementPlayTest
     {
         _step++;
         if (_step >= _steps.Count) { _step = 0; _level++; }
-        if (_level >= Sobriety.Length) { Finish("done"); return; }
+        // Hold intoxication constant and compare a plain sprint and jump with Parkour Disaster.
+        if (_level == Sobriety.Length)
+        {
+            _steps = new List<Step> {
+                new() { name="control sprint + jump", duration=4.6f, input=t=>(Vector2.up,true) },
+                new() { name="mixed sprint + jump", duration=4.6f, input=t=>(Vector2.up,true) }
+            };
+            if (_step == 1)
+            {
+                _controlSpeed = _maxSpeed;
+                _controlHeight = _height;
+                var mix = default(DrinkMix).Pour(Drinks.Get(DrinkType.Vodka))
+                    .Pour(Drinks.Get(DrinkType.EspressoMartini)).Pour(Drinks.Get(DrinkType.EnergyDrink));
+                _np.ServerSetMix(mix);
+            }
+            _jumped = false;
+            _height = 0;
+            _dp.SetSobriety(.5f);
+            _phase = 0; _t0 = EditorApplication.timeSinceStartup;
+            return;
+        }
+        if (_level > Sobriety.Length)
+        {
+            _log.AppendLine($"Mix check speed {_controlSpeed:F2} -> {_maxSpeed:F2}, height {_controlHeight:F2} -> {_height:F2}");
+            _np.ServerSetMix(default);
+            if (_controlHeight <= 0f || _height <= _controlHeight || _maxSpeed <= _controlSpeed)
+                throw new InvalidOperationException("Expected higher mixed sprint and jump");
+            Finish("done");
+            return;
+        }
         if (_step == 0)
         {
             _dp.SetSobriety(Sobriety[_level]);

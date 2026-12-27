@@ -1,0 +1,8 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>The Dive • Art directions</title>
+<style>body{background:#121119;color:#fff;font:16px system-ui;margin:2vw}button{font:inherit;background:#282636;color:white;border:none;border-radius:5px;padding:9px;margin:3px;cursor:pointer}button.on{background:#73efbf;color:#121119}main{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}figure{margin:0}img{width:100%;display:block;cursor:zoom-in}figcaption{padding:10px 0;color:#93f2cf}main.single{display:block}main.single img{max-height:78vh;object-fit:contain;cursor:zoom-out}@media(max-width:700px){main{display:block}}</style>
+<h2>BarCrawl / The Dive</h2><nav></nav><main></main>
+<script>
+const names=['All four','Unity original','A · Cinematic stylized','B · Gritty cartoon','C · Premium low-poly','D · Stylized realism'],m=document.querySelector('main');
+function show(n){m.replaceChildren();m.className=n?'single':'';document.querySelectorAll('button').forEach((b,i)=>b.className=i===n?'on':'');for(const i of n?[n]:[2,3,4,5]){const f=document.createElement('figure');f.innerHTML='<figcaption>'+names[i]+'</figcaption><img alt="'+names[i]+'" src="'+(i===1?'../../Audit/20261217-034157-574/city_brooklyn_street.png':names[i][0]+'.png')+'">';f.onclick=()=>show(n?0:i);m.append(f)}}
+names.forEach((v,i)=>{const b=document.createElement('button');b.textContent=v;b.onclick=()=>show(i);document.querySelector('nav').append(b)});show(0)
+</script>

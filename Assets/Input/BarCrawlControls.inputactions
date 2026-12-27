@@ -106,6 +106,15 @@
                     "initialStateCheck": false
                 },
                 {
+                    "name": "Block",
+                    "type": "Button",
+                    "id": "4c1f0a52-6d0e-4b0b-9f57-2a6d1f7c9e31",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                },
+                {
                     "name": "Ping",
                     "type": "Button",
                     "id": "b19a12fd-e7b6-4b7d-8dde-ed158f53b924",
@@ -351,7 +360,7 @@
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
-                    "action": "Sprint",
+                    "action": "Block",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },
@@ -549,7 +558,7 @@
                     "interactions": "",
                     "processors": "",
                     "groups": "Keyboard&Mouse",
-                    "action": "Ping",
+                    "action": "Block",
                     "isComposite": false,
                     "isPartOfComposite": false
                 },

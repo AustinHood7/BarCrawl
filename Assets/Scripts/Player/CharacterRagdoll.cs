@@ -170,7 +170,9 @@ public class CharacterRagdoll : MonoBehaviour
         var rb = t.gameObject.AddComponent<Rigidbody>();
         rb.mass = totalMass * massShare;
         rb.isKinematic = true;
-        rb.interpolation = RigidbodyInterpolation.Interpolate;
+        // Only while limp: on an animated bone, interpolation writes the physics pose back over it, and after
+        // a teleport that pose is where the player used to stand.
+        rb.interpolation = RigidbodyInterpolation.None;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         rb.linearDamping = 0.05f;
         rb.angularDamping = 1.5f;
@@ -288,11 +290,28 @@ public class CharacterRagdoll : MonoBehaviour
         _limpTime = 0f;
         foreach (var p in _parts)
         {
+            // Start exactly where the bone is, not where physics last saw it.
+            p.rb.position = p.t.position;
+            p.rb.rotation = p.t.rotation;
             p.col.enabled = true;
             p.rb.isKinematic = false;
+            p.rb.interpolation = RigidbodyInterpolation.Interpolate;
             Vector3 r = p.t.position - pivot;
             float height = Mathf.Max(0f, Vector3.Dot(p.t.position - _hips.position, Vector3.up));
             p.rb.linearVelocity = carry + Vector3.Cross(omega, r) + dir * (fallShove * 0.3f * height);
+            p.rb.angularVelocity = omega;
+        }
+    }
+
+    /// <summary>Roll the limp body along <paramref name="velocity"/>, turning as one piece about the hips.</summary>
+    public void Roll(Vector3 velocity)
+    {
+        if (!_active) return;
+        SetStiff(false);
+        Vector3 omega = Vector3.Cross(Vector3.up, velocity.normalized) * 6f;
+        foreach (var p in _parts)
+        {
+            p.rb.linearVelocity = velocity + Vector3.up * 0.9f + Vector3.Cross(omega, p.t.position - _hips.position);
             p.rb.angularVelocity = omega;
         }
     }
@@ -315,6 +334,7 @@ public class CharacterRagdoll : MonoBehaviour
         for (int i = 0; i < _bones.Length; i++) { _capPos[i] = _bones[i].position; _capRot[i] = _bones[i].rotation; }
         foreach (var p in _parts)
         {
+            p.rb.interpolation = RigidbodyInterpolation.None;
             p.rb.isKinematic = true;
             p.col.enabled = false;
         }

@@ -8,7 +8,7 @@ This is the **what the game is and why** document. For build order, milestones a
 
 ## 1. Pitch
 
-**BarCrawl** is a first/third-person, physics-driven co-op party game for 1–4 players. Each night the crew is dropped into a procedurally generated city with its own theme, and has to hit as many bars as it can before last call. Every drink makes you drunker and harder to steer. Then everyone has to stumble home before sunrise: dodging cops, brawling, and dragging unconscious friends across the finish line. At home, you finish your bedtime routine, get scored, and carry buffs and scars into the next night of the crawl.
+**BarCrawl** is a first/third-person, physics-driven co-op party game for 1–4 players. Each night the crew is dropped into a procedurally generated city with its own theme, and has to hit as many bars as it can before last call. Every alcoholic drink builds traits and makes you harder to steer. Then everyone has to stumble home before sunrise: dodging cops, brawling, and dragging unconscious friends across the finish line. At home, you finish your bedtime routine, get scored, and carry buffs and scars into the next night of the crawl.
 
 Think of the structure of Lethal Company or R.E.P.O. (a new generated map each night, a quota that rises, get back before time runs out), but the "loot" is drinks and the hazard is your own legs.
 
@@ -35,21 +35,137 @@ Think of the structure of Lethal Company or R.E.P.O. (a new generated map each n
 
 Each **Crawl** = several nights that escalate in difficulty and reward. Each **Night** happens in a new generated city and has 4 phases:
 
-1. **Briefing** — tonight's city (theme), its bars and the **bar quota**. The taxi drops the crew at the **meeting bar**, a walk-in bar with a bartender: grab a drink (pregame) while the host gets everyone ready. Its drinks never count for the quota.
-2. **Run (the crawl)** — the clock starts at 22:00.
-   - **Hit bars.** Stand in a bar's doorway and order from the menu (Beer $5, Shot $4, Cocktail $9, Water $2). Each player starts the night with cash (base + more for a bigger quota), so money is a second budget next to your legs. Each player can have one alcoholic drink per bar; a bar counts towards the crew's quota once anyone has drunk there. Water sobers you up a little.
-   - **Last call (02:00).** Bars close. Now it's about getting home.
-   - **Sunrise (05:00).** Anyone not home by then "watched the sunrise" (scar) and the night ends.
+1. **Briefing** — tonight's city (theme), its bars and the **crew earnings target**. The taxi drops the crew at the **meeting bar**, a walk-in bar with a bartender: grab a drink (pregame) while the host gets everyone ready. Its drinks never count for the quota.
+2. **Run (the crawl)** — Start Run begins a 15-minute maximum at 22:00. The crew can finish early by getting everyone home. Briefing and results are untimed.
+   - **Hit bars.** Every bar is a real room of its own kind. Walk in, step up to the counter and order from its four drinks and two items (see *Bars* below). Each player starts the night with cash (base + more for a bigger quota), so money is a second budget next to your legs. Each player earns a payout for their first alcoholic order at each crawl bar. Water sobers you up a little.
+   - **Last call (02:00).** After 12 real minutes, bars close. The clock speeds up and the crew has three real minutes to get home. The HUD progress bar tracks real elapsed time.
+   - **Sunrise (05:00).** At 15 minutes the night ends and anyone still outside loses their haul.
    - Drunk movement is the core skill, and it gets harder with every bar: the early bars are easy to reach, the last ones are a stagger. Police, NPCs, hazards and events fire along the way.
 3. **Home** — finish the nightly routine (brush teeth, find bed, set alarm). Harder when more intoxicated, worth more.
-4. **Score** — bars hit vs quota, drinks per player, who made it home; carry-forwards generated, next city previewed.
+4. **Score** — crew earnings secured vs target, individual earnings banked or lost, lifetime earnings and the next wallet bonus.
 
-### Bar quota
-- Every night has a minimum number of bars for the crew (currently 3, 4, 5, 6, 8 over nights 1–5). There are always a few more bars in town than the quota, so the crew chooses which to skip.
-- Missing the quota gives the crew a scar ("Lightweight") and the crawl goes on: **never a game over**. Extra bars add score.
-- The tension is greed vs. getting home: one more bar means you're drunker and further from home when last call hits.
+### Bars
 
-Carry-forwards persist within a crawl as **buffs** (helpful) and **scars** (comedic consequences that add flavor, not walls).
+A new bar has to be worth the walk, so no two of the first eight in a city are alike. The seed deals the kinds, names, menus, goods and house nights.
+
+| Kind | House special | What it does | Behind the bar (two of these) |
+|---|---|---|---|
+| Tiki bar | Volcano Bowl | Eruption: Dodge in the air to slam down and floor everyone near you | Shoes, Sandwich, Dice |
+| Old pub | Old Ironside | Thick skin: hits shove you less than half as far, but still hurt | Sandwich, Jacket, Bat |
+| Lounge | Velvet Hammer | Hammer hands: punches hit 45% harder | Belt, Dice, Salts, Pistol |
+| Nightclub | Disco Fever | Fancy feet: dodge again almost at once, and further | Shoes, Salts, Belt |
+| Biker bar | Road Rash | Freight train: a long sprint mows people down | Knuckles, Jacket, Bat, Rounds |
+| Arcade | Extra Life | Your next knockout doesn't happen: up with 50 HP, once | Dice, Shoes, Sandwich, Salts |
+| Cantina | El Luchador | Flying press: Dodge in the air into somebody | Knuckles, Sandwich, Belt |
+| Laboratory | Moon Juice | Low gravity | Salts, Pistol, Rounds, Dice |
+
+A special is only poured in its own kind of bar, and like any drink it replaces the move you had.
+
+**House nights.** Four in five bars have something on: *Happy hour* (drinks half price), *Big tipper* (your first drink earns $50 more), *Doubles* (every drink pours its traits twice) or *First one's free*. The blade sign, the welcome at the door and the menu say so, and after your first drink the barkeep tells you what's on at the nearest bar you haven't been to.
+
+**Goods.** One of each per bar for the whole crew, so who gets the jacket is a conversation. Sandwiches and rounds don't run out. They last until the night ends.
+
+| Item | Price | Effect |
+|---|---:|---|
+| Brass Knuckles | $14 | Punches hit 25% harder |
+| Leather Jacket | $14 | 35% less damage |
+| Running Shoes | $12 | Faster sprint, better stops and turns |
+| Smelling Salts | $10 | Next knockout: up again in about two seconds with full health |
+| Money Belt | $8 | Muggers find nothing |
+| Loaded Dice | $10 | Bad street rolls get a second throw |
+| Late-Night Sandwich | $7 | +60 health now, sober up a bit |
+| Box of Rounds | $9 | 12 spare pistol rounds |
+| Baseball Bat | $16 | Goes in your hands, and home with you |
+| Pistol | $26 | Six rounds |
+
+Your first drink at each new bar also puts a $12 tip in your wallet, so there is something to spend at the next one.
+
+The host checks range, stock and cash, takes the money and hands over the item. The room, menu and prices come from the seed on every machine. Only what has been sold and what each player carries is replicated, so late joiners find the same empty shelf. A leaving player's items go with them, and sold stock stays sold. A new night or city clears both. Use matching builds.
+
+### Crew earnings and extraction
+
+- Spend wallet cash on drinks. The first eligible order at a new bar earns $50 to carry, then $75, $100 and another $25 per additional stop. Each player has their own streak. A mixer costs $2 extra and adds $25 to that stop. The meeting bar, Water and Energy Drink never pay.
+- Use Tab and click Track Home to navigate back early. Track Bars resumes the crawl. Last call always points home. Crossing home before sunrise banks your haul once and locks further purchases. At sunrise, any earnings still outside are lost.
+- Each crew target equals the plain payouts from the configured stop count. Nights 1–5 use 3, 4, 5, 6 and 8 stops, yielding $225, $350, $500, $675 and $1,100. Multiple players can contribute at the same bar. Only banked money meets the goal. The live total includes money still at risk.
+- Meeting the target adds $5 to everyone's next starting wallet. Each $150 you personally bank in the current session adds $5 to future wallets, capped at $15 personal bonus. Missing the target still advances the night. Scars and bedtime tasks remain future work.
+- Lifetime earnings and discovered recipes persist on this device. They are records only. Wallet bonuses come from the current host session.
+
+### Street encounters
+
+The host first tries to place a different stop on each leg from the meeting door through the nearest unvisited bars up to the quota, then on the way home. The first planned street stop offers food, dice or a mystery can. The planner also aims to cover at least three quarters of sampled routes within nine metres. Short or obstructed streets can miss a stop. Players can take detours or skip encounters. Each stop resolves once for the whole crew until the next city. Street purchases use pocket cash and never count toward bar earnings.
+
+| Sign | What happens |
+|---|---|
+| Green NIGHT BITES | Press E or Y near the cart for a free slice. Recover balance and up to 20 percentage points of sobriety. This can switch off a buzz-dependent effect. |
+| Purple SIDE DEAL | Spend $3 with E or Y to replace your current mixer with the displayed Spark Dust or Jellybeans. Keep your drink move and trait levels. You need an existing mix and a different additive. |
+| Gold HIGH ROLLER | Bet $5 from your wallet on a single fair die. Rolls 1–3 pay nothing, 4–5 return $8 and 6 returns $14. Payouts include the stake. At Chaos 1 the average net change is zero. Higher jackpots reward staying out. |
+| Cyan MYSTERY FIZZ | Pay $4 for an equal chance at Pinball (IPA and Jellybeans), Roman Candle (Fireball and Spark Dust) or a bad can that knocks you down. Good cans apply the normal drink and replace the active move and mixer. |
+| Red RIVAL CREW | The pair give a warning within 11 m. Get within 5.5 m in clear sight and they pursue you. Take another street, run or fight. |
+
+### Crew chaos
+
+Every crawl starts at zero. The whole crew shares the meter below the clock. Gain 1 point every ten real seconds, 2 per alcoholic bar order, 3 per bet, mystery can or rival encounter, 4 per hand-cast Fireball and 6 per pistol shot including flaming rounds. Staggering or dropping pedestrians with punches or objects adds 4 more, at most once per player per second. Getting home locks you out of adding trouble. Leaving the session never takes points away.
+
+| Points | Level | Changes to unused stops |
+|---|---|---|
+| 0 | 1 · Low key | Standard street rules |
+| 20 | 2 · Buzzing | Six pays $20 |
+| 40 | 3 · Rowdy | Three rivals chase within 7.5 m. A fresh crew can appear on another block. |
+| 60 | 4 · Wild | Good mystery cans give two pours of traits with one drink’s intoxication. Bad cans remain a one-in-three risk. |
+| 80 | 5 · Mayhem | Six pays $28. Four rivals chase within 9 m. Another crew can appear. |
+
+Level effects stack. Rival warnings start 5.5 m beyond chase range. A quiet night reaches Wild at 04:00. Reaching Mayhem takes trouble.
+
+### Street fights
+
+Ordinary bystanders keep their existing reactions. Grumpy pedestrians and rival crews fight back. Each fighter has two limits. **Poise** is how much pressure they can take before a knockdown. It recovers after 1.8 seconds without a clean hit. **Resolve** lasts across knockdowns within a fight. Break it and the fighter retreats after getting up.
+
+| Fighter | Poise | Resolve | Pursuit |
+|---|---|---|---|
+| Grumpy pedestrian | 20 | 42 | 10 s / 12 m |
+| Friend who steps in | 17 | 30 | 12 s / 14 m |
+| Rival | 28 | 64 | 16 s / 17 m |
+| Mayhem enforcer, fourth crew member | 38 | 88 | 16 s / 17 m |
+
+A solid punch applies about 7.5 pressure. Punch pressure tops out at 12 before bonuses. Expect about three clean punches for most people, four for a rival and five or six for an enforcer. Weapons and projectiles can apply up to 22.4 before bonuses. At 62% of their poise limit, fighters get rocked. Their head snaps back, their upper body sways and they leave their guard down for a longer stagger. Crossing that threshold can interrupt a committed attack.
+
+A fighter can flinch through light follow-ups and keep punching. Rivals brace briefly after a stagger. Repeat the same swing into a raised guard and they can counter immediately. Change angles or bait them into a miss. A real punch makes a sound as the hand leaves, while a fake is silent. A late sidestep or backstep can beat their aim. A miss ends the combination. Hit during follow-through or the short retreat for 50% more pressure.
+
+**Reading a fight.** Opponents you fight show a plate over their head: HP, stun, the side they guard, and a red ring that closes until their punch lands. Your own HP sits beside the cash. A hit marker and damage number confirm every punch you land, and a red arrow points to whoever hit you.
+
+**Punching and blocking.** Press a fist button and whip your view across your opponent. The faster the whip, the harder the hit, up to about three times a plain click, and its direction decides the swing: across for a hook, down for an overhand, up for an uppercut. A click without a whip is only a poke. Sober, a whipped punch lands about a tenth of a second after the press and steps in to close a short gap. Whip away from someone and you miss. Alternate hands and directions on the same target and the third whipped hit is a finisher. Hold Block to cover your front. It slows you to 60% speed. Every hit drains the guard, and an empty guard breaks and leaves you open. Raise it just before the hit for a perfect block, which staggers the attacker. Drink makes all of this slower and less accurate: at wasted, punches take well over twice as long to land, hit about a fifth softer, sail wide with your sway, and the perfect-block timing gets tighter.
+
+**Moves.** What you are doing when you whip changes the punch. Each one has its own name on screen and carries on a combo.
+
+| Move | How | What it does |
+|---|---|---|
+| Superman punch | Jump, then press and whip down | Fly onto someone up to about 4 m away. The hardest punch. Miss and you stumble, or land on your face when wasted |
+| Dash punch | Dash, then press and whip | A heavy hit that carries the dash into them |
+| Counter | Dodge, then press and whip | No wind-up, and you spring straight back in |
+| Finisher | Third whipped hit in a row, switching hands | Hook, uppercut or overhand, by the direction of the last whip |
+| Slide kick | Sprint, then dodge | Slide in feet first, under any guard. A fresh person stumbles, a worn-down one goes over. Counts toward a combo. Miss when wasted and you stay on the floor |
+| Grab and throw | Hold Grab up close with empty hands, then press a fist and whip | They go the way you whipped, and knock over whoever is in the way. A click without a whip only pushes. Works on friends |
+
+Fighters have to be worn down (about two punches for a grumpy local, more for rivals) before a slide or a throw takes them off their feet, and a fresh one shakes off your grip after a second and a half. Ordinary bystanders do go down from one good throw.
+
+No single punch knocks a healthy person down. Drink makes every one weaker, and dashes and dives go where you sway.
+
+**Every weapon gets worse with drink.** You start the night steady. The effect comes on early, at about 40% after two or three drinks and 60% at half drunk. The pistol, bat, fireball, thrown props, haymaker and clinch shove all go where your hand is swaying, up to about 10 degrees or more off your view. The weapon shows the sway, so you can wait for it to cross the target. Shots, swings and reloads take up to 1.7 times as long, and the bat draws slower, swings slower and overshoots.
+
+Three clean strikes can floor a stationary player. Other rivals circle while one attacks, and overlap once there are three. Interrupt the attacker and the next one steps in about half a second later. Fighters can dodge wide swings, including a bat held back too long, and step in on a miss.
+
+**When it goes wrong.** A fight is meant to pull the whole crew in.
+
+- **Charges.** Give a fighter a run-up and they shout, plant their feet for 0.6 seconds and come at you flat out. It costs about 14 HP and puts you on the floor. They can barely steer, so sidestep late: they run past, trip or hit the wall. Kick them low or time a perfect block to stop them.
+- **Haymakers.** Now and then a fighter hauls back for the big one: a pink ring, a shout and about a second of warning. It goes straight through a block and floors you for about 15 HP. Hit them first and it never lands. Step out of the way and they stumble past, wide open. A perfect block works too. Hiding behind your arms brings more of them.
+- **Friends.** Hit one rival and the crew comes. Start on or floor anyone else and one to three people nearby may step in, more with three or more players or at Rowdy and above. They hit softer and lose their nerve sooner. Three or more against you surround you and don't take turns politely.
+- **No breather.** Falling over doesn't end a fight. They stand over you, and if you stay there somebody puts the boot in: a foot goes up for half a second, then about 9 HP, twice at most per fall. **Dodge rolls you away** and gets you up sooner.
+- **Hit back.** 60% of what a hit costs (35 HP at most) stays on your health bar in amber for a few seconds. Landing clean punches wins it back. Backing off loses it.
+- **Furious.** Beat somebody to half health and they may snap instead of fading: faster, less rest, more haymakers, until the fight ends. Enforcers always do.
+- **Nerve.** Put one down and another may run for it: arms up, weaving, usually falling over once. Enforcers never run. Drunk bystanders leave the same way.
+- **Pockets.** Get knocked out during the run and whoever is closest goes through your pockets. It takes them 2.4 seconds, so a friend can stop it. After that they have 40% of your cash ($5 to $40) and 40% of the bar earnings you haven't brought home ($150 at most), and run for 38 seconds, falling over now and then. Everyone sees where the thief is. One solid hit or a tackle puts them down and the money goes back to whoever lost it. You never get more than was taken, so fighting never pays.
+- **Get them up.** With a friend within 45 m a knockout lasts 10 seconds instead of 6. Hold **E** beside them for 1.4 seconds and they are on their feet, before the pockets are empty if you hurry.
+- **Trouble markers.** The crew sees who is outnumbered, out cold or being robbed, and how far away.
 
 ### Cities (themes)
 Each night is a different generated city, like Lethal Company's moons. A theme (`CityTheme` asset) sets the look and the rules of the layout: building heights and palette, lamp and neon colours, fog, how many parks and back alleys, parked cars, and the bar names. Later, themes also choose hazards, NPCs and bar specialties.
@@ -61,9 +177,15 @@ Each night is a different generated city, like Lethal Company's moons. A theme (
 | **College Town** | Low houses, more parks (the quad), cool white street lights. |
 | _Ideas_ | Ski village (ice), Vegas strip, festival grounds, old town with canals, suburbia. |
 
-**Layout:** a grid of blocks (4×4, roughly 175 m across) inside a ring road, closed in by boundary buildings. Blocks are rows of buildings (some split by a back alley) or a park. Bars are spread across the frontages; home is on the far side from the taxi drop-off. The host picks a seed and a theme; every client builds the same city from them.
+**Layout:** a grid of blocks (4×4, roughly 175 m across) inside a ring road, closed in by boundary buildings. Blocks are rows of buildings (some split by a back alley) or a park. Bars are spread across the frontages; home is on the far side from the taxi drop-off. The host picks a seed and a theme. Every client builds the same city from them. The crew starts on the sidewalk facing the meeting bar. The host assigns a free slot to each joining player and releases it on disconnect. Elevated trains turn around at marked stops above the ring road. Their motion follows the shared clock, so late joiners see the current trip without a separate train state.
 
 ---
+
+### Places and weather
+
+No two sides of a city are alike. One is a waterfront with a pier. The others are broken up by a petrol station, ball court, scrapyard, churchyard, container yard or food court. Some streets have no cars: a night market, a block party, roadworks, a leafy mews, a beer garden. Streets curve and buildings stand at their own angle and distance from the kerb. Street encounters happen in these places first, with a kind that fits (rivals on the court, dice on the pier, a dealer behind the chapel).
+
+The weather belongs to the night: wet, cold or dry, changing every couple of minutes (drizzle, rain, storm, snow, fog, wind). It is mood only and never changes grip or balance.
 
 ## 4. Drunk movement (the core mechanic)
 
@@ -91,6 +213,8 @@ Hits, shoves, collisions and hard landings all push the balance model, which is 
 | At zero | Stagger → knockdown (get back up) | **Unconscious** (stays down) |
 | Drunk modifier | Drunker = wobblier, knocked over more easily | Drunker = takes *less* damage ("liquid courage") but heals less |
 
+**Built so far:** 100 HP. Fighters' punches and cars cost HP. Friends knock you over but never cost you HP. At 0 you are out for 6 seconds and wake with 50. Water and energy drinks give back 30, street food 40, and a new night refills it. Being drunk cuts the damage you take by up to 30%. The rest of this section is the plan.
+
 - A knockdown deals a small HP hit; falling from height deals more. Hits on a downed player deal bonus damage, so protect your friends.
 
 ### Unconscious and team carry
@@ -107,7 +231,99 @@ Hits, shoves, collisions and hard landings all push the balance model, which is 
 
 ## 6. Substances
 
-Each substance sets a distinct drunk-movement profile (a `SubstanceProfile` feeding `DrunkPhysics`). With the bar-crawl loop, substances come from the bars: each bar has a specialty (a pub pours beer, a cocktail lounge spirits, and so on), so the order you crawl in shapes how you move. For now every drink just lowers sobriety by a fixed amount.
+### Current drink rules
+
+At any bar, point at the actual bottle, glass or item on the shelf and press LMB or LT. The prompt forecasts intoxication and the next unlock. E opens the menu with mixers: click, or press 1–4 for the drinks. Alcohol counts once per person per crawl bar. Energy Drink and Water never earn bar credit.
+
+Each vendor offers three drinks and Water. The meeting bar always serves Lager, Fireball Shot and Champagne. A crawl bar pours a strong one, an easy one and its house special, set by its kind (see *Bars* in §3). The most recent special gives you one move immediately, even below the mix threshold. Changing drinks replaces the move and keeps your trait points. Water clears the move.
+
+| Move | How to use it | Drinks |
+|---|---|---|
+| Fireball | Aim and press F / B / Circle instead of a haymaker. A fireball travels up to 18 m, hits the first obstacle, and knocks people or loose props away. Reload takes 2.5 s. | Fireball Shot |
+| Hops | Hold Jump to keep bouncing each time you land. | IPA |
+| Frozen slide | Dodge on the ground to skate several metres along the direction you chose. | Margarita |
+| Long jump | Sprint into a jump to carry extra horizontal speed off the ground. | Long Island |
+| Fairy wings | Hold Jump to keep climbing for the first 0.42 seconds of takeoff. | Absinthe |
+| Heavy drop | Jump and press Dodge to plummet straight down. A hard landing can throw you off balance. | Stout |
+| Double shot | Tap Jump twice more during a jump for two extra kicks upward. | Espresso Martini |
+| Air dash | After takeoff, press Dodge (Ctrl / RB) once to burst along movement input or forward from idle. Walls still block you. | Whiskey, Tequila |
+| Double jump | Press Jump again in the air for a second takeoff. This does not refresh a spent Superman punch. | Lager, Vodka, Rum, Energy Drink |
+| Glide | Hold Jump while descending to slow your fall. Release to drop. | Champagne, Gin |
+
+Each trait has four levels. A primary adds two points and a secondary adds one. Levels stay through the briefing and run. Each point contributes 10% of the full trait when sober, scaling up to 25% at full intoxication. Water reduces intoxication by six percentage points and takes one point from every trait. There is no timer.
+
+| Drink | Price | Intoxication change | Primary | Secondary |
+|---|---:|---:|---|---|
+| Lager | $5 | +8 | Fearless | Social |
+| IPA | $6 | +10 | Rowdy | Fearless |
+| Stout | $6 | +12 | Fearless | Wobbly |
+| Whiskey | $5 | +15 | Rowdy | Loose |
+| Fireball Shot | $6 | +16 | Wired | Fearless |
+| Tequila | $4 | +13 | Rowdy | Wired |
+| Vodka | $5 | +14 | Loose | Rowdy |
+| Rum | $5 | +12 | Loose | Social |
+| Gin | $6 | +11 | Social | Loose |
+| Champagne | $8 | +10 | Social | Wired |
+| Absinthe | $9 | +19 | Wobbly | Wired |
+| Margarita | $8 | +15 | Wobbly | Social |
+| Espresso Martini | $9 | +18 | Wired | Rowdy |
+| Long Island | $11 | +22 | All six +1 | — |
+| Energy Drink | $4 | 0 | Wired | — |
+| Volcano Bowl | $9 | +20 | Rowdy | Wobbly |
+| Old Ironside | $8 | +16 | Fearless | Rowdy |
+| Velvet Hammer | $10 | +17 | Loose | Rowdy |
+| Disco Fever | $8 | +14 | Social | Loose |
+| Road Rash | $8 | +18 | Fearless | Wired |
+| Extra Life | $10 | +13 | Wired | Social |
+| El Luchador | $9 | +17 | Rowdy | Fearless |
+| Moon Juice | $9 | +15 | Wobbly | Loose |
+| Water | $2 | −6 | All six −1 | — |
+
+| Trait | Advantage | Impairment |
+|---|---|---|
+| Rowdy | Punch and throw harder | Missed attacks pull you further forward |
+| Loose | Dodge and dash further | Braking takes longer |
+| Fearless | Take less knockback | Lose grip on hard turns |
+| Wired | Sprint faster | More frequent balance nudges |
+| Social | Stronger countersteering for you and nearby friends | Bigger balance nudges for the drinker |
+| Wobbly | Roll with incoming punches | Drift further with your lean |
+
+### Mixes
+
+At 40% intoxication or higher, every pair below activates when both traits reach two points. The effects modify existing actions automatically. Lose either requirement and the effect switches off. Crew bonuses include the drinker and allies within five metres. Overlapping copies of a crew bonus use the strongest one.
+
+| Mix | Requirements | Effect |
+|---|---|---|
+| Bar Fight Turbo | Rowdy + Wired | Alternating punches against the same target build more power |
+| Drunken Master | Rowdy + Loose | Circular windups add more power |
+| Freight Train | Fearless + Wired | More speed with run-up, stronger running bumps into players and worse braking |
+| Human Bowling Ball | Fearless + Wobbly | Longer ground dashes, stronger dashing bumps into players and a slower ragdoll recovery |
+| Parkour Disaster | Loose + Wired | 22% faster takeoff and 45% harder landing impulses |
+| Hold My Beer | Social + Fearless | Crew takes less knockback |
+| Everyone's My Mate | Social + Rowdy | Crew punches harder |
+| Boneless | Loose + Wobbly | Less incoming punch force and more lean drift |
+| Absolute Liability | Two points in all six | All eight mixes, extra speed and power, much larger balance nudges |
+
+Try Tequila, Espresso Martini and Vodka from sober. At 45% drunk, Rowdy 4, Wired 3 and Loose 2 unlock three mixes. Water brings you back to 39% and disables all three.
+
+### Multiplayer
+
+The owner aims Fireball through PlayerInputReader and requests a cast. The host checks the shooter, drink and cooldown, sweeps a sphere from the body, and resolves the first contact. The host handles pedestrians and prop damage. Player owners apply the hit using normal knockdown rules. Late joiners see the remaining flight and cooldown from the replicated launch and server clock. A shooter leaving removes the projectile. Switching drinks leaves a launched shot in flight and does not skip the cooldown. A fresh build resets both.
+
+The host checks the vendor list and validates the order, takes cash, updates a server-written DrinkMix on the player and sends the drink ID to the owner for sobriety and wobble. The active move travels with DrinkMix. The owner tracks extra jumps, wing time and airborne dodges locally. A fresh takeoff sets new allowances. A fall or teleport cancels them. Joining peers receive the current move and motion without replaying inputs. Disconnect drops both. The owner simulates movement, hands and incoming reactions. Existing pose, velocity, dash phase and direction, sobriety and hit messages carry outcomes. The victim evaluates player bumps from replicated motion. Crew effects use current positions and replicated levels. Late joiners receive existing mixes and start with an empty one. Removing a player drops the mix and its aura. A fresh night or reroll resets the build. All clients need the same game version because the drink IDs and network state changed.
+
+### Fictional mixers
+
+At a crawl bar's counter, press E, then F / B or click Mixer before ordering to cycle Plain, Spark Dust and Jellybeans. A first purchase reveals that pairing. Future menus remember it. The next order replaces the mixer. These are immediate effects with no timer.
+
+| Mixer | Base effect | Special pairings |
+|---|---|---|
+| Spark Dust | Faster sprint, weaker brakes and turns | Roman Candle brings Fireball reload to 1.3 s. Rocket Dash doubles dash range. Frozen Margarita slides twice as far and is difficult to stop. |
+| Jellybeans | Bounce once on landing after a jump | Pinball gives IPA higher hops. Stout forces a strong rebound after its heavy drop. |
+
+### Future substances and venue specialties
+
+Delayed effects and specialized vendors remain design targets.
 
 - **Beer** — slow, durable, mild sway. Beginner-friendly.
 - **Spirits** — fast intoxication peak, deep crash, erratic bursts.
@@ -128,26 +344,71 @@ Defined in `Assets/Input/BarCrawlControls.inputactions` (rebindable; keyboard/mo
 |---|---|---|
 | Move | WASD / arrows | Left stick |
 | Look | Mouse | Right stick |
-| Sprint | Left Shift | L3 or LB |
+| Sprint | Left Shift | L3 |
+| Short ground dash along movement, forward at rest | Double-tap Left Shift | Double-tap L3 |
 | Jump (standing or running jump, by speed) | Space | A / Cross |
-| Left fist (hold and drag to swing) | Left mouse | LT / L2 |
-| Right fist (hold and drag to swing) | Right mouse | RT / R2 |
+| Left punch (press and whip your view). Hold still first to swing the hand yourself | Left mouse | LT / L2 |
+| Right punch (press and whip your view). Hold still first to swing the hand yourself | Right mouse | RT / R2 |
+| Block (hold). Raise it just before a hit for a perfect block | Q | LB / L1 |
 | Focus opponent (toggle with a fist raised) | G | D-pad down |
 | Dodge in movement direction, backstep at rest | Left Ctrl | RB / R1 |
-| Haymaker (slow, heavy punch) | F | B / Circle |
+| Haymaker or equipped Fireball | F | B / Circle |
 | Grab a prop with hands down, either fist button throws it | Hold R | Hold X / Square |
 | Clinch a nearby opponent with a fist raised | Hold R | Hold X / Square |
+| Grab a person with hands down, then press a fist and whip to throw | Hold R | Hold X / Square |
+| Slide kick, while sprinting | Left Ctrl | RB / R1 |
 | Shove from the clinch | F | B / Circle |
 | Interact (order at a bar / the bartender, close the menu) | E | Y / Triangle |
+| Take nearest weapon or drop current one outside menus | 3 | D-pad right |
+| Swing bat or fire pistol | Either mouse button | Either trigger |
+| Reload pistol | R | X / Square |
+| Fireball shot with pistol and Fireball equipped | F | B / Circle |
 | Menu items | 1–4 | D-pad left / down / right |
 | First / third person | V | R3 |
 | Free the cursor (UI) | Tab | Select / View |
-| Ping | Middle mouse or Q | D-pad up |
+| Ping | Middle mouse | D-pad up |
 | _Debug: sobriety −/+_ | `[` / `]` | — |
 
 Jump, punch and haymaker are wired (`PlayerCombat`; hits knock the victim's balance and play a hit reaction; a drunk whiff lurches you forward). Ping works. Interact orders drinks. Grab picks up loose props (bottles, planks, pipes, cones, crates, chairs, stools) R.E.P.O.-style: they hang on a springy grip you whip around with the camera; either fist button throws. A hard enough hit knocks the victim down limp; props break.
 
 ---
+
+### Current weapons
+
+One shared pistol on a cyan stand and one maple bat on an orange stand appear outside the meeting bar each night. Walk to the desired stand and press 3 or D-pad right. Press again to drop it after recovery. Another player can pick it up with the remaining rounds. The holder gives up fists, prop handling and clinches while equipped. Use the weapon outdoors and aim with the centre dot. Aiming at an order on the shelf reserves the click for shopping.
+
+- Tap LMB / LT to swing the bat from the right, RMB / RT from the left. For more control, hold the button and drag across with the mouse or right stick. On a wide draw the barrel lifts beside your shoulder and comes back down as you swing through the middle. Move up or down to change height. You can stop short, reverse or whip through the middle. Release without a sideways drag for a quick swing. The bat rebounds on the first contact, including walls and teammates. A slow push does no damage. A fast hit near the tip carries more force than one by the grip. Running forward and Rowdy increase knockback. A running miss throws the attacker off balance. The next swing needs at least 0.46 seconds from the start and the bat back at rest.
+- The pistol has a six-round magazine, a 32 m range and 0.42 seconds between shots. Solid cover stops rounds. Gunfire alerts nearby pedestrians up to 23 m away. Recoil pushes harder at high intoxication. Shots and swings use the existing balance, ragdoll and prop damage systems.
+- With Fireball active, press F / B to spend one pistol round on the travelling fireball instead of an ordinary shot. This uses both cooldowns. Spark Dust shortens the Fireball cooldown to 1.3 seconds. With the bat or an empty pistol, drop it to cast by hand.
+- Carry a pistol near a cyan cartridge box outside every other crawl bar to collect six spare rounds, up to 18. Each box is shared and single-use. Press R or X to refill the magazine from reserves in 1.15 seconds. Reloading blocks shots and drops. Being knocked down interrupts it. Both ammunition counts travel with the pistol.
+- Reach home before sunrise to store your equipped bat or pistol, even on a zero-earnings run. Select the locker button during briefing to cycle between empty hands, a bat and the most recently saved pistol. Starting empty keeps everything safe. A street weapon takes priority over a selection. The chosen weapon leaves storage at run start and must make it home again. Lockers persist on the same host.
+
+### Proposed weapon progression
+
+At the last bar, a teammate goes down outside. You have a pistol, one round and a full haul. Do you fire to buy time, risk drawing another group, or drop the gun to get your friend moving? Test that decision before building a large arsenal.
+
+Compare the bat and pistol alongside the existing throwable bottle.
+
+| Choice | Advantage | Risk on the way home |
+|---|---|---|
+| Empty hands | Clinch, shove or grab something immediately | Close contact |
+| Bottle | Fast throw, easy to replace | Breaks on impact |
+| Bat | Sweep several people away from a doorway | A wide swing can clip a friend. A miss pulls you off balance. |
+| Pistol | Interrupt a threat across the street | Limited rounds. Gunfire alerts nearby groups and makes the return trip harder. |
+
+**Crawl economy.** Try one carried weapon per player. Find weapons during the night or spend wallet cash that could buy a drink. A weapon carried home becomes a choice for a future loadout. A dropped weapon remains in the street. Missing sunrise loses the carried weapon along with unsecured earnings. Keep the crew payout tied to venue objectives so fighting pedestrians never becomes the best way to earn money.
+
+**Build choices.** Strength helps recover from heavy swings. Handling shortens the time to settle after a shot. Neither removes intoxication. Give upgrades a tradeoff and let a sober rookie contribute. Rowdy already raises throw speed. Try these pairings next.
+
+| Pairing | Benefit | Complication |
+|---|---|---|
+| Whiskey, Spark Dust and bat | A running swing sends a crowd sprawling | A miss carries you several steps past the target |
+| Stout, Jellybeans and bat | A heavy landing clears space around a teammate | The rebound can take you out of rescue range |
+| Fireball, Spark Dust and pistol | Add a splash effect to the current Fireball shot | Uses one round, shares the ability cooldown and draws extra attention |
+
+**Controls and authority.** Keep grabbed props distinct from equipped weapons. Route actions through PlayerInputReader. Ordering, throwing, clinching, casting and firing must never consume the same press twice. Keep the owner's aim and swing responsive. The host checks possession, ammunition, recovery, collisions and shared outcomes. Victim owners apply knockback. Replicate current holder, remaining rounds, condition and cooldown to late joiners. Drop carried gear once on disconnect. Commit extraction once at home.
+
+**First playtest.** Compare the same rescue with bare hands, bat and pistol in both views. Check that a wall blocks a shot, an ally can interrupt a swing, and the noise changes the route home. Repeat with a joining client and a disconnect during pickup. If everyone always takes the gun, revisit noise and scarcity before raising enemy health.
 
 ## 8. Look and feel
 

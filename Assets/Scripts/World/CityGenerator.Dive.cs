@@ -2,53 +2,154 @@ using UnityEngine;
 
 public partial class CityGenerator
 {
-    internal Material PintMaterial { get; private set; }
+    internal Material PintMaterial { get => _pint ? _pint : _pint = Mat(new Color(.86f,.39f,.075f),.78f,new Color(.19f,.055f,.008f)); private set => _pint = value; }
+    Material _pint;
 
     void BuildDrinkShelf(Transform row, float x, float z)
     {
         var shelf = new GameObject("Drink shelf").AddComponent<DiveDrinkShelf>();
         shelf.transform.SetParent(row,false);
-        shelf.transform.localPosition = new Vector3(x,2.36f,z);
+        shelf.transform.localPosition = new Vector3(x,2.21f,z);
         DrinkShelf = shelf;
 
         var walnut = Mat(new(.27f,.14f,.075f),.35f);
         var dark = Mat(new(.065f,.045f,.035f),.25f);
-        var brass = Mat(new(.48f,.30f,.13f),.35f);
+        var glass = Mat(new(.65f,.9f,1f),.84f,new(.34f,.63f,.76f));
+        var cream = Mat(new(1f,.93f,.74f),.32f,new(.86f,.72f,.46f));
         var normal = Mat(new(.10f,.075f,.047f),.28f);
         var selected = Mat(new(.14f,.37f,.25f),.32f,new(.09f,.24f,.14f));
-        var pedestal = shelf.transform;
-        Box("Shelf backing",pedestal,new(0,.04f,-.10f),new(2.30f,.63f,.08f),dark,false);
-        Box("Shelf ledge",pedestal,new(0,-.105f,-.01f),new(2.31f,.07f,.30f),walnut,false);
-
-        for (int i = 0; i < Drinks.Menu.Length; i++)
+        var frame = shelf.transform;
+        Box("Back bar",frame,new(0,-.68f,-.18f),new(4.19f,2.97f,.17f),dark,false);
+        foreach (int side in new[]{-1,1})
+            Box("Stile",frame,new(2.055f*side,-.60f,0),new(.10f,2.99f,.30f),walnut,false);
+        Box("Cornice",frame,new(0,.89f,0),new(4.26f,.085f,.36f),walnut,false);
+        Box("Cabinet",frame,new(0,-1.47f,0),new(4.0f,1.30f,.30f),walnut,false);
+        for (int i=-2;i<=2;i++)
+            Box("Cabinet panel",frame,new(.79f*i,-1.45f,.16f),new(.736f,1.10f,.03f),dark,false);
+        Transform pedestal = null;
+        for (int i = 0; i < Drinks.Shelf.Length; i++)
         {
+            if (i == 0 || DiveDrinkShelf.Level(i) != DiveDrinkShelf.Level(i-1))
+            {
+                pedestal = new GameObject("Bottle rail").transform;
+                pedestal.SetParent(frame,false);
+                pedestal.localPosition = Vector3.up * DiveDrinkShelf.Level(i);
+                Box("Ledge",pedestal,new(0,-.10f,0),new(4.02f,.06f,.34f),walnut,false);
+                Box("Trim",pedestal,new(0,-.078f,.17f),new(4.0f,.012f,.015f),cream,false);
+            }
             float offset = DiveDrinkShelf.Center(i);
-            var info = Drinks.Get(Drinks.Menu[i]);
-            var tile = Box("Price plaque",pedestal,new(offset,-.20f,.13f),new(.53f,.17f,.035f),normal,false);
+            var info = Drinks.Get(Drinks.Shelf[i]);
+            var tile = Box("Price plaque",pedestal,new(offset,-.20f,.13f),new(.645f,.145f,.035f),normal,false);
             _static.Remove(tile); // Highlight changes the renderer material.
             shelf.SetPlaque(i,tile.GetComponent<Renderer>(),normal,selected);
-            var label = SignText(pedestal,$"{info.Name}  ${info.Price}",new(offset,-.20f,.152f),
-                new(.43f,.14f),new(1f,.76f,.46f));
+            var label = SignText(pedestal,$"{info.Label}  ${info.Price}",new(offset,-.20f,.152f),
+                new(.59f,.113f),new(1f,.76f,.46f));
             if (label)
             {
                 label.fontSharedMaterial = TMPro.TMP_Settings.defaultFontAsset.material;
                 label.color = new Color(1f,.82f,.57f);
             }
-            float width = i == 1 ? .096f : .158f;
-            float height = i == 1 ? .113f : .255f;
-            var drink = i switch
-            {
-                0 => Mat(new(.8f,.38f,.08f),.56f,new(.22f,.08f,.013f)),
-                1 => Mat(new(.56f,.24f,.10f),.56f,new(.20f,.07f,.02f)),
-                2 => Mat(new(.70f,.18f,.26f),.56f,new(.19f,.035f,.065f)),
-                _ => Mat(new(.30f,.63f,.69f),.58f,new(.058f,.19f,.23f))
-            };
-            Prim(PrimitiveType.Cylinder,info.Name,pedestal,new(offset,-.07f+height*.5f,.025f),
-                new(width,height*.5f,width),drink,false);
-            Prim(PrimitiveType.Cylinder,"Rim",pedestal,new(offset,-.07f+height,.025f),
-                new(width+.012f,.009f,width+.012f),i == 0 ? Mat(new(.89f,.77f,.49f),.27f) : brass,false);
-            if (i == 2)
-                Box("Cocktail straw",pedestal,new(offset+.034f,.218f,.05f),new(.012f,.115f,.012f),brass,false);
+            BuildShelfGlass(pedestal, offset, Drinks.Shelf[i], glass, cream);
+        }
+    }
+
+    // Exaggerated profiles for the view across the bar. Dimensions in metres from the ledge.
+    void BuildShelfGlass(Transform shelf, float x, DrinkType drink, Material glass, Material cream)
+    {
+        Vector3 At(float dx, float y, float z = 0) => new(x+dx, y-.07f, .045f+z);
+        void Band(float bottom, float top, float width, Material mat) =>
+            Prim(PrimitiveType.Cylinder, drink.ToString(), shelf, At(0,(bottom+top)*.5f),
+                new(width,(top-bottom)*.5f,width),mat,false);
+        void Glint(float dx,float y,float z,float height) =>
+            Box("Reflection",shelf,At(dx,y,z),new(.014f,height,.009f),glass,false);
+
+        switch (drink)
+        {
+            case DrinkType.Lager:
+            case DrinkType.IPA:
+            case DrinkType.Stout:
+                var gold = Mat(new(.95f,.47f,.05f),.68f,new(.58f,.18f,.012f));
+                if (drink == DrinkType.Stout) gold = Mat(new(.19f,.06f,.03f),.62f,new(.07f,.015f,.006f));
+                if (drink == DrinkType.IPA) gold = Mat(new(.87f,.27f,.03f),.62f,new(.48f,.06f,.005f));
+                Band(0,.026f,.20f,glass);
+                Band(.026f,.25f,.19f,gold);
+                Glint(.055f,.134f,.078f,.16f);
+                foreach (float y in new[]{.06f,.205f})
+                    Box("Handle",shelf,At(-.128f,y),new(.095f,.027f,.034f),cream,false);
+                Box("Grip",shelf,At(-.167f,.133f),new(.028f,.16f,.034f),cream,false);
+                Band(.245f,.289f,.21f,cream);
+                for (int i=-1;i<=1;i++)
+                    Prim(PrimitiveType.Sphere,"Foam",shelf,At(i*.057f,.285f,.016f),
+                        new(.102f,i == 0 ? .085f : .06f,.13f),cream,false);
+                break;
+            case DrinkType.Tequila:
+                var fire = Mat(new(.94f,.15f,.035f),.68f,new(.68f,.045f,.008f));
+                Band(0,.036f,.125f,glass);
+                Band(.036f,.094f,.134f,fire);
+                Band(.094f,.151f,.15f,fire);
+                Band(.151f,.165f,.16f,cream);
+                Glint(.035f,.12f,.067f,.045f);
+                break;
+            case DrinkType.Margarita:
+            case DrinkType.EspressoMartini:
+                var pink = Mat(new(.94f,.065f,.28f),.6f,new(.65f,.015f,.14f));
+                if (drink == DrinkType.EspressoMartini) pink = Mat(new(.23f,.08f,.04f),.55f,new(.10f,.025f,.01f));
+                var lime = Mat(new(.58f,.92f,.12f),.3f,new(.32f,.58f,.03f));
+                Band(0,.015f,.16f,glass);
+                Band(.015f,.133f,.028f,glass);
+                for (int i=0;i<6;i++)
+                    Band(.12f+.022f*i,.143f+.022f*i,.068f+.038f*i,pink);
+                Band(.252f,.265f,.27f,glass);
+                if (drink == DrinkType.EspressoMartini) { Band(.256f,.282f,.26f,cream); break; }
+                Prim(PrimitiveType.Cylinder,"Lime wheel",shelf,At(-.11f,.274f,.027f),
+                    new(.098f,.012f,.098f),lime,false,Quaternion.Euler(90,0,0));
+                Prim(PrimitiveType.Cube,"Straw",shelf,At(.083f,.287f),new(.014f,.131f,.014f),
+                    cream,false,Quaternion.Euler(0,0,-25));
+                break;
+            case DrinkType.EnergyDrink:
+                var red = Mat(new(.86f,.03f,.08f),.6f,new(.45f,.01f,.02f));
+                Band(0,.27f,.138f,red);
+                Band(.26f,.278f,.13f,glass);
+                for(int j=0;j<3;j++) Band(.05f+j*.06f,.073f+j*.06f,.145f,cream);
+                break;
+            case DrinkType.Water:
+                var blue = Mat(new(.08f,.63f,.85f),.72f,new(.015f,.28f,.52f));
+                Band(0,.02f,.158f,glass);
+                Band(.02f,.225f,.155f,blue);
+                Band(.083f,.159f,.16f,glass);
+                Band(.225f,.253f,.12f,blue);
+                Band(.253f,.315f,.07f,blue);
+                Band(.315f,.344f,.087f,cream);
+                break;
+            default:
+                var (hex,width,body) = drink switch
+                {
+                    DrinkType.Fireball => ("EF3816",.21f,.225f),
+                    DrinkType.Whiskey => ("C96718",.21f,.225f),
+                    DrinkType.Vodka => ("70B5F4",.13f,.265f),
+                    DrinkType.Rum => ("9B3524",.19f,.212f),
+                    DrinkType.Gin => ("27AC8E",.174f,.245f),
+                    DrinkType.Champagne => ("426830",.14f,.20f),
+                    DrinkType.Absinthe => ("82C51B",.165f,.21f),
+                    _ => ("E37832",.175f,.285f)
+                };
+                ColorUtility.TryParseHtmlString("#"+hex,out Color tint);
+                var bottle = Mat(tint,.72f,tint*.3f);
+                Band(0,body,width,bottle);
+                Glint(width*.31f,body*.74f,width*.39f,.066f);
+                if (drink == DrinkType.LongIsland)
+                {
+                    Band(body,body+.012f,width+.01f,cream);
+                    Prim(PrimitiveType.Cube,"Straw",shelf,At(.038f,.308f),new(.018f,.11f,.018f),
+                        glass,false,Quaternion.Euler(0,0,-22));
+                    break;
+                }
+                Band(body,body+.028f,width*.73f,bottle);
+                Band(body+.026f,.337f,width*.4f,bottle);
+                Band(.337f,.365f,width*.48f,cream);
+                Band(.055f,body*.63f,width+.004f,drink == DrinkType.Vodka ? glass : cream);
+                Band(.079f,.093f,width+.009f,bottle);
+                break;
         }
     }
 
@@ -127,7 +228,7 @@ public partial class CityGenerator
         Block("Exit",0,2.58f,-.42f,.68f,.218f,.06f,ink);
         Letter("EXIT",0,2.58f,-.461f,.54f,.17f,new(.21f,.83f,.5f),0);
         Block("Open",0,2.58f,.18f,1.04f,.217f,.064f,ink);
-        Letter("OPEN  •  21+",0,2.58f,.22f,.94f,.17f,new(.97f,.47f,.17f));
+        Letter("OPEN  \u2022  21+",0,2.58f,.22f,.94f,.17f,new(.97f,.47f,.17f));
         int bays = Mathf.RoundToInt(depth-.6f);
         float pitch = (depth-.6f)/bays;
         foreach(int side in new[]{-1,1})
@@ -167,10 +268,13 @@ public partial class CityGenerator
                 Letter(poolSide ? "POOL\nTUESDAYS" : "LIVE BLUES\nFRIDAYS",x-side*.08f,1.97f,-3.1f,.94f,1.07f,brass.color,side*90);
             }
         }
-        float offset = (half + .84f)*.5f, span = Mathf.Min(2.4f,half-1.05f);
-        Block("Neon backing",offset,2.46f,back+.05f,span,.74f,.095f,ink);
-        Letter("<i>THE DIVE</i>",offset,2.46f,back+.12f,span-.13f,.55f,new Color(.1f,.63f,.37f));
-        Block("Underline",offset,2.18f,back+.12f,span*.77f,.018f,.02f,mint);
+        float offset = (half + 2.11f)*.5f, span = Mathf.Clamp(half-2.3f,.6f,2.25f);
+        if (half > 3f)
+        {
+            Block("Neon backing",offset,2.46f,back+.05f,span,.74f,.095f,ink);
+            Letter("<i>THE DIVE</i>",offset,2.46f,back+.12f,span-.13f,.55f,new Color(.1f,.63f,.37f));
+            Block("Underline",offset,2.18f,back+.12f,span*.77f,.018f,.02f,mint);
+        }
         // Move the league board over the pool table, away from the bartender label.
         Block("Scoreboard",half-.055f,2.02f,mid,.105f,.98f,2.12f,finish("Walnut"));
         Block("Chalk",half-.12f,2.02f,mid,.04f,.87f,1.99f,ink);
@@ -211,33 +315,25 @@ public partial class CityGenerator
         if (width >= 6f)
         {
             float pool = half-1.25f;
-            Block("Billiards",pool,.73f,mid,1.32f,.23f,2.46f,dark,true);
-            Block("Baize",pool,.852f,mid,1.17f,.03f,2.31f,felt);
-            foreach (int side in new[]{-1,1})
+            bool table = KitAt(row,"Int_PPoolTable",new(cx+pool,.03f,mid),Quaternion.identity,Vector3.one,finish) || Kit("Int_PPoolTable") != null;
+            foreach (int side in new[]{-1,1}) PatronSpot(row,new(cx+pool,.03f,mid+side*1.72f),Vector3.back*side,200);
+            if (table) ColliderBox(row,new(cx+pool,.45f,mid),new(1.34f,.9f,2.5f));
+            else
             {
-                Block("Cushion",pool+.615f*side,.88f,mid,.1f,.095f,2.46f,oak);
-                Block("End rail",pool,.88f,mid+1.19f*side,1.18f,.095f,.1f,oak);
-                Block("Trestle",pool,.33f,mid+.83f*side,.99f,.63f,.19f,dark);
-                for (int k=-1;k<=1;k++)
-                    Block("Pocket",pool+.56f*side,.923f,mid+k*1.12f,.112f,.02f,.112f,ink);
-                PatronSpot(row,new(cx+pool,.03f,mid+side*1.72f),Vector3.back*side,200);
+                Block("Billiards",pool,.73f,mid,1.32f,.23f,2.46f,dark,true);
+                Block("Baize",pool,.852f,mid,1.17f,.03f,2.31f,felt);
             }
-            for(int i=0;i<7;i++)
-                Prim(PrimitiveType.Sphere,"Ball",row,new(cx+pool+.32f*Mathf.Sin(i*4),.899f,mid-.82f+.24f*i),
-                    Vector3.one*.066f, i==0?bulb:i==4?ink:i%2==0?brass:cherry,false);
             Block("Pool lamp",pool,2.33f,mid,.61f,.24f,1.72f,felt);
             Block("Pool diffuser",pool,2.202f,mid,.54f,.027f,1.63f,mint);
             for(int i=-1;i<=1;i+=2) Block("Chain",pool,2.76f,mid+i*.55f,.018f,.84f,.018f,iron);
 
             float j = -half+.37f;
-            Block("Jukebox",j,.85f,mid,.61f,1.65f,1.14f,dark,true);
-            Block("Grille",j+.31f,.83f,mid,.05f,1.44f,.96f,ink);
-            for(int i=-3;i<=3;i++) Block("Slat",j+.35f,.62f,mid+i*.11f,.03f,.76f,.028f,brass);
-            for(int i=-1;i<=1;i+=2) Block("Tube",j+.35f,.87f,mid+i*.51f,.068f,1.49f,.06f,cherry);
-            Block("Song list",j+.35f,1.32f,mid,.04f,.34f,.84f,amber);
-            Block("Marquee",j+.32f,1.68f,mid,.08f,.19f,1.1f,iron);
-            Letter("HI • FI",j+.37f,1.68f,mid,.77f,.16f,new Color(.32f,.73f,.59f),-90f);
-            Block("Selector",j+.385f,1.07f,mid,.05f,.04f,.81f,mint);
+            if (Kit("Int_PJukebox") != null)
+            {
+                KitAt(row,"Int_PJukebox",new(cx+j,.03f,mid),Quaternion.Euler(0,90,0),Vector3.one*1.08f,finish);
+                ColliderBox(row,new(cx+j,.85f,mid),new(.61f,1.65f,1.0f));
+            }
+            else Block("Jukebox",j,.85f,mid,.61f,1.65f,1.14f,dark,true);
             float dance = cx-half+1.46f;
             PatronSpot(row,new(dance,.03f,mid+.81f),new(.36f,0,-1),201);
             PatronSpot(row,new(dance,.03f,mid-.87f),new(.34f,0,1),201);
@@ -253,6 +349,7 @@ public partial class CityGenerator
                 PatronSpot(row,new(x,.03f,mid-.75f),Vector3.forward,side>0 ? 201 : 200);
             }
         }
+        FillDive(row,cx,half,depth,bar,back,mid,Mathf.Clamp(width-1.6f,2f,5.6f),finish);
         // Short-range, unshadowed lights go through the existing nearest-light budget.
         PointLight(row,"CounterLight",new(cx,2.12f,bar+.30f),new(1,.69f,.43f),3.2f,4.2f);
         PointLight(row,"Tap bounce",new(cx-1.32f,1.78f,bar+1.76f),new(1,.72f,.44f),1.55f,3.6f);

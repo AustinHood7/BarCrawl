@@ -33,6 +33,8 @@ public partial class CityGenerator : MonoBehaviour
 
     public CityTheme Theme { get; private set; }
     public int Seed { get; private set; }
+    /// <summary>The current city's root, or null.</summary>
+    public Transform CityRoot => _root;
     public IReadOnlyList<Transform> SpawnPoints => _spawns;
     public IReadOnlyList<BarVenue> Bars => _bars;
     public Transform Home { get; private set; }
@@ -65,6 +67,7 @@ public partial class CityGenerator : MonoBehaviour
         public int floors, frontFloors; // frontFloors < floors when the top steps back
         public WinStyle style;
         public Material wall, trim;
+        public Transform interior;     // a crawl bar's furniture: same place as the row, culled on its own
         public GameObject lowerWall;   // the ground-to-frontTop block (the meeting bar hollows it out)
         public float frontTop;
         public float doorX = float.NaN; // row-local x of the door, if any
@@ -190,6 +193,13 @@ public partial class CityGenerator : MonoBehaviour
         blocksZ = Theme.grid.y > 0 ? Mathf.Clamp(Theme.grid.y, 2, 7) : defaultBlocksZ;
 
         _root = new GameObject($"City ({Theme.displayName}, seed {seed})").transform;
+        // An interrupted editor preview must never serialize another city's buildings.
+        if (!Application.isPlaying)
+        {
+            _root.gameObject.hideFlags = HideFlags.DontSaveInEditor | HideFlags.DontSaveInBuild;
+            if ((gameObject.hideFlags & HideFlags.DontSaveInEditor) != 0)
+                _root.SetParent(transform, false);
+        }
         _root.position = origin;
 
         HideSceneStreet(true);
@@ -207,15 +217,14 @@ public partial class CityGenerator : MonoBehaviour
 
         // ── ground: one road slab, sidewalk slabs on top ──
         var ground = Group("Ground");
-        Vector2 roadSize = new Vector2(maxX + 2f * (edge + boundaryDepth), maxZ + 2f * (edge + boundaryDepth));
-        BoxMinMax("Road", ground, -edge - boundaryDepth, maxX + edge + boundaryDepth, -0.3f, 0f, -edge - boundaryDepth, maxZ + edge + boundaryDepth,
+        Vector2 roadSize = new Vector2(maxX + 2f * (edge + 1f), maxZ + 2f * (edge + 1f));
+        BoxMinMax("Road", ground, -edge - 1f, maxX + edge + 1f, -0.3f, 0f, -edge - 1f, maxZ + edge + 1f,
                   CityLook.WetRoad(Theme.roadColor, Theme, roadSize));   // damp asphalt + puddles
         Material walk = Mat(Theme.sidewalkColor, 0.35f);
-        BoxMinMax("BoundaryWalk_S", ground, -edge, maxX + edge, 0f, sidewalkHeight, -edge, -HalfRoad, walk);
-        BoxMinMax("BoundaryWalk_N", ground, -edge, maxX + edge, 0f, sidewalkHeight, maxZ + HalfRoad, maxZ + edge, walk);
-        BoxMinMax("BoundaryWalk_W", ground, -edge, -HalfRoad, 0f, sidewalkHeight, -HalfRoad, maxZ + HalfRoad, walk);
-        BoxMinMax("BoundaryWalk_E", ground, maxX + HalfRoad, maxX + edge, 0f, sidewalkHeight, -HalfRoad, maxZ + HalfRoad, walk);
-        LaneMarkings(ground, maxX, maxZ);
+        BoxMinMax("BoundaryWalk_S", ground, -edge, maxX + edge, 0f, sidewalkHeight, -edge - 4f, -HalfRoad, walk);
+        BoxMinMax("BoundaryWalk_N", ground, -edge, maxX + edge, 0f, sidewalkHeight, maxZ + HalfRoad, maxZ + edge + 4f, walk);
+        BoxMinMax("BoundaryWalk_W", ground, -edge - 4f, -HalfRoad, 0f, sidewalkHeight, -HalfRoad, maxZ + HalfRoad, walk);
+        BoxMinMax("BoundaryWalk_E", ground, maxX + HalfRoad, maxX + edge + 4f, 0f, sidewalkHeight, -HalfRoad, maxZ + HalfRoad, walk);
 
         // ── taxi drop-off: on the ring road, looking down an inner street ──
         int spawnSide = _rng.Next(4);
@@ -224,6 +233,8 @@ public partial class CityGenerator : MonoBehaviour
         // ── blocks ──
         var blocks = Group("Blocks");
         DecideBlockKinds(lmX, lmZ);
+        PlanAreas(spawnSide, spawnCenter, maxX, maxZ);
+        LaneMarkings(ground, maxX, maxZ);
         bool firstPark = true;
         for (int bx = 0; bx < blocksX; bx++)
         for (int bz = 0; bz < blocksZ; bz++)
@@ -252,7 +263,7 @@ public partial class CityGenerator : MonoBehaviour
 
         // ── boundary buildings facing in ──
         var boundary = Group("Boundary");
-        for (int side = 0; side < 4; side++) BuildBoundary(boundary, side, maxX, maxZ, edge);
+        for (int side = 0; side < 4; side++) if (side != _waterSide) BuildBoundary(boundary, side, maxX, maxZ, edge);
 
         // ── meeting bar: the building right by the taxi drop-off ──
         _meetingLot = PickMeeting(spawnCenter);
@@ -284,6 +295,24 @@ public partial class CityGenerator : MonoBehaviour
             if (_rng.NextDouble() < Theme.fireEscapeChance && !screens.Contains(lot) && lot != home && lot != _meetingLot && !barLots.Contains(lot) && !lot.style.modern && !lot.protrudes && lot.frontFloors >= 4 && lot.w >= 5f)
                 FireEscape(lot);
 
+        BuildSupports();
+        // Lamps are laid out before doors are chosen. Move only the conflicting
+        // poles, keeping the original occupancy for seeded street prop draws.
+        foreach (var lamp in _lamps)
+        {
+            Vector3 side = Vector3.Cross(Vector3.up,lamp.normal);
+            for (int k=0; k<=6; k++)
+            {
+                var p = lamp.at + side * ((k+1)/2 * (k%2==0 ? -.75f : .75f));
+                if (!ApproachClear(p) || _occupied.Exists(o => o != _root.TransformPoint(lamp.at)
+                    && (o-_root.TransformPoint(p)).sqrMagnitude < 1.1f)) continue;
+                StreetLamp(lamp.parent,p,lamp.normal);
+                _layoutOccupied.Add(_root.TransformPoint(p));
+                break;
+            }
+        }
+        BuildAreas();
+
         // ── street props ──
         var props = Group("StreetProps");
         Taxi(props, spawnCenter, inward);
@@ -301,7 +330,7 @@ public partial class CityGenerator : MonoBehaviour
         {
             var t = new GameObject($"Spawn_{i}").transform;
             t.SetParent(spawnGroup, false);
-            if (MeetingDoor && MeetingBarName == "THE DIVE")
+            if (MeetingDoor)
             {
                 // MeetingDoor is 1.2 m outside the facade. Stay on the 3 m sidewalk,
                 // behind the regulars, with slot zero directly opposite the opening.
@@ -316,16 +345,21 @@ public partial class CityGenerator : MonoBehaviour
             if (face.sqrMagnitude < 0.01f) face = inward;
             t.localRotation = Quaternion.LookRotation(face); // spawnGroup sits at the root's frame
             _spawns.Add(t);
+            _layoutOccupied.Add(t.position - Vector3.up * 1.05f);
         }
 
-        WorldBounds = new Bounds(origin + new Vector3(maxX * 0.5f, 5f, maxZ * 0.5f), new Vector3(maxX + 2f * edge, 10f, maxZ + 2f * edge));
+        WorldBounds = new Bounds(origin + new Vector3(maxX * 0.5f, 5f, maxZ * 0.5f), new Vector3(maxX + 2f * edge + 16f, 10f, maxZ + 2f * edge + 16f));
         if (Application.isPlaying)
         {
             ApplyAtmosphere();
             CityLook.AddGrade(_root, Theme);   // bloom + colour grade for this neighbourhood
         }
-        FlushBatches();
+        // Everything so far stands on the straight plan. Dress it, then bend it.
+        PlanWarp(home, barLots);
         RaiseLayout(spawnCenter, inward, home, barLots);
+        BendCity();
+        PlaceRoomLamps();
+        FlushBatches();
         if (Application.isPlaying)
         {
             if (_static.Count > 0)
@@ -338,6 +372,7 @@ public partial class CityGenerator : MonoBehaviour
                     var m = mf.sharedMesh;
                     if (m != null && m.name.StartsWith("Combined Mesh") && !_meshes.Contains(m)) _meshes.Add(m);
                 }
+                FreeBatchedSources();
             }
             CityLightCuller.RegisterAll(_root);   // only the nearest lamps stay on
         }
@@ -347,11 +382,33 @@ public partial class CityGenerator : MonoBehaviour
         Debug.Log("CityGenerator: " + LastReport);
     }
 
+    /// <summary>
+    /// Batching copied every merged wall and window mesh into the combined ones. Drop the originals, and the
+    /// processor-side copy of the combined ones: together about half of a city's mesh memory.
+    /// </summary>
+    void FreeBatchedSources()
+    {
+        var used = new HashSet<Mesh>();
+        foreach (var mf in _root.GetComponentsInChildren<MeshFilter>(true)) if (mf.sharedMesh != null) used.Add(mf.sharedMesh);
+        foreach (var mc in _root.GetComponentsInChildren<MeshCollider>(true)) if (mc.sharedMesh != null) used.Add(mc.sharedMesh);
+        for (int i = _meshes.Count - 1; i >= 0; i--)
+        {
+            var m = _meshes[i];
+            if (m == null) { _meshes.RemoveAt(i); continue; }
+            if (used.Contains(m)) { if (m.name.StartsWith("Combined Mesh") && m.isReadable) m.UploadMeshData(true); continue; }
+            Destroy(m);
+            _meshes.RemoveAt(i);
+        }
+        _subCache.Clear();
+    }
+
     /// <summary>Removes the generated city and shows the hand-built street again.</summary>
     public void Clear()
     {
         if (_root != null)
         {
+            // Destroy is deferred. Remove old colliders before the next layout and spawn checks.
+            _root.gameObject.SetActive(false);
             if (Application.isPlaying) Destroy(_root.gameObject);
             else DestroyImmediate(_root.gameObject);
         }
@@ -363,6 +420,7 @@ public partial class CityGenerator : MonoBehaviour
         PintMaterial = null;
         _meetingLot = null;
         _glass.Clear();
+        _roomLamps.Clear(); _roomCount = 0;
         _subCache.Clear();
         _layoutBlocks.Clear();
         _layoutOccupied.Clear();
@@ -375,11 +433,16 @@ public partial class CityGenerator : MonoBehaviour
         _propModels.Clear();
         _ownCollision.Clear();
         _occupied.Clear();
+        _lamps.Clear();
+        _gaps.Clear(); _closed.Clear(); _closedKinds.Clear(); _open.Clear(); _areas.Clear(); _backLots.Clear(); _rows.Clear(); _towers.Clear();
+        _waterSide = -1; _nooks = 0; _areaGroup = null; Warp = null;
+        _supports.Clear();
         _batches.Clear();
         foreach (var m in _meshes) if (m != null) { if (Application.isPlaying) Destroy(m); else DestroyImmediate(m); }
         _meshes.Clear();
         foreach (var m in _mats.Values) if (m != null) { if (Application.isPlaying) Destroy(m); else DestroyImmediate(m); }
         _mats.Clear();
+        _worn.Clear();
         if (_textGlow != null) { if (Application.isPlaying) Destroy(_textGlow); else DestroyImmediate(_textGlow); }
         _textGlow = null;
         HideSceneStreet(false);
@@ -395,6 +458,15 @@ public partial class CityGenerator : MonoBehaviour
                     var go = GameObject.Find(n);
                     if (go != null && go.transform.parent == null) _hidden.Add(go);
                 }
+            // Older preview failures could leave a complete city in the scene. Only hide
+            // matching legacy roots during play, never edit or delete the saved scene.
+            if (Application.isPlaying)
+                foreach (var old in _root.gameObject.scene.GetRootGameObjects())
+                    if (old.activeSelf && old.transform != _root &&
+                        old.name.StartsWith("City (", System.StringComparison.Ordinal) &&
+                        old.transform.Find("Blocks") && old.transform.Find("Boundary") &&
+                        old.transform.Find("SpawnPoints/Spawn_0"))
+                        _hidden.Add(old);
             foreach (var go in _hidden) if (go != null) go.SetActive(false);
         }
         else
@@ -432,7 +504,7 @@ public partial class CityGenerator : MonoBehaviour
         float depth = alley ? (across - alleyWidth) * 0.5f : across * 0.5f;
         Vector3 n1 = alongX ? Vector3.forward : Vector3.right;
         foreach (var n in new[] { n1, -n1 })
-            BuildRow(block, c + n * (across * 0.5f), n, len, depth, endWindows: true, backWindows: alley, boundary: false);
+            BuildRow(block, c + n * (across * 0.5f), n, len, depth, endWindows: true, backWindows: alley, boundary: false, GapsIn(-1, len, alley));
         Vector3 along = alongX ? Vector3.right : Vector3.forward;
         if (alley) BuildAlley(block, c, along, len);
         return (alley, along);
@@ -440,19 +512,12 @@ public partial class CityGenerator : MonoBehaviour
 
     void BuildBoundary(Transform parent, int side, float maxX, float maxZ, float edge)
     {
-        float lenX = maxX + 2f * edge, lenZ = maxZ + 2f * edge;
-        Vector3 mid = new Vector3(maxX * 0.5f, 0f, maxZ * 0.5f);
-        switch (side)
-        {
-            case 0: BuildRow(parent, new Vector3(-edge, 0f, mid.z), Vector3.right, lenZ, boundaryDepth, false, false, true); break;
-            case 1: BuildRow(parent, new Vector3(mid.x, 0f, -edge), Vector3.forward, lenX + 2f * boundaryDepth, boundaryDepth, false, false, true); break;
-            case 2: BuildRow(parent, new Vector3(maxX + edge, 0f, mid.z), Vector3.left, lenZ, boundaryDepth, false, false, true); break;
-            default: BuildRow(parent, new Vector3(mid.x, 0f, maxZ + edge), Vector3.back, lenX + 2f * boundaryDepth, boundaryDepth, false, false, true); break;
-        }
+        RowFrame(side, maxX, maxZ, edge, out var start, out var right, out var normal, out float len);
+        BuildRow(parent, start + right * (len * 0.5f), normal, len, boundaryDepth, false, false, true, GapsIn(side, len, false));
     }
 
     /// <summary>A row of buildings whose fronts lie on a line through <paramref name="facadeCenter"/>, facing <paramref name="normal"/>.</summary>
-    void BuildRow(Transform parent, Vector3 facadeCenter, Vector3 normal, float length, float depth, bool endWindows, bool backWindows, bool boundary)
+    void BuildRow(Transform parent, Vector3 facadeCenter, Vector3 normal, float length, float depth, bool endWindows, bool backWindows, bool boundary, List<Gap> gaps = null)
     {
         var row = new GameObject(boundary ? "BoundaryRow" : "Row").transform;
         row.SetParent(parent, false);
@@ -462,9 +527,19 @@ public partial class CityGenerator : MonoBehaviour
 
         Vector2 lw = Theme.lotWidth;
         float x = 0f;
+        int gap = 0;
+        bool openLeft = false;   // the last building stood beside an open lot: windows on that wall too
         while (length - x > 0.05f)
         {
-            float rem = length - x, w;
+            if (gaps != null && gap < gaps.Count && x >= gaps[gap].x - 0.05f)
+            {
+                _open.Add((row, gaps[gap], depth));
+                x = gaps[gap++].x + gaps[gap - 1].w;
+                openLeft = true;
+                continue;
+            }
+            bool beforeGap = gaps != null && gap < gaps.Count;
+            float rem = (beforeGap ? gaps[gap].x : length) - x, w;
             bool wide = _rng.NextDouble() < Theme.wideLotChance;
             float minW = wide ? lw.y : lw.x, maxW = wide ? lw.y * 2f : lw.y;
             if (rem <= maxW) w = rem;
@@ -515,10 +590,12 @@ public partial class CityGenerator : MonoBehaviour
             WindowGrid(row, Face.Front, x, x + w, 0f, 1, frontFloors, lit, plan, trim);
             if (setback) WindowGrid(row, Face.Front, x, x + w, -inset, frontFloors, floors, lit, plan, trim);
             if (backWindows) WindowGrid(row, Face.Back, x, x + w, -depth, 0, floors, lit * 0.6f, plan, trim);
-            if (endWindows && x < 0.01f) EndWindows(row, Face.Start, 0f, depth, frontFloors, floors, setback ? inset : 0f, lit, plan, trim);
-            if (endWindows && rem <= w + 0.01f) EndWindows(row, Face.End, length, depth, frontFloors, floors, setback ? inset : 0f, lit, plan, trim);
+            if (endWindows && x < 0.01f || openLeft) EndWindows(row, Face.Start, x, depth, frontFloors, floors, setback ? inset : 0f, lit, plan, trim);
+            if ((endWindows || beforeGap) && rem <= w + 0.01f) EndWindows(row, Face.End, x + w, depth, frontFloors, floors, setback ? inset : 0f, lit, plan, trim);
             if (floors >= 11 && _rng.NextDouble() < Theme.crownChance) Crown(row, x + w * 0.5f, (setback ? -inset : 0f) - (depth - (setback ? inset : 0f)) * 0.5f, w, depth - (setback ? inset : 0f), h, facadeColor, trim);
-            else Rooftop(row, x, w, h, -depth, setback ? -inset : 0f, floors, facade, trim);
+            else if (!Lopsided(row, x, w, h, depth, setback ? inset : 0f, floors, style, plan, facade, trim))
+                Rooftop(row, x, w, h, -depth, setback ? -inset : 0f, floors, facade, trim);
+            openLeft = false;
 
             Vector3 rootLocalFront = row.localPosition + row.localRotation * new Vector3(x + w * 0.5f, 0f, 0f);
             bool usable = rootLocalFront.x > -_edge - 0.5f && rootLocalFront.x < _maxX + _edge + 0.5f
@@ -554,16 +631,22 @@ public partial class CityGenerator : MonoBehaviour
             var style = plan.For(f, face);
             int cols = Mathf.FloorToInt((span - style.margin) / style.pitch);
             if (cols < 1) continue;
-            var kit = Kit(style.kit);
+            // Old houses are never quite regular: the stairwell's windows sit between floors, some were bricked up.
+            float odd = style.modern ? 1f : Hash01(row.position + new Vector3(a * 3f, 71f, plane));
+            int stair = face == Face.Front && cols >= 3 && odd < .5f ? (int)(odd * 2f * cols) % cols : -1;
+            // Bevels only near the street: a city has thousands of windows.
+            var kit = (f >= 3 || face == Face.Back ? Kit(style.kit + "_Lite") : null) ?? Kit(style.kit);
             for (int i = 0; i < cols; i++)
             {
                 float t = a + (i + 0.5f) * span / cols, y = f * FloorH;
                 int mode = WindowMode(litChance);
+                if (i == stair && f0 > 0) { if (f == f1 - 1 || style.protrude) continue; y += FloorH * .5f; }
+                else if (!style.modern && f > 0 && Hash01(row.TransformPoint(new Vector3(t, y, plane + 7f))) < .06f) continue;
                 Vector3 pos = face is Face.Front or Face.Back ? new Vector3(t, y, plane) : new Vector3(plane, y, t);
                 if (kit != null)
                 {
                     Material glass = interior != null ? interior : WindowMat(mode);
-                    Color? data = interior != null ? new Color(Hash01(row.TransformPoint(pos)), mode * 0.5f, 0f, 1f) : null;
+                    Color? data = interior != null ? new Color(Hash01(row.TransformPoint(pos)), mode * 0.5f, style.modern ? 1f : 0f, f == 0 ? 0f : 1f) : null;
                     AddKit(row, kit, Matrix4x4.TRS(pos + FaceNormal(face) * 0.005f, FaceRot(face), Vector3.one),
                            slot => slot switch { "Glass" => glass, "Metal" => metal, "Panel" => panel, "Shutter" => shutter, _ => trim }, data);
                     continue;
@@ -654,7 +737,7 @@ public partial class CityGenerator : MonoBehaviour
         Material iron = Mat(new Color(0.045f, 0.045f, 0.05f), 0.45f);
         float cx = lot.x0 + lot.w * 0.5f;
         for (int f = 1; f < lot.frontFloors; f++)
-            AddKit(lot.row, kit, Matrix4x4.TRS(new Vector3(cx, f * FloorH, 0f), Quaternion.identity, Vector3.one), _ => iron);
+            AddKit(lot.row, (f >= 3 ? Kit("FireEscape_Lite") : null) ?? kit, Matrix4x4.TRS(new Vector3(cx, f * FloorH, 0f), Quaternion.identity, Vector3.one), _ => iron);
     }
 
     /// <summary>A building volume: a box mesh with UVs in metres (wall textures tile at true scale) and a box collider.</summary>
@@ -705,36 +788,12 @@ public partial class CityGenerator : MonoBehaviour
         {
             m = new Material(shader) { name = "InteriorWindow" };
             m.SetColor("_LitColor", Theme.windowLitColor);
+            m.SetTexture("_Rooms", Resources.Load<Texture2DArray>($"{propsFolder}/Rooms/Flats_Room"));
+            m.SetTexture("_Mids", Resources.Load<Texture2DArray>($"{propsFolder}/Rooms/Flats_Mid"));
+            m.SetTexture("_Sill", Resources.Load<Texture2D>($"{propsFolder}/Rooms/Flats_Sill"));
         }
         _mats[key] = m;
         return m;
-    }
-
-    /// <summary>Shop window glass: the interior shader with shelves of goods (one material per shop; few of them).</summary>
-    Material ShopGlass(bool lit, float seed)
-    {
-        var baseMat = InteriorMat();
-        if (baseMat == null) return null;
-        string key = $"Shop{lit}{seed:F3}";
-        if (_mats.TryGetValue(key, out var m) && m != null) return m;
-        m = new Material(baseMat) { name = "ShopWindow" };
-        m.SetVector("_Override", new Vector4(1f, seed, lit ? 3f : 4f, 0f));
-        m.SetVector("_WinScale", new Vector4(0.7f, 0.62f, 0f, 0f));
-        return _mats[key] = m;
-    }
-
-    /// <summary>Crawl-bar window glass: a lit room (interior shader) washed in the bar's neon colour.</summary>
-    Material BarGlass(Color neon, float seed)
-    {
-        var baseMat = InteriorMat();
-        if (baseMat == null) return null;
-        string key = $"Bar{neon}{seed:F3}";
-        if (_mats.TryGetValue(key, out var m) && m != null) return m;
-        m = new Material(baseMat) { name = "BarWindow" };
-        m.SetColor("_LitColor", Color.Lerp(new Color(1f, 0.7f, 0.45f), neon, 0.6f) * 1.1f);
-        m.SetVector("_Override", new Vector4(1f, seed, 1f, 0f));
-        m.SetVector("_WinScale", new Vector4(0.7f, 0.62f, 0f, 0f));
-        return _mats[key] = m;
     }
 
     /// <summary>Transparent tinted glass (URP Lit, transparent surface) for windows with a real room behind them.</summary>
@@ -768,13 +827,21 @@ public partial class CityGenerator : MonoBehaviour
 
     // ─────────────────────────── picking ───────────────────────────
 
+    bool ClearCorner(Lot lot)
+    {
+        // North/south boundary rows continue behind the perpendicular buildings.
+        if (!lot.boundary || Mathf.Abs(LocalDir(lot.normal).z)<.5f) return true;
+        float x = _root.InverseTransformPoint(lot.front).x;
+        return x > -_edge + 1.8f && x < _maxX + _edge - 1.8f;
+    }
+
     Lot PickHome(int spawnSide, Vector3 spawnCenter)
     {
         int farSide = (spawnSide + 2) % 4;
         Vector3 farNormal = farSide switch { 0 => Vector3.right, 1 => Vector3.forward, 2 => Vector3.left, _ => Vector3.back };
         var candidates = new List<Lot>();
         foreach (var lot in _lots)
-            if (lot != _meetingLot && lot.boundary && lot.usable && lot.w >= 5f && Vector3.Dot(LocalDir(lot.normal), farNormal) > 0.9f) candidates.Add(lot);
+            if (lot != _meetingLot && lot.boundary && lot.usable && ClearCorner(lot) && lot.w >= 5f && Vector3.Dot(LocalDir(lot.normal), farNormal) > 0.9f) candidates.Add(lot);
         if (candidates.Count == 0) return null;
         Vector3 spawnWorld = _root.TransformPoint(spawnCenter);
         candidates.Sort((p, q) => (q.front - spawnWorld).sqrMagnitude.CompareTo((p.front - spawnWorld).sqrMagnitude));
@@ -786,16 +853,24 @@ public partial class CityGenerator : MonoBehaviour
         var pool = new List<Lot>();
         foreach (var lot in _lots) if (lot != home && lot != _meetingLot && lot.usable && lot.w >= 5f) pool.Add(lot);
         for (int i = pool.Count - 1; i > 0; i--) { int j = _rng.Next(i + 1); (pool[i], pool[j]) = (pool[j], pool[i]); }
+        // Roomy lots first at every spacing: there's a room in there now.
+        // Bay windows and balconies would hang in front of the sign.
+        bool Good(Lot l) => l.w >= 6.5f && !l.protrudes;
+        var roomy = pool.FindAll(Good);
+        roomy.AddRange(pool.FindAll(l => !Good(l) && !l.protrudes));
+        if (roomy.Count < count * 4) roomy.AddRange(pool.FindAll(l => l.protrudes));
+        pool = roomy;
 
         Vector3 spawnWorld = _root.TransformPoint(spawnCenter);
         var chosen = new List<Lot>();
-        for (float spacing = 30f; spacing > 4f && chosen.Count < count; spacing *= 0.75f)
+        // As far apart as they'll go: the walk between bars is where the night happens.
+        for (float spacing = 110f; spacing > 4f && chosen.Count < count; spacing *= 0.88f)
         {
             foreach (var lot in pool)
             {
                 if (chosen.Count >= count) break;
-                if (chosen.Contains(lot) || (lot.front - spawnWorld).magnitude < 12f) continue;
-                if (home != null && (lot.front - home.front).magnitude < 10f) continue;
+                if (!ClearCorner(lot) || chosen.Contains(lot) || (lot.front - spawnWorld).magnitude < Mathf.Max(12f, spacing * .5f)) continue;
+                if (home != null && (lot.front - home.front).magnitude < Mathf.Max(10f, spacing * .5f)) continue;
                 bool ok = true;
                 foreach (var c in chosen) if ((c.front - lot.front).magnitude < spacing) { ok = false; break; }
                 if (ok) chosen.Add(lot);
@@ -811,24 +886,31 @@ public partial class CityGenerator : MonoBehaviour
     void PlainGroundFloor(Lot lot)
     {
         WindowGrid(lot.row, Face.Front, lot.x0, lot.x0 + lot.w, 0f, 0, 1, Theme.windowLitChance * 0.7f, WinPlan.Only(lot.style), lot.trim);
-        if (_rng.NextDouble() < 0.5) Door(lot, lot.x0 + Range(1f, Mathf.Max(1f, lot.w - 1f)), Mat(new Color(0.1f, 0.07f, 0.05f), 0.3f));
+        if (_rng.NextDouble() >= 0.5) return;
+        float x = lot.x0 + Range(1f, Mathf.Max(1f, lot.w - 1f));
+        if (HouseDoor(lot, x)) { lot.doorX = x; _occupied.Add(lot.row.TransformPoint(new Vector3(x, 0f, 1f))); }
+        else Door(lot, x, Mat(new Color(0.1f, 0.07f, 0.05f), 0.3f));
     }
 
     void Storefront(Lot lot)
     {
         float doorX = lot.x0 + (_rng.NextDouble() < 0.5 ? 1.1f : lot.w - 1.1f);
         bool lit = _rng.NextDouble() < 0.4;
-        Material glass = ShopGlass(lit, Hash01(lot.front))
-            ?? (lit ? Mat(new Color(0.3f, 0.25f, 0.2f), 0.9f, new Color(0.5f, 0.42f, 0.3f)) : Mat(new Color(0.03f, 0.035f, 0.045f), 0.95f));
         float a = lot.x0 + 0.4f, b = lot.x0 + lot.w - 0.4f;
         if (doorX < lot.x0 + lot.w * 0.5f) a = doorX + 0.8f; else b = doorX - 0.8f;
-        if (b - a > 0.6f) BoxMinMax("ShopWindow", lot.row, a, b, 0.4f, 2.8f, 0f, 0.05f, glass, false);
-        Door(lot, doorX, Mat(new Color(0.06f, 0.06f, 0.07f), 0.6f));
+        // Lit shops show their room. Of the closed ones, half have the shutter down.
+        bool shut = !lit && Hash01(lot.front + Vector3.up * 27f) < .5f && b - a > 1f && ShopShutter(lot, a, b, doorX);
+        bool room = !shut && b - a > 0.6f && ShopRoom(lot, a, b, doorX, lit);
+        if (!shut && !room && b - a > 0.6f)
+            BoxMinMax("ShopWindow", lot.row, a, b, 0.4f, 2.8f, 0f, 0.05f, WindowMat(lit ? 1 : 0), false);
+        bool framed = shut ? ShopFrame(lot, 0f, 0f, doorX, false, true) : ShopFrame(lot, a, b, doorX, lit, room);
+        if (framed) { lot.doorX = doorX; _occupied.Add(lot.row.TransformPoint(new Vector3(doorX, 0f, 1f))); }
+        else Door(lot, doorX, Mat(new Color(0.06f, 0.06f, 0.07f), 0.6f));
         if (_rng.NextDouble() < 0.4)
         {
             Material fabric = Mat(Theme.facadeColors[_rng.Next(Theme.facadeColors.Length)] * 1.3f, 0.3f);
             if (Kit("Awning") != null)
-                KitAt(lot.row, "Awning", new Vector3(lot.x0 + lot.w * 0.5f, 3.15f, 0f), Face.Front, new Vector3(lot.w - 0.6f, 1f, 1f),
+                KitAt(lot.row, "Awning", new Vector3(lot.x0 + lot.w * 0.5f, framed ? 2.9f : 3.15f, framed ? .17f : 0f), Face.Front, new Vector3(lot.w - 0.6f, 1f, 1f),
                       slot => slot == "Fabric" ? fabric : Mat(new Color(0.05f, 0.05f, 0.05f), 0.5f));
             else BoxMinMax("Awning", lot.row, lot.x0 + 0.3f, lot.x0 + lot.w - 0.3f, 3.0f, 3.1f, 0f, 1.2f, fabric, false);
         }
@@ -842,18 +924,18 @@ public partial class CityGenerator : MonoBehaviour
     }
 
     /// <summary>A bar's street signage: lit name sign over the door, a blade sign over the sidewalk, coloured light spill.</summary>
-    void NeonSign(Lot lot, float cx, string barName, Color neon)
+    void NeonSign(Lot lot, float cx, string barName, Color neon, string blade = "BAR")
     {
         var row = lot.row;
         // Sign above the door: backing, tube frame, name.
         float sw = Mathf.Min(lot.w - 0.8f, 6.5f), sy = 3.9f;
         Material tube = Mat(neon * 0.5f, 0.5f, neon * 4f);
-        Box("SignBacking", row, new Vector3(cx, sy, 0.08f), new Vector3(sw, 1.4f, 0.1f), Mat(new Color(0.02f, 0.02f, 0.025f), 0.3f), false);
-        Box("SignTube", row, new Vector3(cx, sy + 0.66f, 0.16f), new Vector3(sw - 0.1f, 0.07f, 0.07f), tube, false);
-        Box("SignTube", row, new Vector3(cx, sy - 0.66f, 0.16f), new Vector3(sw - 0.1f, 0.07f, 0.07f), tube, false);
-        Box("SignTube", row, new Vector3(cx - sw * 0.5f + 0.05f, sy, 0.16f), new Vector3(0.07f, 1.3f, 0.07f), tube, false);
-        Box("SignTube", row, new Vector3(cx + sw * 0.5f - 0.05f, sy, 0.16f), new Vector3(0.07f, 1.3f, 0.07f), tube, false);
-        SignText(row, barName, new Vector3(cx, sy, 0.17f), new Vector2(sw - 0.4f, 1.1f), neon);
+        Box("SignBacking", row, new Vector3(cx, sy, 0.12f), new Vector3(sw, 1.4f, 0.21f), Mat(new Color(0.02f, 0.02f, 0.025f), 0.3f), false);
+        Box("SignTube", row, new Vector3(cx, sy + 0.66f, 0.24f), new Vector3(sw - 0.1f, 0.07f, 0.07f), tube, false);
+        Box("SignTube", row, new Vector3(cx, sy - 0.66f, 0.24f), new Vector3(sw - 0.1f, 0.07f, 0.07f), tube, false);
+        Box("SignTube", row, new Vector3(cx - sw * 0.5f + 0.05f, sy, 0.24f), new Vector3(0.07f, 1.3f, 0.07f), tube, false);
+        Box("SignTube", row, new Vector3(cx + sw * 0.5f - 0.05f, sy, 0.24f), new Vector3(0.07f, 1.3f, 0.07f), tube, false);
+        SignText(row, barName, new Vector3(cx, sy, 0.25f), new Vector2(sw - 0.4f, 1.1f), neon);
 
         // Blade sign sticking out over the sidewalk: you see it from down the street.
         float bx = lot.x0 + 0.5f;
@@ -864,7 +946,7 @@ public partial class CityGenerator : MonoBehaviour
         Box("BladeTube", row, new Vector3(bx, 4.58f, 0.75f), new Vector3(0.07f, 0.07f, 1.35f), tube, false);
         foreach (float side in new[] { 1f, -1f })
         {
-            var t = SignText(row, "B\nA\nR", new Vector3(bx + side * 0.1f, 6.2f, 0.72f), new Vector2(1.0f, 2.8f), neon);
+            var t = SignText(row, string.Join("\n", blade.ToCharArray()), new Vector3(bx + side * 0.1f, 6.2f, 0.72f), new Vector2(1.0f, 2.8f), neon);
             if (t != null) t.transform.localRotation = Quaternion.LookRotation(new Vector3(-side, 0f, 0f)); // readable from that side
         }
         Box("BladeArm", row, new Vector3(bx, 7.9f, 0.6f), new Vector3(0.08f, 0.08f, 1.2f), Mat(new Color(0.05f, 0.05f, 0.05f), 0.5f), false);
@@ -876,36 +958,6 @@ public partial class CityGenerator : MonoBehaviour
         }
         else PointLight(row, "BarLight", new Vector3(cx, 3.2f, 1.6f), neon, 8f, 10f);
         PointLight(row, "BladeLight", new Vector3(bx, 6.2f, 1.6f), neon, 5f, 9f);
-    }
-
-    void BarFront(Lot lot, int index, string barName)
-    {
-        Color neon = Theme.neonColors[_rng.Next(Theme.neonColors.Length)];
-        float cx = lot.x0 + lot.w * 0.5f;
-        var row = lot.row;
-
-        Material barGlass = BarGlass(neon, Hash01(lot.front)) ?? Mat(neon * 0.15f, 0.9f, neon * 0.5f);
-        BoxMinMax("BarWindow", row, lot.x0 + 0.4f, cx - 0.9f, 0.4f, 2.8f, 0f, 0.05f, barGlass, false);
-        BoxMinMax("BarWindow", row, cx + 0.9f, lot.x0 + lot.w - 0.4f, 0.4f, 2.8f, 0f, 0.05f, barGlass, false);
-        Box("BarDoor", row, new Vector3(cx, 1.25f, 0.04f), new Vector3(1.5f, 2.5f, 0.08f), Mat(new Color(0.05f, 0.03f, 0.02f), 0.4f), false);
-        BoxMinMax("DoorFrame", row, cx - 0.95f, cx + 0.95f, 2.5f, 2.7f, 0f, 0.12f, Mat(neon * 0.3f, 0.5f, neon * 2.5f), false);
-
-        NeonSign(lot, cx, barName, neon);
-        lot.doorX = cx;
-
-        // The doorway: stand here to order a drink.
-        var trig = new GameObject($"Bar_{index}_{barName}");
-        trig.layer = 2; // Ignore Raycast: ground checks and foot IK must not stand on it
-        trig.transform.SetParent(row, false);
-        trig.transform.localPosition = new Vector3(cx, 1.25f, 1.3f);
-        var box = trig.AddComponent<BoxCollider>();
-        box.isTrigger = true;
-        box.size = new Vector3(2.8f, 2.5f, 2.4f);
-        var venue = trig.AddComponent<BarVenue>();
-        venue.Init(index, barName, neon);
-        _bars.Add(venue);
-        _occupied.Add(lot.row.TransformPoint(new Vector3(cx, 0f, 1.3f)));
-        _count++;
     }
 
     /// <summary>
@@ -921,7 +973,7 @@ public partial class CityGenerator : MonoBehaviour
             xs = (float[])_xs.Clone(), zs = (float[])_zs.Clone(), blocksX = blocksX, blocksZ = blocksZ,
             blocks = new List<CityLayout.Block>(_layoutBlocks),
             spawnCenter = spawnCenter, inward = inward,
-            staticObjects = _static,
+            staticObjects = _static, warp = Warp, closed = new HashSet<(int, int, int)>(_closed), areas = new List<CityLayout.Area>(_areas),
         };
         foreach (var lot in _lots)
         {
@@ -936,6 +988,8 @@ public partial class CityGenerator : MonoBehaviour
         }
         foreach (var w in _occupied) layout.occupied.Add(_root.InverseTransformPoint(w));
         foreach (var w in _layoutOccupied) layout.occupied.Add(_root.InverseTransformPoint(w));
+        foreach (var t in _spawns)
+            layout.Reserve(_root.InverseTransformPoint(t.position),.48f,.48f);
         CityLayout.RaiseBuilt(layout);
     }
 
@@ -951,7 +1005,7 @@ public partial class CityGenerator : MonoBehaviour
         {
             foreach (var lot in _lots)
             {
-                if (!lot.boundary || !lot.usable || lot.w < minW) continue;
+                if (!lot.boundary || !lot.usable || !ClearCorner(lot) || lot.w < minW) continue;
                 float d = (lot.front - spawnWorld).sqrMagnitude;
                 if (d < bestD) { bestD = d; best = lot; }
             }
@@ -1033,20 +1087,9 @@ public partial class CityGenerator : MonoBehaviour
         bool detailed = dive && Kit("Int_DiveCounter") != null;
         if (!KitAt(row, detailed ? "Int_DiveCounter" : "Int_BarCounter", new Vector3(cx, 0.03f, counterZ), Face.Front, new Vector3(L / (detailed ? 5.6f : 4f), 1f, 1f), furniture))
             ColliderBox(row, new Vector3(cx, 0.55f, counterZ), new Vector3(L + 0.1f, 1.1f, 0.8f));
-        KitAt(row, detailed ? "Int_DiveTaps" : "Int_Taps", new Vector3(cx - L * 0.25f, 1.11f, counterZ + 0.05f), Face.Front, Vector3.one, furniture);
-        float backZ = -depth + t + 0.26f, backScale = Mathf.Min(1f, (inner - 0.3f) / 3.7f);
-        if (!KitAt(row, detailed ? "Int_DiveShelf" : "Int_BackBar", new Vector3(cx, 0.03f, backZ), Face.Front, new Vector3(backScale, 1f, 1f), furniture))
-            ColliderBox(row, new Vector3(cx, 0.95f, backZ), new Vector3(3.7f * backScale, 1.9f, 0.5f));
-
-        // The menu on the wall above the back bar, readable from the counter.
-        if (dive)
-            BuildDrinkShelf(row, cx - Mathf.Min(1.8f, inner * .5f - 1.15f), -depth + t + .56f);
-        else
-        {
-            Vector3 boardPos = new Vector3(cx, 2.5f, -depth + t);
-            KitAt(row, "Int_MenuBoard", boardPos, Face.Front, Vector3.one * .9f, furniture);
-            MenuBoardText(row, boardPos + Vector3.forward * .04f, new Vector2(1.3f, .82f));
-        }
+        KitAt(row, detailed ? "Int_DiveTaps" : "Int_Taps", new Vector3(cx - L * 0.44f, 1.11f, counterZ + 0.05f), Face.Front, Vector3.one, furniture);
+        ColliderBox(row,new(cx,.66f,-depth+t+.15f),new(4.1f,1.32f,.30f));
+        BuildDrinkShelf(row,cx,-depth+t+.33f);
 
         int stools = Mathf.Clamp(Mathf.FloorToInt(L / 0.8f), 2, 5);
         int variant = 0;
@@ -1102,14 +1145,15 @@ public partial class CityGenerator : MonoBehaviour
             }
 
         // Light: pendants over the counter, warm fill for the room, neon outside.
-        for (int i = -1; i <= 1; i++)
-            KitAt(row, detailed ? "Int_DivePendant" : "Int_Pendant", new Vector3(cx + i * L / 3f, H - 0.06f, counterZ), Face.Front, Vector3.one, furniture);
+        for (int i = -1; i <= 1; i += 2)
+            KitAt(row, detailed ? "Int_DivePendant" : "Int_Pendant", new Vector3(cx + i * (inner * .5f - .55f), H - 0.06f, counterZ), Face.Front, Vector3.one, furniture);
         if (dive)
             DressDive(row, cx, inner, depth, counterZ, wood, woodDark, metal, bulb, furniture);
         else
         {
             PointLight(row, "CounterLight", new Vector3(cx, H - 0.9f, counterZ + 0.4f), new Color(1f, 0.72f, 0.45f), 5f, 7f);
             PointLight(row, "RoomLight", new Vector3(cx, H - 0.5f, -2.4f), new Color(1f, 0.62f, 0.38f), 3.5f, 7f);
+            FillDive(row, cx, inner * .5f, depth, counterZ, t - depth, counterZ * .56f, L, furniture, false);
         }
         NeonSign(lot, cx, MeetingBarName, neon);
         lot.doorX = cx;
@@ -1123,7 +1167,7 @@ public partial class CityGenerator : MonoBehaviour
         door.SetParent(row, false);
         door.localPosition = new Vector3(cx, 1f, 1.2f);
         MeetingDoor = door;
-        Bartender(row, new Vector3(cx + 0.35f, 0.03f, -depth + 1.3f), order);
+        Bartender(row, new Vector3(cx, 0.03f, -depth + 1.3f), order);
         if (L > 3f) PatronSpot(row, new Vector3(cx - L * 0.5f + 0.4f, 0.03f, counterZ + 1.25f), Vector3.back, 100);
 
         _occupied.Add(row.TransformPoint(new Vector3(cx, 0f, 1.2f)));
@@ -1137,25 +1181,6 @@ public partial class CityGenerator : MonoBehaviour
         t.localPosition = pos;
         t.localRotation = Quaternion.LookRotation(facing);
         _patronSpots.Add((t, group));
-    }
-
-    /// <summary>The drinks menu as text on the chalkboard (prices from <see cref="Drinks"/>).</summary>
-    void MenuBoardText(Transform row, Vector3 pos, Vector2 size)
-    {
-        var sb = new System.Text.StringBuilder("<size=150%><b>MENU</b></size>\n");
-        foreach (var d in Drinks.Menu)
-        {
-            var info = Drinks.Get(d);
-            sb.Append($"<b>{info.Name}</b><pos=72%>${info.Price}\n<size=60%><alpha=#AA>{info.Blurb}</size><alpha=#FF>\n");
-        }
-        var tmp = SignText(row, sb.ToString(), pos, size, new Color(0.95f, 0.93f, 0.85f));
-        if (tmp == null) return;
-        tmp.fontStyle = TMPro.FontStyles.Normal;
-        tmp.alignment = TMPro.TextAlignmentOptions.TopLeft;
-        tmp.textWrappingMode = TMPro.TextWrappingModes.Normal;
-        tmp.fontSizeMax = 2.4f;
-        tmp.lineSpacing = -10f;
-        tmp.fontSharedMaterial = TMPro.TMP_Settings.defaultFontAsset != null ? TMPro.TMP_Settings.defaultFontAsset.material : tmp.fontSharedMaterial; // chalk, not neon
     }
 
     /// <summary>The bartender NPC (Resources/NPC/Bartender, built by NpcSetup), or a stand-in figure if it's missing.</summary>
@@ -1189,14 +1214,16 @@ public partial class CityGenerator : MonoBehaviour
     {
         var go = new GameObject("Collider");
         go.transform.SetParent(p, false);
-        Box(go, center, size);
+        go.transform.localPosition = center;   // where it is, not the parent's origin: the city is bent by position
+        Box(go, Vector3.zero, size);
     }
 
     void ColliderCapsule(Transform p, Vector3 center, float radius, float height)
     {
         var go = new GameObject("Collider");
         go.transform.SetParent(p, false);
-        Capsule(go, center, radius, height);
+        go.transform.localPosition = center;
+        Capsule(go, Vector3.zero, radius, height);
     }
 
     void HomeFront(Lot lot)
@@ -1207,7 +1234,8 @@ public partial class CityGenerator : MonoBehaviour
         WindowGrid(row, Face.Front, lot.x0, cx - 1.2f, 0f, 0, 1, 1f, WinPlan.Only(lot.style), lot.trim);
         WindowGrid(row, Face.Front, cx + 1.2f, lot.x0 + lot.w, 0f, 0, 1, 1f, WinPlan.Only(lot.style), lot.trim);
         lot.doorX = cx;
-        Box("HomeDoor", row, new Vector3(cx, 1.15f, 0.04f), new Vector3(1.3f, 2.3f, 0.08f), Mat(new Color(0.25f, 0.08f, 0.05f), 0.4f), false);
+        if (Kit("Door_Stoop") != null) KitAt(row, "Door_Stoop", new Vector3(cx, .12f, 0f), Face.Front, Vector3.one, _ => lot.trim);
+        else Box("HomeDoor", row, new Vector3(cx, 1.15f, 0.04f), new Vector3(1.3f, 2.3f, 0.08f), Mat(new Color(0.25f, 0.08f, 0.05f), 0.4f), false);
         BoxMinMax("Porch", row, cx - 1.6f, cx + 1.6f, 0f, 0.12f, 0f, 1.4f, Mat(new Color(0.3f, 0.22f, 0.15f), 0.3f));
         BoxMinMax("PorchRoof", row, cx - 1.6f, cx + 1.6f, 2.7f, 2.8f, 0f, 1.4f, Mat(Theme.trimColor, 0.3f), false);
         Box("PorchLamp", row, new Vector3(cx + 0.95f, 2.2f, 0.12f), new Vector3(0.2f, 0.3f, 0.2f), Mat(warm, 0.5f, warm * 3f), false);
@@ -1266,25 +1294,39 @@ public partial class CityGenerator : MonoBehaviour
         a.localRotation = Quaternion.LookRotation(along); // local z along the alley, x across
         float half = length * 0.5f, side = alleyWidth * 0.5f - 0.65f;
 
+        bool Room(float x, float z, float gap)
+        {
+            var w = a.TransformPoint(new Vector3(x,0f,z));
+            return !_layoutOccupied.Exists(o => (w-o).sqrMagnitude < gap*gap);
+        }
         int dumpsters = 1 + _rng.Next(2);
         for (int i = 0; i < dumpsters; i++)
         {
             float z = Range(-half + 3f, half - 3f), x = _rng.NextDouble() < 0.5 ? -side : side;
+            if (!Room(x,z,2.25f)) continue;
             Material green = Mat(new Color(0.06f, 0.2f, 0.12f), 0.45f);
             Box("Dumpster", a, new Vector3(x, 0.6f, z), new Vector3(1.1f, 1.2f, 2f), green);
             Occupy(a, new Vector3(x, 0f, z));
             Box("DumpsterLid", a, new Vector3(x, 1.24f, z), new Vector3(1.15f, 0.08f, 2.05f), green, false);
         }
         for (int i = 0; i < 2; i++)
-            Bin(a, new Vector3(_rng.NextDouble() < 0.5 ? -side - 0.1f : side + 0.1f, 0f, Range(-half + 1.5f, half - 1.5f)));
+        {
+            var at = new Vector3(_rng.NextDouble() < 0.5 ? -side - 0.1f : side + 0.1f, 0f, Range(-half + 1.5f, half - 1.5f));
+            if (!Room(at.x,at.z,1.5f)) continue;
+            Bin(a,at);
+            Occupy(a,at);
+        }
         if (_rng.NextDouble() < 0.6)
         {
             float z = Range(-half + 4f, half - 4f);
-            Material wood = Mat(new Color(0.33f, 0.21f, 0.12f), 0.2f);
-            Box("Crate", a, new Vector3(-side, 0.3f, z), Vector3.one * 0.6f, wood);
-            Occupy(a, new Vector3(-side + 0.3f, 0f, z));
-            Box("Crate", a, new Vector3(-side + 0.05f, 0.9f, z + 0.05f), Vector3.one * 0.6f, wood);
-            Box("CrateLow", a, new Vector3(-side + 0.75f, 0.25f, z + 0.2f), new Vector3(0.8f, 0.5f, 0.8f), wood);
+            if (Room(-side,z,2.35f))
+            {
+                Material wood = Mat(new Color(0.33f, 0.21f, 0.12f), 0.2f);
+                Box("Crate", a, new Vector3(-side, 0.3f, z), Vector3.one * 0.6f, wood);
+                Occupy(a, new Vector3(-side + 0.3f, 0f, z));
+                Box("Crate", a, new Vector3(-side + 0.05f, 0.9f, z + 0.05f), Vector3.one * 0.6f, wood);
+                Box("CrateLow", a, new Vector3(-side, 0.25f, z + 0.8f), new Vector3(0.8f, 0.5f, 0.8f), wood);
+            }
         }
         Box("Puddle", a, new Vector3(Range(-0.8f, 0.8f), 0.005f, Range(-half + 2f, half - 2f)), new Vector3(Range(1.2f, 2f), 0.01f, Range(1.5f, 2.6f)),
             Mat(new Color(0.02f, 0.02f, 0.03f), 0.98f), false);
@@ -1329,6 +1371,16 @@ public partial class CityGenerator : MonoBehaviour
         }
         else if (fountain) ParkFountain(p, Vector3.zero);
 
+        // Reserve the footprint before adding secondary park furniture.
+        var parkSpace = new List<(Vector3 at,float radius)>();
+        if (fountain && (!arch || hz>11f)) parkSpace.Add((arch ? Vector3.back*hz*.5f : Vector3.zero,2.55f));
+        bool ParkRoom(Vector3 at,float radius)
+        {
+            foreach (var obstacle in parkSpace)
+                if ((at-obstacle.at).sqrMagnitude < Mathf.Pow(radius+obstacle.radius,2)) return false;
+            parkSpace.Add((at,radius));
+            return true;
+        }
         int trees = 4 + _rng.Next(4);
 
         for (int i = 0; i < trees; i++)
@@ -1336,6 +1388,7 @@ public partial class CityGenerator : MonoBehaviour
             Vector3 at = new Vector3(Range(2.5f, hx - 2f) * (_rng.NextDouble() < 0.5 ? -1 : 1), 0.04f, Range(2.5f, hz - 2f) * (_rng.NextDouble() < 0.5 ? -1 : 1));
             if (arch && Mathf.Abs(at.x) < 6f && Mathf.Abs(at.z) < 3f) at.x = Mathf.Sign(at.x + 0.01f) * 6.5f;   // clear of the arch
             float s = Range(0.85f, 1.25f);
+            if (!ParkRoom(at,.48f)) continue;
             float yaw = Mathf.Repeat(at.x * 37f + at.z * 101f, 360f); // varied but deterministic, no RNG draw
             Occupy(p, at);
             var tree = Model("Tree", p, at, Quaternion.Euler(0f, yaw, 0f), slot => slot == "Foliage" ? foliage : bark, s);
@@ -1351,8 +1404,10 @@ public partial class CityGenerator : MonoBehaviour
         for (int i = 0; i < mounds; i++)
         {
             Vector3 at = new Vector3(Range(3f, hx - 3f) * (_rng.NextDouble() < 0.5 ? -1 : 1), 0f, Range(3f, hz - 3f) * (_rng.NextDouble() < 0.5 ? -1 : 1));
+            var size = new Vector3(Range(3f, 5f), Range(0.6f, 1f), Range(3f, 5f));
+            if (!ParkRoom(at,Mathf.Max(size.x,size.z)*.5f)) continue;
             Occupy(p, at);
-            var m = Prim(PrimitiveType.Sphere, "Mound", p, at, new Vector3(Range(3f, 5f), Range(0.6f, 1f), Range(3f, 5f)), grass, false);
+            var m = Prim(PrimitiveType.Sphere, "Mound", p, at, size, grass, false);
             m.AddComponent<MeshCollider>();
         }
 
@@ -1361,9 +1416,11 @@ public partial class CityGenerator : MonoBehaviour
         {
             if (_rng.NextDouble() < 0.4) continue;
             Vector3 t = Vector3.Cross(Vector3.up, n);
+            var seat = n * Range(5f, Mathf.Max(5.1f, HalfAlong(n) - 3f)) + t * 1.9f;
+            if (!ParkRoom(seat,1f)) continue;
             var b = new GameObject("Bench").transform;
             b.SetParent(p, false);
-            b.localPosition = n * Range(5f, Mathf.Max(5.1f, HalfAlong(n) - 3f)) + t * 1.9f;
+            b.localPosition = seat;
             b.localRotation = Quaternion.LookRotation(-t);
             Material iron = Mat(new Color(0.06f, 0.06f, 0.065f), 0.45f);
             Occupy(b, Vector3.zero);
@@ -1383,6 +1440,7 @@ public partial class CityGenerator : MonoBehaviour
         foreach (var at in new[] { new Vector3(1.6f, 0f, hz * 0.5f + (arch ? 2f : 0f)), new Vector3(-1.6f, 0f, -hz * 0.5f - (arch ? 2f : 0f)) })
         {
             Material post = Mat(new Color(0.08f, 0.08f, 0.08f), 0.5f), globe = Mat(Theme.lampColor, 0.5f, Theme.lampColor * 3f);
+            if (!ParkRoom(at,.24f)) continue;
             Occupy(p, at);
             var lamp = Model("ParkLamp", p, at, Quaternion.identity, slot => slot == "Bulb" ? globe : post);
             if (lamp != null) Capsule(lamp, new Vector3(0f, 1.9f, 0f), 0.12f, 3.8f);
@@ -1398,6 +1456,26 @@ public partial class CityGenerator : MonoBehaviour
 
     // ─────────────────────────── street furniture ───────────────────────────
 
+    readonly List<(Transform parent, Vector3 at, Vector3 normal)> _lamps = new();
+
+    bool ApproachClear(Vector3 p)
+    {
+        foreach (var lot in _lots)
+        {
+            if (float.IsNaN(lot.doorX)) continue;
+            var d = lot.row.InverseTransformPoint(_root.TransformPoint(p));
+            if (Mathf.Abs(d.x-lot.doorX)<1.1f && d.z>=0 && d.z<sidewalkWidth+.1f) return false;
+        }
+        foreach (var b in _layoutBlocks)
+        {
+            if (!b.hasAlley && b.kind != CityLayout.BlockKind.Park) continue;
+            var d = p-b.center;
+            if (Mathf.Abs(d.x) < 1.1f && Mathf.Abs(d.z)<b.size.y*.5f+sidewalkWidth ||
+                Mathf.Abs(d.z) < 1.1f && Mathf.Abs(d.x)<b.size.x*.5f+sidewalkWidth) return false;
+        }
+        return true;
+    }
+
     void BlockLamps(Transform block, Vector3 c, int parity)
     {
         var dirs = new[] { Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
@@ -1410,14 +1488,18 @@ public partial class CityGenerator : MonoBehaviour
             {
                 float along = count == 1 ? ((i + parity) % 2 == 0 ? 1f : -1f) * ht * 0.5f : (k == 0 ? -1f : 1f) * ht * 0.55f;
                 Vector3 basePos = c + n * (hn + sidewalkWidth - 0.45f) + t * along + Vector3.up * sidewalkHeight;
-                StreetLamp(block, basePos, n);
+                _lamps.Add((block,basePos,n));
                 _occupied.Add(_root.TransformPoint(basePos));
             }
         }
     }
 
-    void StreetLamp(Transform parent, Vector3 basePos, Vector3 outward)
+    void StreetLamp(Transform block, Vector3 at, Vector3 outward)
     {
+        var parent = new GameObject("LampUnit").transform;   // pole, light and cone turn together
+        parent.SetParent(block, false);
+        parent.localPosition = at;
+        Vector3 basePos = Vector3.zero;
         Material pole = Mat(new Color(0.08f, 0.08f, 0.09f), 0.5f), bulb = Mat(Theme.lampColor, 0.5f, Theme.lampColor * 4f);
         var model = Model("StreetLamp", parent, basePos, Quaternion.LookRotation(outward), slot => slot == "Bulb" ? bulb : pole);
         if (model != null) Capsule(model, new Vector3(0f, 3f, 0f), 0.16f, 6f);
@@ -1456,7 +1538,7 @@ public partial class CityGenerator : MonoBehaviour
             if (_rng.NextDouble() < Theme.parkedCarChance)
             {
                 Vector3 at = c + n * (HalfAlong(n) + sidewalkWidth + 1.15f) + t * Range(-HalfAcross(n) * 0.7f, HalfAcross(n) * 0.7f);
-                if ((at - spawnCenter).magnitude > 9f)
+                if ((at - spawnCenter).magnitude > 9f && !OnClosedStreet(at))
                     Car(parent, at, Quaternion.LookRotation(_rng.NextDouble() < 0.5 ? t : -t), Theme.carColors[_rng.Next(Theme.carColors.Length)]);
             }
             int bits = _rng.Next(3);
@@ -1464,9 +1546,12 @@ public partial class CityGenerator : MonoBehaviour
             {
                 Vector3 at = c + n * (HalfAlong(n) + sidewalkWidth - 0.55f) + t * Range(-HalfAcross(n) * 0.9f, HalfAcross(n) * 0.9f) + Vector3.up * sidewalkHeight;
                 if (!Free(at, 1.6f)) continue;
-                if (_rng.NextDouble() < 0.7) Bin(parent, at);
+                bool bin = _rng.NextDouble() < 0.7;
+                Vector3 w = _root.TransformPoint(at);
+                _occupied.Add(w);
+                if (!ApproachClear(at) || _layoutOccupied.Exists(o => (o-w).sqrMagnitude<1f)) continue;
+                if (bin) Bin(parent, at);
                 else Hydrant(parent, at);
-                _occupied.Add(_root.TransformPoint(at));
             }
         }
     }
@@ -1481,21 +1566,23 @@ public partial class CityGenerator : MonoBehaviour
     void Taxi(Transform parent, Vector3 spawnCenter, Vector3 inward)
     {
         Vector3 across = Vector3.Cross(Vector3.up, inward);
-        Vector3 at = spawnCenter - inward * (HalfRoad - 1.15f) + across * 5.5f;
-        float roof = Car(parent, at, Quaternion.LookRotation(-across), new Color(0.85f, 0.65f, 0.08f));
-        Box("TaxiSign", parent, at + Vector3.up * (roof + 0.1f), new Vector3(0.5f, 0.2f, 0.25f), Mat(new Color(1f, 0.9f, 0.5f), 0.5f, new Color(2f, 1.6f, 0.6f)), false);
+        Vector3 at = spawnCenter - inward * (HalfRoad - 1.15f) + across * 10f; // beyond the zebra crossing, including the rear bumper
+        float roof = Car(parent, at, Quaternion.LookRotation(-across), new Color(0.85f, 0.65f, 0.08f), true);
+        if (roof > 0f) Box("TaxiSign", parent, at + Vector3.up * (roof + 0.1f), new Vector3(0.5f, 0.2f, 0.25f), Mat(new Color(1f, 0.9f, 0.5f), 0.5f, new Color(2f, 1.6f, 0.6f)), false);
     }
 
     /// <summary>Places a parked car (nose toward +z of <paramref name="rot"/>) and returns its roof height.</summary>
-    float Car(Transform parent, Vector3 at, Quaternion rot, Color paint)
+    float Car(Transform parent, Vector3 at, Quaternion rot, Color paint, bool taxi = false)
     {
         Material body = Mat(paint, 0.75f), glass = Mat(new Color(0.04f, 0.05f, 0.07f), 0.95f), tire = Mat(new Color(0.03f, 0.03f, 0.03f), 0.2f);
         Material tail = Mat(new Color(0.3f, 0.02f, 0.02f), 0.8f, new Color(0.8f, 0.05f, 0.05f));
-        if (HasModel("Car"))
+        string kind = CarModel(taxi, Hash01(at));
+        if (!HasModel(kind)) kind = "Car";
+        if (HasModel(kind))
         {
             Material trim = Mat(new Color(0.02f, 0.02f, 0.022f), 0.4f), chrome = Mat(new Color(0.45f, 0.46f, 0.48f), 0.85f);
             Material head = Mat(new Color(0.8f, 0.78f, 0.7f), 0.9f, new Color(0.6f, 0.58f, 0.5f)), plate = Mat(new Color(0.7f, 0.7f, 0.65f), 0.3f);
-            var model = Model("Car", parent, at, rot, slot => slot switch
+            var model = Model(kind, parent, at, rot, slot => slot switch
             {
                 "Paint" => body, "Glass" => glass, "Tire" => tire, "TailLight" => tail,
                 "HeadLight" => head, "Chrome" => chrome, "Plate" => plate, _ => trim,
@@ -1503,7 +1590,8 @@ public partial class CityGenerator : MonoBehaviour
             model.name = "ParkedCar";
             Box(model, new Vector3(0f, 0.6f, 0f), new Vector3(1.8f, 0.7f, 4.3f));
             Box(model, new Vector3(0f, 1.2f, -0.2f), new Vector3(1.5f, 0.55f, 2.1f));
-            return 1.48f;
+            if (kind.EndsWith("Van")) Box(model, new Vector3(0f, 1.5f, -1f), new Vector3(1.7f, .9f, 2.1f));
+            return kind == "Car" ? 1.48f : 0f;   // 0: the taxi model has its own roof light
         }
         var c = new GameObject("ParkedCar").transform;
         c.SetParent(parent, false);
@@ -1546,23 +1634,39 @@ public partial class CityGenerator : MonoBehaviour
         Prim(PrimitiveType.Sphere, "HydrantCap", parent, at + Vector3.up * 0.72f, Vector3.one * 0.3f, red, false);
     }
 
+    /// <summary>
+    /// Every street is one-way with a single driving lane and parking on both sides, so that's what the paint says: two
+    /// edge lines, a stop line behind the zebra crossing and an arrow. (Directions and stop line come from TrafficSystem.)
+    /// </summary>
     void LaneMarkings(Transform parent, float maxX, float maxZ)
     {
+        const float half = 1.65f;                    // between the cars driving and the cars parked
         Material paint = Mat(new Color(0.55f, 0.52f, 0.4f), 0.4f);
-        for (int i = 0; i <= blocksZ; i++)          // lines of constant z, running along x
-            for (float x = -HalfRoad; x < maxX + HalfRoad; x += 5f)
-                if (!NearIntersection(x + 1.1f, _xs))
-                    Box("Lane", parent, new Vector3(x + 1.1f, 0.005f, _zs[i]), new Vector3(2.2f, 0.01f, 0.15f), paint, false);
-        for (int i = 0; i <= blocksX; i++)          // lines of constant x, running along z
-            for (float z = -HalfRoad; z < maxZ + HalfRoad; z += 5f)
-                if (!NearIntersection(z + 1.1f, _zs))
-                    Box("Lane", parent, new Vector3(_xs[i], 0.005f, z + 1.1f), new Vector3(0.15f, 0.01f, 2.2f), paint, false);
-    }
-
-    bool NearIntersection(float v, float[] lines)
-    {
-        foreach (float l in lines) if (Mathf.Abs(v - l) < HalfRoad + 1.5f) return true;
-        return false;
+        for (int axis = 0; axis < 2; axis++)
+        {
+            var lines = axis == 0 ? _zs : _xs;       // the streets, and the lines that cross them
+            var cross = axis == 0 ? _xs : _zs;
+            Vector3 along = axis == 0 ? Vector3.right : Vector3.forward, across = axis == 0 ? Vector3.forward : Vector3.right;
+            for (int n = 0; n < lines.Length; n++)
+            {
+                Vector3 way = TrafficSystem.Forward(axis, n, lines.Length - 1) ? along : -along;
+                float mid = lines[n] + (n == 0 ? .4f : n == lines.Length - 1 ? -.4f : 0f);   // ring lanes sit a little inward
+                for (int k = 0; k + 1 < cross.Length; k++)
+                {
+                    float a = cross[k] + HalfRoad + TrafficSystem.StopLine, b = cross[k + 1] - HalfRoad - TrafficSystem.StopLine;
+                    Vector3 c = along * ((a + b) * .5f) + across * mid + Vector3.up * .005f;
+                    if (b - a < 3f || OnClosedStreet(along * ((a + b) * .5f) + across * lines[n])) continue;
+                    foreach (float side in new[] { -half, half })
+                        Box("Lane", parent, c + across * side, along * (b - a) + across * .12f + Vector3.up * .01f, paint, false);
+                    Box("Lane", parent, c + way * ((b - a) * .5f), along * .35f + across * (2f * half) + Vector3.up * .01f, paint, false);
+                    Vector3 tip = c - way * ((b - a) * .5f - 4f);   // just after the junction, where you decide to turn in
+                    Quaternion rot = Quaternion.LookRotation(way);
+                    Box("Lane", parent, tip - way * .9f, new Vector3(.16f, .01f, 1.8f), paint, false).transform.localRotation = rot;
+                    foreach (int s in new[] { -1, 1 })
+                        Box("Lane", parent, tip + rot * new Vector3(s * .3f, .001f, -.3f), new Vector3(.16f, .01f, .95f), paint, false).transform.localRotation = rot * Quaternion.Euler(0f, -45f * s, 0f);
+                }
+            }
+        }
     }
 
     // ─────────────────────────── primitives ───────────────────────────
@@ -1643,7 +1747,9 @@ public partial class CityGenerator : MonoBehaviour
         if (prefab.OwnsCollision) _ownCollision.Add(go);
         foreach (var r in go.GetComponentsInChildren<Renderer>(prefab.Authored))
         {
-            prefab.Apply(r, slotMaterial);
+            var mesh = r.TryGetComponent<MeshFilter>(out var filter) ? filter.sharedMesh : null;
+            bool worn = mesh != null && mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
+            prefab.Apply(r, slot => worn ? Worn(slotMaterial(slot), slot) : slotMaterial(slot));
             if (!prefab.Authored) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             if (prefab.Authored && !prefab.Individual) _static.Add(r.gameObject);
         }
@@ -1729,10 +1835,11 @@ public partial class CityGenerator : MonoBehaviour
         {
             var mat = k.prop.Resolve(surface.original, surface.slot, slot);
             if (mat == null) continue;
+            if (surface.mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color)) mat = Worn(mat, surface.slot);
             if (glassData.HasValue && surface.slot == "Glass" && k.prop.Procedural(surface.slot))
             {
                 if (!_glass.TryGetValue(space, out var gl)) _glass[space] = gl = new List<GlassPiece>();
-                gl.Add(new GlassPiece { mesh = surface.mesh, sub = surface.index, m = m * surface.local, data = glassData.Value, mat = mat });
+                gl.Add(new GlassPiece { mesh = surface.mesh, sub = surface.index, m = m * surface.local, local = surface.local, data = glassData.Value, mat = mat });
                 continue;
             }
             if (!byMat.TryGetValue(mat, out var list)) byMat[mat] = list = new List<CombineInstance>();
@@ -1740,7 +1847,7 @@ public partial class CityGenerator : MonoBehaviour
         }
     }
 
-    struct GlassPiece { public Mesh mesh; public int sub; public Matrix4x4 m; public Color data; public Material mat; }
+    struct GlassPiece { public Mesh mesh; public int sub; public Matrix4x4 m, local; public Color data; public Material mat; }
     class SubMeshData { public Vector3[] v, n; public Vector2[] uv; public int[] tris; }
     readonly Dictionary<Transform, List<GlassPiece>> _glass = new();
     readonly Dictionary<(Mesh, int), SubMeshData> _subCache = new();
@@ -1772,13 +1879,20 @@ public partial class CityGenerator : MonoBehaviour
         {
             var pieces = space.Value;
             if (pieces.Count == 0) continue;
+            var at = new List<Vector3>(); var face = new List<Vector3>(); var pane = new List<Vector3>();   // the room shader works in metres
             var verts = new List<Vector3>(); var norms = new List<Vector3>(); var uvs = new List<Vector2>(); var cols = new List<Color>(); var tris = new List<int>();
-            foreach (var g in pieces)
+            foreach (var g0 in pieces)
             {
+                var g = g0;
+                g.m = BentKit(space.Key, g.m);
                 var d = Sub(g.mesh, g.sub);
                 int b = verts.Count;
+                Vector3 to = space.Key.TransformDirection((g.m * g.local.inverse).MultiplyVector(Vector3.forward)); to.y = 0f; to.Normalize();
+                float half = 0f, low = float.MaxValue, high = 0f;
+                foreach (var p in d.v) { var q = g.local.MultiplyPoint3x4(p); half = Mathf.Max(half, Mathf.Abs(q.x)); low = Mathf.Min(low, q.y); high = Mathf.Max(high, q.y); }
                 for (int i = 0; i < d.v.Length; i++)
                 {
+                    at.Add(g.local.MultiplyPoint3x4(d.v[i])); face.Add(to); pane.Add(new Vector3(half, low, high));
                     verts.Add(g.m.MultiplyPoint3x4(d.v[i]));
                     norms.Add(g.m.MultiplyVector(d.n[i]).normalized);
                     uvs.Add(d.uv[i]);
@@ -1787,7 +1901,7 @@ public partial class CityGenerator : MonoBehaviour
                 foreach (int t in d.tris) tris.Add(b + t);
             }
             var mesh = new Mesh { name = "Kit_WindowGlass", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-            mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetUVs(0, uvs); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
+            mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetUVs(0, uvs); mesh.SetUVs(1, at); mesh.SetUVs(2, face); mesh.SetUVs(3, pane); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
             _meshes.Add(mesh);
             var go = new GameObject(mesh.name);
@@ -1809,7 +1923,9 @@ public partial class CityGenerator : MonoBehaviour
         foreach (var byMat in space.Value)
         {
             var mesh = new Mesh { name = "Kit_" + byMat.Key.name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-            mesh.CombineMeshes(byMat.Value.ToArray(), true, true);
+            var parts = byMat.Value.ToArray();
+            for (int i = 0; i < parts.Length; i++) parts[i].transform = BentKit(space.Key, parts[i].transform);
+            mesh.CombineMeshes(parts, true, true);
             _meshes.Add(mesh);
             var go = new GameObject(mesh.name);
             go.transform.SetParent(space.Key, false);
@@ -1868,37 +1984,42 @@ public partial class CityGenerator : MonoBehaviour
 
     /// <param name="tex">Optional tiling texture in Resources/CityProps/Textures (greyscale, tinted by baseColor), with a "_N" normal map.</param>
     /// <param name="tile">Metres covered by one texture tile (meshes using it have UVs in metres).</param>
-    Material Mat(Color baseColor, float smoothness, Color? emission = null, string tex = null, float tile = 1f)
+    /// <param name="vertexPaint">The mesh is one of the painted models: its vertices shade the colour and say where edges are worn.</param>
+    Material Mat(Color baseColor, float smoothness, Color? emission = null, string tex = null, float tile = 1f, bool vertexPaint = false)
     {
+        bool painted = useModelProps && PaintedLook.Available;
+        // Hand-painted walls: every brick and patch has its own tone, multiplied by the facade colour.
+        float gain = 1f;
+        if (painted && WallPaint.TryGetValue(tex ?? "", out var wall)) (tex, gain) = wall;
+        bool isWall = gain > 1f;
         Texture2D albedo = Tex(tex);
-        // Flat look (theme): wall textures keep only their relief (normal map, softened); colour is flat, surface matte.
-        bool flat = albedo != null && Theme != null && Theme.flatLook && tex != "Tex_WoodFloor" && tex != "Tex_DiveWalnut";
-        if (flat) smoothness = Mathf.Min(smoothness, 0.15f);
-        string key = $"{baseColor}{smoothness}{emission}{(albedo != null ? tex + tile : "")}{flat}";
+        // Flat look without the painted shader: wall textures keep only their relief, colour is flat, surface matte.
+        bool flat = !painted && albedo != null && Theme != null && Theme.flatLook && tex != "Tex_WoodFloor" && tex != "Tex_DiveWalnut";
+        if (flat || isWall) smoothness = Mathf.Min(smoothness, 0.15f);
+        string key = $"{baseColor}{smoothness}{emission}{(albedo != null ? tex + tile : "")}{flat}{vertexPaint}";
         if (_mats.TryGetValue(key, out var m) && m != null) return m;
-        var shader = Shader.Find("Universal Render Pipeline/Lit");
-        m = new Material(shader) { name = "City_" + _mats.Count, enableInstancing = true };
-        m.SetColor("_BaseColor", baseColor);
-        m.SetFloat("_Smoothness", smoothness);
+        float patch = emission.HasValue ? .15f : smoothness > .85f ? .2f : isWall ? .35f : .5f;
+        m = PaintedLook.Make("City_" + _mats.Count, baseColor, smoothness, emission, patch, vertexPaint: vertexPaint, grime: isWall ? .6f : 0f);
         if (albedo != null)
         {
             if (!flat) m.SetTexture("_BaseMap", albedo);
+            if (painted) m.SetFloat("_MapGain", gain);
             m.SetTextureScale("_BaseMap", Vector2.one / tile);   // also tiles the normal map
             var normal = Tex(tex + "_N");
             if (normal != null)
             {
                 m.SetTexture("_BumpMap", normal);
-                m.SetFloat("_BumpScale", flat ? Theme.wallRelief : 1f);
+                m.SetFloat("_BumpScale", flat ? Theme.wallRelief : isWall ? .8f : 1f);
                 m.EnableKeyword("_NORMALMAP");
             }
-        }
-        if (emission.HasValue)
-        {
-            m.EnableKeyword("_EMISSION");
-            m.SetColor("_EmissionColor", emission.Value);
-            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         }
         _mats[key] = m;
         return m;
     }
+
+    // Wall texture → its painted version and the gain that brings its average back to the facade colour.
+    static readonly Dictionary<string, (string tex, float gain)> WallPaint = new()
+    {
+        ["Tex_Brick"] = ("Tex_PaintBrick", 3.8f), ["Tex_Concrete"] = ("Tex_PaintConcrete", 3.6f), ["Tex_Plaster"] = ("Tex_PaintPlaster", 3.4f),
+    };
 }

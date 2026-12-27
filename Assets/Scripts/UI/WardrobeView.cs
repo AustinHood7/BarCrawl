@@ -14,11 +14,11 @@ public class WardrobeView : MonoBehaviour
     public event Action<AppearanceSlot, int> Step;   // slot, -1 / +1
     public event Action RandomClicked, DoneClicked;
 
-    static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra", "Eyes", "Shirt", "Face", "Facial hair", "Stubble", "Marks" };
+    static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra", "Eyes", "Shirt", "Face", "Facial hair", "Stubble", "Marks", "Hat colour" };
 
     static readonly AppearanceSlot[] PaintedOrder = {
         AppearanceSlot.Body, AppearanceSlot.Face, AppearanceSlot.Skin, AppearanceSlot.Eyes,
-        AppearanceSlot.Hair, AppearanceSlot.HairColor, AppearanceSlot.Beard, AppearanceSlot.Stubble, AppearanceSlot.Marks, AppearanceSlot.Hat, AppearanceSlot.Glasses,
+        AppearanceSlot.Hair, AppearanceSlot.HairColor, AppearanceSlot.Beard, AppearanceSlot.Stubble, AppearanceSlot.Marks, AppearanceSlot.Hat, AppearanceSlot.HatColor, AppearanceSlot.Glasses,
         AppearanceSlot.Accessory, AppearanceSlot.Jacket, AppearanceSlot.Top, AppearanceSlot.TopColor,
         AppearanceSlot.Bottom, AppearanceSlot.BottomColor, AppearanceSlot.Shoes
     };
@@ -103,7 +103,7 @@ public class WardrobeView : MonoBehaviour
         {
             int n = Mathf.Max(1, target.OptionCount(kv.Key));
             int idx = look.Get(kv.Key) % n;
-            kv.Value.text = target is PaintedOutfit && kv.Key == AppearanceSlot.Hair && look.hat % 3 != 0
+            kv.Value.text = target is PaintedOutfit && kv.Key == AppearanceSlot.Hair && PaintedOutfit.HatOn(look)
                 ? "Under hat" : target.OptionName(kv.Key, idx);
             if (_swatches.TryGetValue(kv.Key, out var sw) && target is CharacterOutfit outfit) sw.color = outfit.OptionColor(kv.Key, idx);
         }

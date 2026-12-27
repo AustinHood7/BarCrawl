@@ -24,11 +24,14 @@ public class PropSpawner : MonoBehaviour
     void OnDisable() => CityLayout.Built -= OnCityBuilt;
     void OnCityBuilt(CityLayout layout) => _pending = layout;   // spawn on the next Update, after the generator is done
 
-    void Update()
+    // PedestrianSystem reserves groups during Update on every peer.
+    void LateUpdate()
     {
         if (_pending == null) return;
         var nm = NetworkManager.Singleton;
         if (nm == null || !nm.IsListening) return;
+        var crowd = PedestrianSystem.Instance;
+        if (nm.IsServer && _pending.root && crowd && crowd.isActiveAndEnabled && !crowd.HasBuilt(_pending)) return;
         var layout = _pending;
         _pending = null;
         if (!nm.IsServer || !Application.isPlaying || layout.root == null) return;
@@ -58,18 +61,27 @@ public class PropSpawner : MonoBehaviour
         if (prefab == null) return;
         var rnd = new System.Random(L.seed ^ 0x6A8B);
         float walk = L.sidewalkHeight;
-        var taken = new List<Vector3>(L.occupied);
-
         PropKind Pick(params PropKind[] kinds) => kinds[rnd.Next(kinds.Length)];
         float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
 
+        var people = L.root.GetComponentsInChildren<PedestrianBody>();
+        var loose = new List<(Vector3 at, float radius)>();
         bool Place(Vector3 local, PropKind kind, float yaw)
         {
             if (_spawned.Count >= maxProps) return false;
-            foreach (var t in taken)
-                if ((new Vector2(t.x - local.x, t.z - local.z)).sqrMagnitude < 0.8f * 0.8f) return false;
-            taken.Add(local);
-            var pos = L.root.TransformPoint(local + Vector3.up * 0.35f);
+            float radius = kind switch
+            {
+                PropKind.Plank or PropKind.Pipe => .71f,
+                PropKind.Bottle => .2f,
+                _ => .48f
+            };
+            if (!L.ClearAt(local,radius)) return false;
+            foreach (var other in loose)
+                if ((local-other.at).sqrMagnitude < Mathf.Pow(radius+other.radius+.05f,2)) return false;
+            foreach (var body in people)
+                if ((L.Flat(body.transform.position)-local).sqrMagnitude < Mathf.Pow(radius+.42f,2)) return false;
+            loose.Add((local,radius));
+            var pos = L.World(local + Vector3.up * 0.35f);
             var rot = L.root.rotation * Quaternion.Euler(0f, yaw, 0f);
             var go = Instantiate(prefab, pos, rot);
             go.GetComponent<GrabbableProp>().Setup(kind);
@@ -87,11 +99,12 @@ public class PropSpawner : MonoBehaviour
             if (f.isMeeting)
             {
                 // Something for everyone in the briefing, beside the door (not in the way of it).
-                for (int i = 0; i < meetingBarProps; i++)
+                int before = _spawned.Count;
+                for (int i = 0; i < meetingBarProps * 4 && _spawned.Count-before < meetingBarProps; i++)
                 {
                     float side = (i % 2 == 0 ? 1f : -1f) * R(1.8f, Mathf.Max(2f, f.width * 0.45f));
                     Vector3 p = f.front + f.normal * R(0.8f, L.sidewalkWidth - 0.8f) + along * (door + side) + Vector3.up * walk;
-                    Place(p, i == 0 ? PropKind.Plank : i == 1 ? PropKind.Pipe : Pick(PropKind.Bottle, PropKind.Bottle, PropKind.TrafficCone, PropKind.CafeChair, PropKind.Crate), R(0f, 360f));
+                    Place(p, _spawned.Count-before == 0 ? PropKind.Plank : _spawned.Count-before == 1 ? PropKind.Pipe : Pick(PropKind.Bottle, PropKind.Bottle, PropKind.TrafficCone, PropKind.CafeChair, PropKind.Crate), R(0f, 360f));
                 }
             }
             else if (f.isBar)
@@ -108,10 +121,10 @@ public class PropSpawner : MonoBehaviour
         foreach (var b in L.blocks)
         {
             if (!b.hasAlley) continue;
-            float half = b.HalfAlong(Vector3.Cross(Vector3.up, b.alleyDir)) * 0.7f;
+            float half = b.HalfAlong(b.alleyDir) * 0.7f;
             for (int i = 0; i < propsPerAlley; i++)
             {
-                Vector3 p = b.center + b.alleyDir * R(-half, half) + Vector3.Cross(Vector3.up, b.alleyDir) * R(-0.8f, 0.8f);
+                Vector3 p = b.center + b.alleyDir * R(-half, half) + Vector3.Cross(Vector3.up, b.alleyDir) * (i%2==0 ? 1.3f : -1.3f);
                 Place(p, Pick(PropKind.Crate, PropKind.Plank, PropKind.Pipe, PropKind.Bottle), R(0f, 360f));
             }
         }

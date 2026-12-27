@@ -1149,7 +1149,8 @@ MonoBehaviour:
   startHour: 22
   lastCallHour: 2
   sunriseHour: 5
-  gameMinutesPerSecond: 0.6
+  crawlSeconds: 720
+  returnSeconds: 180
 --- !u!4 &16651367
 Transform:
   m_ObjectHideFlags: 0

@@ -108,12 +108,13 @@ public static class DressingPreview
                     Shot($"dressing_{key}_arch", arch.position + new Vector3(3f, -6f, -16f), arch.position + Vector3.down * 3f);
                 log.AppendLine($"    landmarks: tower {tower != null}, billboards {glow != null}, elevated {col != null}, arch {arch != null}");
             }
-            gen.Clear();
         }
         catch (System.Exception e) { log.AppendLine("FAILED: " + e); }
         finally
         {
             CityLayout.Built -= Capture;
+            _last = null;
+            if (go.TryGetComponent<CityGenerator>(out var gen)) gen.Clear();
             Object.DestroyImmediate(go);
         }
         Directory.CreateDirectory("Logs");

@@ -290,7 +290,8 @@ public class GrabbableProp : NetworkBehaviour
     public void RequestGrabRpc(RpcParams rpc = default)
     {
         ulong who = rpc.Receive.SenderClientId;
-        if (Broken || NpcHolder >= 0) return;
+        if (Broken || NpcHolder >= 0 || (NightManager.Instance &&
+            NightManager.Instance.Equipped(who).Kind != global::WeaponKind.None)) return;
         if (_holder.Value != NoHolder && _holder.Value != who && NetworkManager.ConnectedClients.ContainsKey(_holder.Value)) return;
         if (OwnerClientId != who) NetworkObject.ChangeOwnership(who);
         _holder.Value = who;

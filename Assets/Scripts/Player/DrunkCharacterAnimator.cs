@@ -97,6 +97,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
     private NetworkPlayer _fighter;
     private Vector3 _hookPose;
     private DrunkPhysics _drunk;
+    private PaintedOutfit _eyes;
     private Rigidbody _rb;
     private Transform _model;
     private Transform _spine, _chest, _upperChest, _neck, _head, _lArm, _rArm;
@@ -129,7 +130,18 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _personality = Mathf.MoveTowards(_personality, free, 6f * dt);
         float weight = _personality * w * (1f - _actionFade) * (1f - _guardFocus)
             * (1f - _staggerWeight) * (1f - Mathf.InverseLerp(3f, 7f, speed));
-        if (weight < 0.001f || d <= 0.04f) return;
+        if (weight < 0.001f) return;
+
+        // Standing still is never frozen. The owner's torso stays put: their first-person view rides on it.
+        float rest = 1f - Mathf.InverseLerp(0.1f, 0.8f, speed);
+        float breath = Mathf.Sin(Time.time * 1.55f + 0.7f * (_fighter != null ? _fighter.OwnerClientId % 17 : 0));
+        if (_fighter == null || !_fighter.IsOwner) Rotate(_chest != null ? _chest : _spine, 1.2f * breath * rest, 0f, 0f);
+        if (!ArmsBusy)
+        {
+            Rotate(_rArm, 1.6f * Mathf.Sin(Time.time * 0.8f) * rest, 0f, (0.8f + 0.9f * breath) * rest);
+            Rotate(_lArm, 1.6f * Mathf.Sin(Time.time * 0.8f + 2f) * rest, 0f, -(0.8f + 0.9f * breath) * rest);
+        }
+        if (d <= 0.04f) return;
 
         // Tipsy bravado gives way to a lopsided slump. Use the same phase as the
         // existing rock, with the shoulders leading and the chin following.
@@ -239,7 +251,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
             Vector3 at = _head != null ? Vector3.Lerp(_head.position, _chest != null ? _chest.position : _head.position, 0.4f)
                                        : transform.position + Vector3.up * 0.6f;
             bool heavy = action == CharacterAction.HitHeavy;
-            CombatFX.Hit(transform, at, heavy ? 1f : 0.5f, heavy);
+            CombatFX.Hit(transform, at, heavy ? 1f : 0.5f, heavy, echo: true);
         }
     }
 
@@ -334,9 +346,6 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _rArm       = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
 
         // The old procedural bean body is replaced by this character.
-        _rollContacts = new[] { _lFoot, _rFoot, _chest, _lArm, _rArm,
-            animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg), animator.GetBoneTransform(HumanBodyBones.RightLowerLeg),
-            animator.GetBoneTransform(HumanBodyBones.LeftHand), animator.GetBoneTransform(HumanBodyBones.RightHand) };
         _spineChain = new[] { _spine, _chest, _upperChest };
         var bean = GetComponent<DrunkBodyAnimator>();
         if (bean != null) bean.enabled = false;
@@ -354,6 +363,8 @@ public class DrunkCharacterAnimator : MonoBehaviour
         bool stopped = HitStopped;
         if (stopped != _wasHitStopped) { animator.speed = stopped ? 0.03f : 1f; _wasHitStopped = stopped; }
         float d = _drunk.Drunk;
+        if (_eyes == null) _eyes = animator.GetComponent<PaintedOutfit>();
+        if (_eyes != null) _eyes.Droop = _pc.IsFallen ? 1f : 0.55f * Mathf.InverseLerp(0.3f, 1f, d);
         bool fallen = _pc.IsFallen;
         bool gettingUp = _pc.IsGettingUp;
 
@@ -415,7 +426,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
 
         UpdateJump(dt, fallen);
         // Foot IK only when standing or landing: mid-stride it fights the run cycle (visible hitch).
-        if (_feet != null) _feet.Active = !_pc.Rolling && !fallen && !_pc.IsGettingUp &&
+        if (_feet != null) _feet.Active = !_pc.Dashing && !_pc.SlideKicking && !fallen && !_pc.IsGettingUp &&
             (_inJump || new Vector2(_pc.Velocity.x, _pc.Velocity.z).magnitude < 0.8f);
         UpdateActionLayer(dt);
 
@@ -471,6 +482,33 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _model.localPosition = _modelBasePos + Vector3.up * ((_lift - comp) / scaleY);
     }
 
+    Transform _lThigh, _rThigh, _lShin, _rShin;
+
+    // Slide kick: down on one hip, leaning back, right leg out in front.
+    void PoseSlide(Vector3 up, Vector3 right, Vector3 fwd)
+    {
+        float p = _pc.SlidePhase;
+        if (p <= 0f || _hips == null) return;
+        if (_lThigh == null)
+        {
+            _lThigh = animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg); _rThigh = animator.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+            _lShin = animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg); _rShin = animator.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+        }
+        float k = Mathf.SmoothStep(0f, 1f, p / 0.16f) * Mathf.SmoothStep(0f, 1f, (1f - p) / 0.25f);
+        _hips.position -= up * (0.62f * k);
+        _hips.rotation = Quaternion.AngleAxis(-38f * k, right) * _hips.rotation;
+        Aim(_rThigh, _rShin, (fwd + up * 0.12f).normalized, k);
+        Aim(_rShin, _rFoot, (fwd + up * 0.05f).normalized, k);
+        Aim(_lThigh, _lShin, (fwd * 0.75f + up * 0.55f - right * 0.35f).normalized, k);
+        Aim(_lShin, _lFoot, (fwd * 0.15f - up).normalized, k);
+    }
+
+    static void Aim(Transform bone, Transform end, Vector3 way, float k)
+    {
+        if (bone == null || end == null) return;
+        bone.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(end.position - bone.position, way), k) * bone.rotation;
+    }
+
     void ResetPoseMotion()
     {
         _headPoint = _headVel = _lastForward = Vector3.zero;
@@ -478,38 +516,6 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _hookPose = Vector3.zero;
     }
 
-    // Curl the animated skeleton around the hips. Keep the motor and camera upright.
-    void RollPose(float phase)
-    {
-        float tuck = Mathf.SmoothStep(0, 1, Mathf.Min(phase, 1-phase) / 0.24f);
-        Vector3 forward = _pc.RollDirection;
-        Vector3 axis = Vector3.Cross(Vector3.up, forward).normalized;
-        _hips.rotation = Quaternion.AngleAxis(360f * Mathf.SmoothStep(0,1,phase), axis) *
-            Quaternion.Slerp(_hips.rotation, Quaternion.LookRotation(forward) *
-                Quaternion.Inverse(transform.rotation) * _hips.rotation, tuck);
-        void Curl(Transform joint, float angle)
-        {
-            if (joint) joint.rotation = Quaternion.AngleAxis(angle * tuck, axis) * joint.rotation;
-        }
-        Curl(_spine, 36);
-        Curl(_chest, 32);
-        Curl(_neck, 30);
-        Curl(_head, 14);
-        Curl(_lArm, -55);
-        Curl(_rArm, -55);
-        Curl(animator.GetBoneTransform(HumanBodyBones.LeftLowerArm), -78);
-        Curl(animator.GetBoneTransform(HumanBodyBones.RightLowerArm), -78);
-        Curl(animator.GetBoneTransform(HumanBodyBones.LeftUpperLeg), -104);
-        Curl(animator.GetBoneTransform(HumanBodyBones.RightUpperLeg), -104);
-        Curl(animator.GetBoneTransform(HumanBodyBones.LeftLowerLeg), 117);
-        Curl(animator.GetBoneTransform(HumanBodyBones.RightLowerLeg), 117);
-        float low = Mathf.Min(_hips.position.y - 0.17f, _head.position.y - 0.16f);
-        foreach (var bone in _rollContacts)
-            if (bone) low = Mathf.Min(low, bone.position.y - 0.09f);
-        _hips.position += Vector3.up * ((_capsule.bounds.min.y - low) * tuck);
-    }
-
-    Transform[] _rollContacts;
     void LateUpdate()
     {
         float dt = Time.deltaTime;
@@ -531,12 +537,16 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _runPitch = Mathf.Lerp(_runPitch, _pc.IsGrounded ? runTarget : 0f, 1f - Mathf.Exp(-4f * dt));
         _model.localRotation = Quaternion.Euler((_lean.x * bl + _runPitch) * w, 0f, -_lean.y * bl * w);
         PlaceModel(dt);
-        if (_pc.Rolling && _hips && _lFoot && _rFoot && _head)
+        if (_pc.Dashing && _hips)
         {
-            RollPose(_pc.RollPhase);
-            return;
+            // Lean into travel while keeping the running pose and the camera upright.
+            float drive = Mathf.Sin(_pc.DashPhase * Mathf.PI);
+            Vector3 axis = Vector3.Cross(up,_pc.DashDirection);
+            _hips.rotation = Quaternion.AngleAxis(12f*drive,axis)*_hips.rotation;
+            _hips.position -= up*(.065f*drive);
         }
 
+        PoseSlide(up, right, fwd);
         if (w <= 0.001f) { ResetPoseMotion(); return; }
 
         // ── Spine: extra lean + drunk rock, split across the spine chain ──

@@ -15,6 +15,8 @@ internal sealed class PhysicalArm
     readonly ConfigurableJoint wrist;
     public float Orbit { get; set; }
     public float Spin { get; set; }
+    /// <summary>0..1 extra drive for a thrown punch: gets there quicker without extra bounce.</summary>
+    public float Snap { get; set; }
     public PlayerCombat.ArmTuning Tuning { get; set; }
     public bool Active => root != null && root.activeSelf;
     public Vector3 Elbow => lower.position;
@@ -159,7 +161,7 @@ internal sealed class PhysicalArm
         // Finite motor force lets a wall pin the wrist and turn the elbow.
         if (Tuning != null && fist.mass != Tuning.mass) fist.mass = Tuning.mass;
         // Scale spring and damping together to shorten response without extra bounce.
-        float rate = 1f + 0.24f * Spin + 0.24f * Orbit;
+        float rate = 1f + 0.24f * Spin + 0.24f * Orbit + 0.6f * Snap;
         Vector3 drive = (Goal - Position) * (Tuning?.spring ?? 540f) * rate * rate
             - (Velocity - velocity) * (Tuning?.damping ?? 28f) * rate;
         if (Tuning != null) drive *= 0.65f / Tuning.mass;
@@ -169,6 +171,21 @@ internal sealed class PhysicalArm
         bend *= 1f + Orbit;
         upper.AddForceAtPosition(Vector3.ClampMagnitude(bend, 55f + 50f * Orbit), Elbow, ForceMode.Acceleration);
     }
+
+    /// <summary>Hit-stop: the whole arm hangs where it connected, carried along with the player.</summary>
+    public void Hold(Vector3 eye, Quaternion frame, Vector3 velocity)
+    {
+        shoulder.MovePosition(Shoulder(eye, frame));
+        foreach (var c in shapes)
+        {
+            var body = c.attachedRigidbody;
+            body.linearVelocity = velocity;
+            body.angularVelocity = Vector3.zero;
+        }
+    }
+
+    /// <summary>Leave the hit-stop at this speed. The motor takes over again from there.</summary>
+    public void Release(Vector3 velocity) => fist.linearVelocity = velocity;
 
     public void Lower() { if (Active) root.SetActive(false); }
     public void Dispose() { if (root != null) Object.Destroy(root); }

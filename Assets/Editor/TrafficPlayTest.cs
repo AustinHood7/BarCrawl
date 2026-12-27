@@ -126,6 +126,7 @@ static class TrafficPlayTest
                 // Skinned meshes are only posed when a real camera sees them: keep the crowd animating for the shots.
                 foreach (var a in Object.FindObjectsByType<Animator>(FindObjectsSortMode.None)) a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
                 foreach (var r in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None)) r.updateWhenOffscreen = true;
+                DivePatron.ForceSip = true;   // the glass close-ups show the hardest pose
                 _stage = 3; _t0 = EditorApplication.timeSinceStartup;
                 break;
             case 3:
@@ -148,6 +149,33 @@ static class TrafficPlayTest
                 if (hang.Count > 0) ShotNear("Logs/street_hangout.png", hang[0], new Vector3(3.5f, 1.9f, 4.5f));
                 var pat = Named("Patron_");
                 if (pat.Count > 0) ShotNear("Logs/street_patrons.png", pat[0], new Vector3(0.8f, 1.6f, 2.6f));
+                // Fixed views of The Dive (in the door's frame: x along the front, z into the room) and of the street outside.
+                var door = CityGenerator.Instance.MeetingDoor; var bar = CityGenerator.Instance.MeetingOrderPoint;
+                if (door != null && bar != null)
+                {
+                    float deep = Vector3.Distance(door.position, bar.position);
+                    void View(string name, float x, float y, float z, float tx, float ty, float tz, float fov = 68f)
+                    {
+                        Vector3 P(float a, float b, float c) => door.position - Vector3.up + door.right * a + Vector3.up * b - door.forward * c;
+                        Render($"Logs/{name}.png", P(x, y, z), Quaternion.LookRotation(P(tx, ty, tz) - P(x, y, z)), fov);
+                    }
+                    View("dive-0", 0f, 1.7f, 2.0f, 0f, 1.5f, deep); View("dive-1", 0f, 1.7f, deep - .6f, 0f, 1.75f, deep + 3f);
+                    View("dive-2", 1.6f, 1.8f, deep - 1f, -4f, 1.3f, deep * .4f); View("dive-3", -1.6f, 1.8f, deep - 1f, 4f, 1.3f, deep * .4f);
+                    View("dive-4", 0f, 1.8f, deep, 0f, 1.4f, 0f); View("dive-5", 0f, 1.9f, -9f, 0f, 2.6f, 0f);
+                    View("street-0", 0f, 1.8f, -3f, 25f, 3f, -7f); View("street-1", 0f, 1.8f, -3f, -25f, 3f, -7f); var crawl = Object.FindObjectsByType<BarVenue>(FindObjectsSortMode.None).FirstOrDefault();
+                    if (crawl != null) Render("Logs/street-bar.png", crawl.transform.position + crawl.transform.forward * 8f + crawl.transform.right * 3f + Vector3.up, Quaternion.LookRotation(-crawl.transform.forward - crawl.transform.right * .3f + Vector3.up * .08f), 68f);
+                    View("street-2", 0f, 1.8f, -1f, 0f, 3f, -30f);
+                }
+                // Do the hands hold their glasses?
+                int pints = 0;
+                foreach (var glass in Named("Pint").Where(g => g.GetComponent<Renderer>().enabled).Take(6))
+                {
+                    var who = glass.parent;
+                    var eye = glass.position + who.right * .45f + who.forward * .75f + Vector3.up * .25f;
+                    Render($"Logs/pint_{pints++}.png", eye, Quaternion.LookRotation(glass.position + Vector3.up * .1f - eye), 50f);
+                }
+                _log.AppendLine($"Glasses in hand: {pints}");
+                DivePatron.ForceSip = false;
                 var train = Named("Train_North").FirstOrDefault();
                 if (train != null) ShotNear("Logs/street_train.png", train, new Vector3(10f, -5.5f, 18f));
                 var sub = Named("SubwayEntrance").FirstOrDefault();

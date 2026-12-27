@@ -9,7 +9,7 @@ using UnityEngine;
 /// validates it. Nothing here is synced: the head-turn and the nod after a sale are cosmetic, driven
 /// on each machine from synced data (player positions, NightManager.Purchased).
 ///
-/// Visuals: a humanoid (the Mixamo model with the player controller idling) gets a procedural layer:
+/// Visuals: a humanoid (the painted Barkeep with the player controller idling) gets a procedural layer:
 /// breathing, the head turns toward the nearest player, and a nod when someone buys a drink.
 /// Works with a non-humanoid stand-in too (just no head-turn).
 /// </summary>
@@ -17,13 +17,14 @@ public class BartenderNPC : MonoBehaviour
 {
     [SerializeField] private float orderRadius = 1.6f;
     [SerializeField] private float lookRange = 7f;
-    [SerializeField] private Color clothesTint = new Color(0.42f, 0.4f, 0.5f);
 
     /// <summary>The bartender the local player is standing in front of (null if none).</summary>
     public static BartenderNPC LocalInRange { get; private set; }
 
     public string BarName { get; private set; } = "";
     public Transform OrderPoint { get; private set; }
+    /// <summary>The bar this one works at (crawl bar index, or the meeting bar).</summary>
+    public int Venue { get; private set; } = NightManager.MeetingVenue;
 
     Animator _anim;
     Transform _head, _neck, _chest;
@@ -31,8 +32,10 @@ public class BartenderNPC : MonoBehaviour
     float _nod, _breathT;
     TMPro.TextMeshPro _tag;
 
-    public void Init(Transform orderPoint, string barName)
+    public void Init(Transform orderPoint, string barName, int venue = NightManager.MeetingVenue)
     {
+        Venue = venue;
+        if (venue >= 0) orderRadius = 2.1f;
         OrderPoint = orderPoint;
         BarName = barName;
     }
@@ -47,43 +50,19 @@ public class BartenderNPC : MonoBehaviour
             _neck = _anim.GetBoneTransform(HumanBodyBones.Neck);
             _chest = _anim.GetBoneTransform(HumanBodyBones.Chest);
         }
-        // Same model as the players: tint it so nobody tries to buy a drink from their friend.
-        // A dressed character (CharacterOutfit, fixed seed) already looks like its own person.
-        var block = new MaterialPropertyBlock();
-        if (GetComponentInChildren<CharacterOutfit>() == null)
-        foreach (var r in GetComponentsInChildren<SkinnedMeshRenderer>())
-        {
-            r.GetPropertyBlock(block);
-            block.SetColor("_BaseColor", clothesTint);
-            block.SetColor("_Color", clothesTint);
-            r.SetPropertyBlock(block);
-        }
         _breathT = Random.value * 10f; // cosmetic, local only
     }
 
-    /// <summary>The bartender's look (CharacterOutfit option indices): short hair, shirt and tie, dark jeans.</summary>
-    static readonly PlayerAppearance Look = new PlayerAppearance
-    {
-        valid = true, body = 0, skin = 2, hair = 2, hairColor = 1, top = 4, topColor = 0,
-        bottom = 0, bottomColor = 1, shoes = 1, hat = 0, glasses = 0, accessory = 3,
-    };
-
     void Start()
     {
-        var outfit = GetComponentInChildren<CharacterOutfit>();
-        if (outfit != null)
-        {
-            outfit.Apply(Look);
-            outfit.SetFaceOverride(CharacterOutfit.Face.Sober);
-        }
         if (!Application.isPlaying) return;
         var go = new GameObject("NameTag");
         go.transform.SetParent(transform, false);
-        go.transform.localPosition = Vector3.up * 2.05f;
+        go.transform.localPosition = new Vector3(0f, 1.24f, .36f);
         _tag = go.AddComponent<TMPro.TextMeshPro>();
         _tag.text = "BARTENDER";
         _tag.alignment = TMPro.TextAlignmentOptions.Center;
-        _tag.fontSize = 1.6f;
+        _tag.fontSize = 1.1f;
         _tag.color = new Color(1f, 0.85f, 0.55f, 0.85f);
         _tag.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
         _tag.rectTransform.sizeDelta = new Vector2(3f, 0.6f);
@@ -102,7 +81,7 @@ public class BartenderNPC : MonoBehaviour
 
     void OnPurchased(ulong client, DrinkType drink, int venue)
     {
-        if (venue == NightManager.MeetingVenue) _nod = 1f;
+        if (venue == Venue) _nod = 1f;
     }
 
     void Update()
@@ -122,6 +101,7 @@ public class BartenderNPC : MonoBehaviour
         {
             Vector3 toCam = _tag.transform.position - Camera.main.transform.position;
             if (toCam.sqrMagnitude > 0.01f) _tag.transform.rotation = Quaternion.LookRotation(toCam, Vector3.up);
+            _tag.enabled = toCam.sqrMagnitude > 12f;   // at the counter it would hang across their chest
         }
     }
 
@@ -137,8 +117,9 @@ public class BartenderNPC : MonoBehaviour
         // Look at the nearest player's head (any player: everyone is drawn on every machine).
         Transform target = null;
         float best = lookRange * lookRange;
-        foreach (var p in FindObjectsByType<NetworkPlayer>(FindObjectsSortMode.None))
+        foreach (var p in NetworkPlayer.All)
         {
+            if (!p) continue;
             float sq = (p.transform.position - transform.position).sqrMagnitude;
             if (sq < best) { best = sq; target = p.transform; }
         }

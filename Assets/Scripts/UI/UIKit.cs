@@ -229,7 +229,13 @@ public static class UIKit
         return s;
     }
 
-    public static Sprite DrinkIcon(DrinkType d) => Icon(d.ToString());
+    public static Sprite DrinkIcon(DrinkType d) => Icon(d switch
+    {
+        DrinkType.Lager or DrinkType.IPA or DrinkType.Stout or DrinkType.Ironside => "Beer",
+        DrinkType.Water or DrinkType.EnergyDrink => "Water",
+        DrinkType.Margarita or DrinkType.EspressoMartini or DrinkType.LongIsland or DrinkType.Volcano or DrinkType.DiscoFever or DrinkType.VelvetHammer => "Cocktail",
+        _ => "Shot"
+    });
 
     // ─────────────────────────── layout helpers ───────────────────────────
 

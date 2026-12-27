@@ -1,0 +1,712 @@
+#if BARCRAWL_SPAWN_CHECK
+using System.Collections;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEngine;
+
+// Standalone test only. Run one -spawnHost and three -spawnClient processes on loopback.
+public class FourPlayerCheck : MonoBehaviour
+{
+    [RuntimeInitializeOnLoadMethod]
+    static void Launch()
+    {
+        var args = System.Environment.GetCommandLineArgs();
+        bool host = System.Array.IndexOf(args, "-spawnHost") >= 0;
+        if (!host && System.Array.IndexOf(args, "-spawnClient") < 0) return;
+        var check = new GameObject("Spawn check").AddComponent<FourPlayerCheck>();
+        DontDestroyOnLoad(check);
+        check.StartCoroutine(check.Run(host));
+    }
+
+    // -port N lets separate checks run side by side.
+    static ushort Port()
+    {
+        var args = System.Environment.GetCommandLineArgs();
+        int i = System.Array.IndexOf(args, "-port");
+        return i >= 0 && i + 1 < args.Length && ushort.TryParse(args[i + 1], out ushort port) ? port : (ushort)27652;
+    }
+
+    void Update()
+    {
+        if (Time.realtimeSinceStartup > 150) { Debug.LogError("SpawnCheck timeout"); Application.Quit(2); }
+    }
+
+    // Run one host first, then one client after the host reports its claimed cart.
+    IEnumerator EncounterCheck(bool host,NetworkManager nm)
+    {
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        var p=NetworkPlayer.Local;
+        var night=NightManager.Instance;
+        var list=night.ReviewStops;
+        if (host)
+        {
+            while (!night.Planned) yield return null;
+            night.StartRun();
+        }
+        while (list.Count<5 || night.CurrentPhase!=NightPhase.Run) yield return null;
+        bool fighters=System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-fighters")>=0;
+        int food=0,dealer=0,dice=0,rivals=-1;
+        for (int i=0;i<list.Count;i++)
+        {
+            if (list[i].Kind==NightManager.StreetKind.Dice) dice=i;
+            if (rivals<0 && list[i].Kind==NightManager.StreetKind.Rivals) rivals=i;
+            if (list[i].Kind==NightManager.StreetKind.Food) food=i;
+            if (list[i].Kind==NightManager.StreetKind.Dealer) dealer=i;
+        }
+        Debug.Log($"EncounterCheck seed={night.Night.Seed} count={list.Count} dealer={list[dealer].Position}");
+        int rivalId=NightManager.RivalId(rivals);
+        bool stagger=false;
+        void Reaction(PedestrianBody npc,PedReaction action)
+        {
+            if (npc.Id==rivalId && action==PedReaction.Stagger) stagger=true;
+        }
+        if (fighters) PedestrianNet.Played+=Reaction;
+        void Approach(int index)
+        {
+            var s=list[index];
+            p.Controller.Teleport(s.Position+Vector3.up*1.03f+s.Facing*.94f+Vector3.Cross(Vector3.up,s.Facing)*1.3f,
+                Quaternion.LookRotation(-s.Facing));
+        }
+        if (host)
+        {
+            yield return new WaitForSecondsRealtime(1);
+            Approach(food);
+            yield return new WaitForSecondsRealtime(.6f);
+            night.UseStop(food);
+            night.ReportTrouble(p.OwnerClientId,40);
+            yield return null;
+            Debug.Log("EncounterCheck claimed="+list[food].Used);
+            while (NetworkPlayer.All.Count<2) yield return null;
+            var guest=NetworkPlayer.All.Find(other=>!other.IsOwner);
+            // Wait for the server's late-join wallet and mix reset before seeding a test drink.
+            while (guest.Cash==0) yield return null;
+            guest.ServerSetMix(default(DrinkMix).Pour(Drinks.Get(DrinkType.Fireball)));
+            int cash=guest.Cash;
+            while (!list[dealer].Used && guest && guest.IsSpawned)
+            {
+                yield return new WaitForSecondsRealtime(1);
+                if (guest && guest.IsSpawned) Debug.Log($"EncounterCheck remote pos={guest.transform.position} near={night.NearbyStop(guest,out _)} fallen={guest.Controller.IsFallen} cash={guest.Cash}");
+            }
+            yield return new WaitForSecondsRealtime(.4f);
+            bool ok=list[food].Used && guest && guest.Cash==cash-3 && guest.Mix.Additive==list[dealer].Offer;
+            while (NetworkPlayer.All.Count>1) yield return null;
+            ok &= list[dealer].Used && list[food].Used && list[dice].Used && list[dice].Roll is >=1 and <=6;
+            ok &= night.Chaos>=43 && list[dice].Tier>=3;
+            if (fighters)
+            {
+                yield return new WaitForSecondsRealtime(1);
+                var npc=PedestrianSystem.Instance.Find(rivalId);
+                ok &= stagger && npc && !npc.Combat.Engaged;
+                Debug.Log($"EncounterCheck host stagger={stagger} disengaged={npc && !npc.Combat.Engaged}");
+            }
+            Debug.Log($"EncounterCheck host roll={list[dice].Roll} chaos={night.Chaos}");
+            Debug.Log("EncounterCheck host pass="+ok);
+            Application.Quit(ok ? 0 : 1);
+        }
+        else
+        {
+            while (p.Cash==0 || p.Mix.Empty) yield return null;
+            bool ok=list[food].Used && !list[dealer].Used && night.ChaosLevel>=3 && list[dice].Jackpot>=20;
+            int cash=p.Cash;
+            night.UseStop(dealer);
+            yield return new WaitForSecondsRealtime(1);
+            ok &= !list[dealer].Used && cash==p.Cash;
+            Debug.Log($"EncounterCheck sync and range check={ok} cash={cash} used={list[food].Used}");
+            float limit=Time.realtimeSinceStartup+25;
+            while (night.NearbyStop(p,out _)!=dealer && Time.realtimeSinceStartup<limit)
+            {
+                if (!p.Controller.IsFallen && !p.Controller.IsGettingUp) Approach(dealer);
+                yield return new WaitForSecondsRealtime(1);
+                Debug.Log($"EncounterCheck approach pos={p.transform.position} near={night.NearbyStop(p,out _)} fallen={p.Controller.IsFallen}");
+            }
+            yield return new WaitForSecondsRealtime(.35f);
+            night.UseStop(dealer);
+            night.UseStop(dealer);
+            yield return new WaitForSecondsRealtime(2);
+            ok &= list[dealer].Used && p.Cash==cash-3 && p.Mix.Additive==list[dealer].Offer;
+            limit=Time.realtimeSinceStartup+20;
+            while (night.NearbyStop(p,out _)!=dice && Time.realtimeSinceStartup<limit)
+            {
+                if (!p.Controller.IsFallen && !p.Controller.IsGettingUp) Approach(dice);
+                yield return new WaitForSecondsRealtime(1);
+            }
+            night.UseStop(dice);
+            night.UseStop(dice);
+            yield return new WaitForSecondsRealtime(1.5f);
+            ok &= list[dice].Used && list[dice].Roll is >=1 and <=6 && p.Cash==cash-3-5+list[dice].Payout;
+            ok &= night.Chaos>=43 && list[dice].Tier>=3;
+            if (fighters)
+            {
+                var s=list[rivals];
+                var side=Vector3.Cross(Vector3.up,s.Facing);
+                p.Controller.Teleport(s.Position+Vector3.up*1.03f+s.Facing*.9f+side*3.6f, Quaternion.LookRotation(-side));
+                yield return new WaitForSecondsRealtime(.38f);
+                var npc=PedestrianSystem.Instance.Find(rivalId);
+                var incoming=npc.GuardSide==GuardDirection.High ? GuardDirection.Low : GuardDirection.High;
+                PedestrianNet.ReportHit(rivalId,-side*5,PedHitKind.Punch,incoming);
+                yield return new WaitForSecondsRealtime(.65f);
+                ok &= stagger && list[rivals].Used;
+                Debug.Log($"EncounterCheck guest stagger={stagger} engaged={list[rivals].Used}");
+            }
+            Debug.Log($"EncounterCheck guest roll={list[dice].Roll} chaos={night.Chaos}");
+            Debug.Log($"EncounterCheck guest pass={ok} cash={p.Cash} used={list[dealer].Used} mixer={p.Mix.Additive}");
+            nm.Shutdown();
+            yield return new WaitForSecondsRealtime(.6f);
+            Application.Quit(ok ? 0 : 1);
+        }
+    }
+
+    // Join after the host has taken the bat. Hand it over, strike a host-only
+    // rigidbody, then disconnect while holding it and recover the dropped bat.
+    IEnumerator BatCheck(bool host, NetworkManager nm)
+    {
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        if (host)
+        {
+            while (!night.Planned) yield return null;
+            night.StartRun();
+        }
+        while (night.CurrentPhase != NightPhase.Run) yield return null;
+        var input = me.GetComponent<PlayerInputReader>();
+        input.MoveOverride = Vector2.zero;
+        input.GearTestInput = true;
+        input.LookDegreesOverride = Vector2.zero;
+        void Place(Vector3 position, Quaternion rotation)
+        {
+            me.Controller.Teleport(position, rotation);
+            me.GetComponent<Unity.Netcode.Components.NetworkTransform>().Teleport(position, rotation, me.transform.localScale);
+        }
+        IEnumerator Swap()
+        {
+            input.MenuOverride = 2;
+            yield return null;
+            input.MenuOverride = -1;
+            yield return new WaitForSecondsRealtime(.5f);
+            Debug.Log($"BatCheck gear={me.Gear.Kind} near={night.Nearby(me).Kind} pos={me.transform.position} ready={me.ReadyForGear} fallen={me.Controller.IsFallen}");
+        }
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = Vector3.up * 300;
+        floor.transform.localScale = new Vector3(10,1,10);
+        var pad = floor.transform.position + Vector3.up * 1.6f;
+        var door = night.City.MeetingDoor;
+        yield return new WaitForSecondsRealtime(1);
+        if (host)
+        {
+            Place(door.TransformPoint(-1.03f,.05f,1.28f), Quaternion.LookRotation(-door.forward));
+            yield return new WaitForSecondsRealtime(.7f);
+            yield return Swap();
+            if (me.Gear.Kind != WeaponKind.Bat) { Application.Quit(1); yield break; }
+            Place(pad, Quaternion.identity);
+            Debug.Log("BatCheck ready");
+            while (NetworkPlayer.All.Count < 2) yield return null;
+            yield return new WaitForSecondsRealtime(5);
+            yield return Swap();
+            Place(pad + Vector3.left * 4, Quaternion.identity);
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cube.transform.position = pad + Vector3.up * .22f + Vector3.forward * 1.45f;
+            var body = cube.AddComponent<Rigidbody>();
+            body.useGravity = false;
+            bool sawSwing = false;
+            while (NetworkPlayer.All.Count > 1)
+            {
+                foreach (var p in NetworkPlayer.All) if (!p.IsOwner && p.BatBusy) sawSwing = true;
+                yield return null;
+            }
+            Place(pad, Quaternion.identity);
+            yield return new WaitForSecondsRealtime(.6f);
+            yield return Swap();
+            bool ok = sawSwing && body.linearVelocity.x < -3 && me.Gear.Kind == WeaponKind.Bat &&
+                night.Nearby(me).Kind == WeaponKind.None;
+            Debug.Log($"BatCheck host pass={ok} swing={sawSwing} velocity={body.linearVelocity}");
+            Application.Quit(ok ? 0 : 1);
+        }
+        else
+        {
+            var other = NetworkPlayer.All.Find(p => !p.IsOwner);
+            bool joined = other && other.Gear.Kind == WeaponKind.Bat && me.ReadyForGear &&
+                Vector3.Distance(me.transform.position, night.City.SpawnPoints[1].position) < 1f;
+            Debug.Log($"BatCheck joined armed={other && other.Armed} position={me.transform.position} slot={night.City.SpawnPoints[1].position}");
+            while (other && other.Armed) yield return null;
+            while (other && Vector3.Distance(other.transform.position, pad) < 3f) yield return null;
+            Place(pad, Quaternion.identity);
+            yield return new WaitForSecondsRealtime(1);
+            yield return Swap();
+            yield return new WaitForSecondsRealtime(1);
+            me.Controller.CameraRig.enabled = false;
+            Camera.main.transform.LookAt(pad + Vector3.up * .22f + Vector3.forward * 1.45f);
+            input.PunchOverride = true;
+            input.GearAttackOverride = true;
+            yield return null;
+            input.GearAttackOverride = false;
+            yield return new WaitForSecondsRealtime(.35f);
+            bool drew = me.BatBusy;
+            me.SteerBat(Vector2.left * 42);
+            yield return new WaitForSecondsRealtime(.25f);
+            input.PunchOverride = null;
+            yield return new WaitForSecondsRealtime(.7f);
+            bool ok = joined && drew && !me.BatBusy && me.Gear.Kind == WeaponKind.Bat;
+            Debug.Log($"BatCheck guest pass={ok} drew={drew}");
+            nm.Shutdown();
+            yield return new WaitForSecondsRealtime(.6f);
+            Application.Quit(ok ? 0 : 1);
+        }
+    }
+
+    // Host and one guest who joins mid-run (-bars): the host empties a shelf before the guest arrives; the guest must see
+    // it sold, be refused, then buy the special and something else. Each side checks what the other one carries.
+    IEnumerator BarsCheck(bool host, NetworkManager nm)
+    {
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        PedestrianNet.Calm = true;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        me.GetComponent<PlayerInputReader>().MoveOverride = Vector2.zero;
+        void At(int venue)
+        {
+            var spot = night.City.Bars[venue].OrderPoint;
+            var turn = Quaternion.LookRotation(-spot.forward);
+            Vector3 at = spot.position + Vector3.up * .06f;
+            me.Controller.Teleport(at, turn);
+            me.GetComponent<Unity.Netcode.Components.NetworkTransform>().Teleport(at, turn, me.transform.localScale);
+        }
+        // The first two bars selling something you keep, one of a kind.
+        (int bar, int slot) Find(int from)
+        {
+            for (int b = from; b < night.City.Bars.Count; b++)
+                for (int s = 0; s < 2; s++)
+                {
+                    var g = BarGoods.Get(night.Concept(b).Goods[s]);
+                    if (g.Kept && g.Single) return (b, s);
+                }
+            return (-1, 0);
+        }
+        bool ok = true;
+        if (host)
+        {
+            while (!night.Planned) yield return null;
+            night.StartRun();
+            yield return new WaitForSecondsRealtime(1f);
+        }
+        while (night.CurrentPhase != NightPhase.Run || me.Cash == 0) yield return null;
+        yield return new WaitForSecondsRealtime(1f);
+        var first = Find(0); var second = Find(first.bar + 1);
+        var mine = night.Concept(first.bar).Goods[first.slot]; var theirs = night.Concept(second.bar).Goods[second.slot];
+        if (host)
+        {
+            me.Cash = 100;
+            At(first.bar);
+            yield return new WaitForSecondsRealtime(.8f);
+            night.RequestGood(first.bar, first.slot);
+            yield return new WaitForSecondsRealtime(.3f);
+            ok &= me.Has(mine) && night.Sold(first.bar, first.slot) && me.Cash == 100 - BarGoods.Get(mine).Price;
+            Debug.Log($"BarsCheck host bought {mine} ok={ok}");
+            while (NetworkPlayer.All.Count < 2) yield return null;
+            var guest = NetworkPlayer.All.Find(p => !p.IsOwner);
+            while (guest.Cash == 0) yield return null;   // the late-join wallet comes first
+            yield return new WaitForSecondsRealtime(1f);
+            guest.Cash = 100;
+            float until = Time.realtimeSinceStartup + 25f;
+            while (!guest.Has(theirs) && Time.realtimeSinceStartup < until) yield return null;
+            ok &= guest.Has(theirs) && night.Sold(second.bar, second.slot) && guest.Mix.Move == Drinks.Get(night.Concept(first.bar).Special).Move;
+            Debug.Log($"BarsCheck host pass={ok} guest carries [{BarGoods.List(guest.Goods)}] cash={guest.Cash} move={guest.Mix.Move}");
+            while (nm.ConnectedClientsIds.Count > 1) yield return null;
+        }
+        else
+        {
+            var other = NetworkPlayer.All.Find(p => !p.IsOwner);
+            ok &= night.Sold(first.bar, first.slot) && other && other.Has(mine);
+            bool late = ok;
+            while (me.Cash != 100) yield return null;
+            At(first.bar);
+            yield return new WaitForSecondsRealtime(1.2f);
+            night.RequestGood(first.bar, first.slot);
+            yield return new WaitForSecondsRealtime(.6f);
+            bool refused = me.Cash == 100 && !me.Has(mine);
+            var special = night.Concept(first.bar).Special;
+            int price = night.Price(special, first.bar, me.OwnerClientId, Mixer.Plain);
+            night.RequestBuy(special, first.bar);
+            yield return new WaitForSecondsRealtime(.8f);
+            bool drank = me.Cash == 100 - price + BarConcept.Tip && me.Mix.Move == Drinks.Get(special).Move;
+            int left = me.Cash;
+            At(second.bar);
+            yield return new WaitForSecondsRealtime(1.2f);
+            night.RequestGood(second.bar, second.slot);
+            yield return new WaitForSecondsRealtime(.8f);
+            bool got = me.Has(theirs) && night.Sold(second.bar, second.slot) && me.Cash == left - BarGoods.Get(theirs).Price;
+            ok &= refused && drank && got;
+            Debug.Log($"BarsCheck guest pass={ok} lateJoin={late} refused={refused} drank={drank} got={got} cash={me.Cash} carries [{BarGoods.List(me.Goods)}]");
+            yield return new WaitForSecondsRealtime(1f);
+        }
+        nm.Shutdown();
+        yield return new WaitForSecondsRealtime(.6f);
+        Application.Quit(ok ? 0 : 1);
+    }
+
+    // Host and one guest (-boxing): HP, block, a click punch, a perfect block on a real fighter and a knockout,
+    // each checked on the machine that didn't do it.
+    IEnumerator BoxingCheck(bool host, NetworkManager nm)
+    {
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        PedestrianNet.Calm = true;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        if (host)
+        {
+            while (!night.Planned) yield return null;
+            night.StartRun();
+        }
+        while (night.CurrentPhase != NightPhase.Run || NetworkPlayer.All.Count < 2 || !PedestrianSystem.Instance) yield return null;
+        var other = NetworkPlayer.All.Find(p => !p.IsOwner);
+        var input = me.GetComponent<PlayerInputReader>();
+        var combat = me.GetComponent<PlayerCombat>();
+        input.MoveOverride = Vector2.zero;
+        input.LookDegreesOverride = Vector2.zero;
+        input.PunchOverride = input.RightPunchOverride = input.CoverOverride = false;
+        me.Controller.CameraRig.FirstPerson = true;
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(0f, 299.5f, 0f);
+        floor.transform.localScale = new Vector3(30f, 1f, 30f);
+        void Place(Vector3 at, float yaw)
+        {
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            me.Controller.Teleport(at, turn);
+            me.GetComponent<Unity.Netcode.Components.NetworkTransform>().Teleport(at, turn, me.transform.localScale);
+        }
+        yield return new WaitForSecondsRealtime(2f);
+        PedestrianBody npc = null;
+        foreach (var b in PedestrianSystem.Instance.Bodies)
+            if (b && b.Combat != null && b.Id < 10000 && (!npc || b.Id < npc.Id)) npc = b;
+        void Pin()
+        {
+            if (!npc.Busy) npc.Play(PedReaction.Watch, Vector3.zero, npc.transform.position + Vector3.back, 1, 60f, 60f);
+            npc.transform.SetPositionAndRotation(new Vector3(6f, 300f, 1.3f), Quaternion.Euler(0f, 180f, 0f));
+        }
+        // Somebody else for the slide kick.
+        PedestrianBody second = null;
+        foreach (var b in PedestrianSystem.Instance.Bodies)
+            if (b && b.Combat != null && b != npc && b.Id < 10000 && (!second || b.Id < second.Id)) second = b;
+        void PinSecond()
+        {
+            if (!second.Busy) second.Play(PedReaction.Watch, Vector3.zero, second.transform.position + Vector3.back, 1, 60f, 60f);
+            second.transform.SetPositionAndRotation(new Vector3(11f, 300f, -3f), Quaternion.Euler(0f, 180f, 0f));
+        }
+        Debug.Log($"BoxingCheck fighter={(npc ? npc.Id : -1)}");
+        if (host)
+        {
+            Place(new Vector3(0f, 301.12f, 1.2f), 180f);
+            bool hurt = false, cover = false, fist = false, bruised = false, stagger = false, swung = false, out_ = false, down = false, awake = false;
+            float attackAt = 0f;
+            bool grabbed = false, thrown = false, slid = false, kicked = false;
+            // Once hit, the fighter may swing before we ask it to: follow the attack event, whoever started it.
+            PedestrianNet.Played += (b, r) =>
+            {
+                if (b == second && slid && (r == PedReaction.Stagger || r == PedReaction.Down)) kicked = true;
+                if (b != npc) return;
+                Debug.Log($"BoxingCheck event {r} at {Time.time:0.00}");
+                if (swung && r == PedReaction.Stagger) stagger = true;
+                if (r == PedReaction.Counter) swung = true;
+            };
+            while (NetworkPlayer.All.Count > 1)
+            {
+                hurt |= Mathf.Approximately(other.Health, 80f);
+                cover |= other.BothFistsUp;
+                fist |= other.FistUp && !other.BothFistsUp;
+                if (other.transform.position.x > 5f && !swung)
+                {
+                    Pin();
+                    bruised |= npc.ShownHealth < 0.99f;
+                    if (bruised && attackAt == 0f) attackAt = Time.time + 2.5f;
+                    if (attackAt > 0f && Time.time > attackAt) PedestrianNet.Instance.TryCounter(npc, other, GuardDirection.Left, true);
+                }
+                grabbed |= NetworkPlayer.HolderOf(me.transform) == other;
+                thrown |= grabbed && combat.LastTakenImpulse > 6f;
+                slid |= other.Controller.SlideKicking;
+                if (other.transform.position.x > 9f && !kicked) PinSecond();
+                out_ |= other.KnockedOut;
+                down |= other.KnockedOut && other.Controller.IsFallen;
+                awake |= out_ && !other.KnockedOut && !other.Controller.IsFallen && Mathf.Approximately(other.Health, NetworkPlayer.WakeHealth);
+                yield return null;
+            }
+            bool ok = hurt && cover && fist && bruised && swung && stagger && grabbed && thrown && slid && kicked && out_ && down && awake && Mathf.Approximately(me.Health, 100f);
+            Debug.Log($"BoxingCheck host pass={ok} hurt={hurt} cover={cover} fist={fist} bruised={bruised} swung={swung} stagger={stagger} grabbed={grabbed} thrown={thrown} slid={slid} kicked={kicked} out={out_} down={down} awake={awake} own={me.Health:0}");
+            Application.Quit(ok ? 0 : 1);
+        }
+        else
+        {
+            int hits = 0; var result = PlayerCombat.BlockResult.None;
+            combat.Landed += (t, p, power, guarded, fin) => hits++;
+            combat.Took += (r, damage, push) => result = r;
+            Place(new Vector3(0f, 301.12f, 0f), 0f);
+            yield return new WaitForSecondsRealtime(1.5f);
+            me.TakeDamage(20f);
+            yield return new WaitForSecondsRealtime(1f);
+            bool hurt = Mathf.Approximately(me.Health, 80f);
+            input.RightTapOverride = true;
+            yield return new WaitForSecondsRealtime(1f);
+            bool friend = hits > 0 && Mathf.Approximately(other.Health, 100f);
+            input.CoverOverride = true;
+            yield return new WaitForSecondsRealtime(1f);
+            input.CoverOverride = false;
+            Place(new Vector3(6f, 301.12f, 0f), 0f);
+            float limit = Time.realtimeSinceStartup + 1.5f;
+            while (Time.realtimeSinceStartup < limit) { Pin(); yield return null; }
+            hits = 0;
+            input.LeftTapOverride = true;
+            limit = Time.realtimeSinceStartup + 0.5f;
+            while (hits == 0 && Time.realtimeSinceStartup < limit) { Pin(); yield return null; }
+            yield return new WaitForSecondsRealtime(0.5f);
+            bool bruised = hits > 0 && npc.ShownHealth < 0.99f;
+            result = PlayerCombat.BlockResult.None;
+            limit = Time.realtimeSinceStartup + 8f;
+            while (npc.Telegraph < 0.8f && Time.realtimeSinceStartup < limit) yield return null;
+            input.CoverOverride = true;
+            limit = Time.realtimeSinceStartup + 1f;
+            while (result == PlayerCombat.BlockResult.None && Time.realtimeSinceStartup < limit) yield return null;
+            bool parry = result == PlayerCombat.BlockResult.Parried;
+            yield return new WaitForSecondsRealtime(0.5f);
+            input.CoverOverride = false;
+            // Grab the host (wherever the punch left them) and throw them to the right.
+            Place(new Vector3(other.transform.position.x, 301.12f, other.transform.position.z - 1.3f), 0f);
+            yield return new WaitForSecondsRealtime(1f);
+            input.GrabOverride = true;
+            limit = Time.realtimeSinceStartup + 2f;
+            while (!me.Grappling && Time.realtimeSinceStartup < limit) yield return null;
+            bool held = me.Grappling;
+            Debug.Log($"BoxingCheck event grab held={held} target={(combat.GrabTarget ? combat.GrabTarget.name : "none")} gap={other.transform.position - me.transform.position:F2} hand={combat.FistWorld - me.transform.position:F2} fist={me.FistUp}");
+            yield return new WaitForSecondsRealtime(0.3f);
+            input.RightPunchOverride = true; input.RightTapOverride = true;
+            for (int i = 0; i < 4; i++) { input.LookDegreesOverride = new Vector2(9f, 0f); yield return null; }
+            input.LookDegreesOverride = Vector2.zero;
+            yield return new WaitForSecondsRealtime(0.5f);
+            bool threw = held && !me.Grappling && combat.LastMove == PlayerCombat.Move.Throw;
+            input.RightPunchOverride = false;
+            input.GrabOverride = false;
+            // Slide into the second fighter.
+            Place(new Vector3(11f, 301.12f, -8f), 0f);
+            limit = Time.realtimeSinceStartup + 1f;
+            while (Time.realtimeSinceStartup < limit) { PinSecond(); yield return null; }
+            hits = 0;
+            input.MoveOverride = Vector2.up; input.SprintOverride = true;
+            limit = Time.realtimeSinceStartup + 0.45f;
+            while (Time.realtimeSinceStartup < limit) { PinSecond(); yield return null; }
+            input.DodgeOverride = true;
+            yield return null;
+            yield return null;
+            input.DodgeOverride = false;
+            yield return new WaitForSecondsRealtime(0.25f);
+            input.MoveOverride = Vector2.zero; input.SprintOverride = false;
+            yield return new WaitForSecondsRealtime(0.8f);
+            bool slide = hits > 0 && combat.LastMove == PlayerCombat.Move.Slide;
+            Place(new Vector3(-6f, 301.12f, 0f), 0f);
+            yield return new WaitForSecondsRealtime(1f);
+            me.TakeDamage(60f); me.TakeDamage(60f);
+            yield return new WaitForSecondsRealtime(2f);
+            bool ko = me.KnockedOut && me.Controller.IsFallen;
+            limit = Time.realtimeSinceStartup + 16f;
+            while ((me.KnockedOut || me.Controller.IsFallen) && Time.realtimeSinceStartup < limit) yield return null;
+            yield return new WaitForSecondsRealtime(1f);
+            bool awake = !me.KnockedOut && !me.Controller.IsFallen && Mathf.Approximately(me.Health, NetworkPlayer.WakeHealth);
+            bool ok = hurt && friend && bruised && parry && threw && slide && ko && awake;
+            Debug.Log($"BoxingCheck guest pass={ok} hurt={hurt} friend={friend} bruised={bruised} block={result} threw={threw} slide={slide} ko={ko} awake={awake} health={me.Health:0}");
+            nm.Shutdown();
+            yield return new WaitForSecondsRealtime(.6f);
+            Application.Quit(ok ? 0 : 1);
+        }
+    }
+
+    // Host and one guest (-brawl): a fighter charges the guest, knocks them out, takes their money, and the host gets
+    // it back. The guest checks that it saw all of it from its own side.
+    IEnumerator BrawlCheck(bool host, NetworkManager nm)
+    {
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        if (host)
+        {
+            while (!night.Planned) yield return null;
+            night.StartRun();
+        }
+        while (night.CurrentPhase != NightPhase.Run || NetworkPlayer.All.Count < 2 || !PedestrianSystem.Instance || !CityNavMesh.Ready) yield return null;
+        var seen = new System.Collections.Generic.HashSet<PedReaction>();
+        PedestrianBody npc = null;
+        foreach (var b in PedestrianSystem.Instance.Bodies)
+            if (b && b.Combat != null && b.Id < 10000 && (!npc || b.Id < npc.Id)) npc = b;
+        PedestrianNet.Played += (b, r) => { if (b != npc) return; seen.Add(r); Debug.Log($"BrawlCheck event {r} at {Time.time:0.00} from {npc.transform.position} players {string.Join(" ", NetworkPlayer.All.ConvertAll(p => p.transform.position.ToString()))}"); };
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(0f, 299.5f, 0f);
+        floor.transform.localScale = new Vector3(160f, 1f, 160f);
+        void Place(Vector3 at, float yaw)
+        {
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            me.Controller.Teleport(at, turn);
+            me.GetComponent<Unity.Netcode.Components.NetworkTransform>().Teleport(at, turn, me.transform.localScale);
+        }
+        // The host may still be sending the guest to its spawn point: move only once that has settled.
+        yield return new WaitForSecondsRealtime(3f);
+        Place(new Vector3(host ? 6f : 0f, 301.03f, 0f), 180f);
+        yield return new WaitForSecondsRealtime(host ? 4f : 1f);
+        float limit = Time.realtimeSinceStartup + 40f;
+        if (host)
+        {
+            var guest = NetworkPlayer.All.Find(p => !p.IsOwner);
+            while (guest.Cash == 0) yield return null;
+            guest.Cash = 40;
+            npc.transform.SetPositionAndRotation(new Vector3(0f, 300f, -5f), Quaternion.identity);
+            npc.Combat.Provoke(guest.OwnerClientId, 0f, Time.time);
+            PedestrianNet.Instance.SendCombatAction(npc, PedReaction.Pursue, guest.OwnerClientId, guest.transform.position);
+            while (guest.Health > 99f && Time.realtimeSinceStartup < limit) yield return null;
+            float hurt = guest.Health;
+            // The guest finishes itself off (only the victim's owner reports damage).
+            while (npc.Loot == 0 && Time.realtimeSinceStartup < limit) yield return null;
+            int taken = npc.Loot, left = guest.Cash;
+            // Pull them up long before they'd come round by themselves.
+            bool out_ = guest.KnockedOut;
+            Place(guest.transform.position + Vector3.right * 1.3f, 270f);
+            var hands = me.GetComponent<PlayerInputReader>();
+            hands.InteractOverride = true;
+            float helping = Time.realtimeSinceStartup;
+            while (guest.KnockedOut && Time.realtimeSinceStartup < helping + 5f) yield return null;
+            helping = Time.realtimeSinceStartup - helping;
+            hands.InteractOverride = false;
+            yield return new WaitForSecondsRealtime(1f);
+            while (npc.Hurt && Time.realtimeSinceStartup < limit) yield return null;
+            Place(npc.transform.position + Vector3.up * 1.03f - npc.transform.forward * 1.1f, npc.transform.eulerAngles.y);
+            yield return null;
+            PedestrianNet.ReportHit(npc.Id, npc.transform.forward * 7f, PedHitKind.Punch, GuardDirection.Left);
+            yield return new WaitForSecondsRealtime(.5f);
+            bool ok = seen.Contains(PedReaction.Rush) && hurt < 99f && taken == 16 && left == 24 && guest.Cash == 40 && npc.Loot == 0 && out_ && helping < 2.5f && !guest.KnockedOut;
+            Debug.Log($"BrawlCheck host pass={ok} helped up in {helping:0.0} s, charge took HP to {hurt:0} stolen={taken} left={left} returned={guest.Cash}");
+            limit = Time.realtimeSinceStartup + 15f;
+            while (NetworkPlayer.All.Count > 1 && Time.realtimeSinceStartup < limit) yield return null;
+            Application.Quit(ok ? 0 : 1);
+        }
+        else
+        {
+            bool fell = false, broke = false, loot = false;
+            float apart = 0f;
+            int hits = 0;
+            while (me.Health > 99f && Time.realtimeSinceStartup < limit) { fell |= me.Controller.IsFallen; yield return null; }
+            while (!me.Controller.IsFallen && hits++ < 25) yield return null;
+            fell |= me.Controller.IsFallen;
+            me.TakeDamage(60f); me.TakeDamage(60f);
+            while (!seen.Contains(PedReaction.Recover) && Time.realtimeSinceStartup < limit)
+            {
+                broke |= me.Cash == 24;
+                loot |= npc.Loot == 16;
+                if (npc.Panicking) apart = Mathf.Max(apart, Vector3.ProjectOnPlane(npc.transform.position - me.transform.position, Vector3.up).magnitude);
+                yield return null;
+            }
+            yield return new WaitForSecondsRealtime(.5f);
+            bool ok = fell && broke && loot && me.Cash == 40 && npc.Loot == 0 && apart > 5f && seen.Contains(PedReaction.Rush) &&
+                seen.Contains(PedReaction.Frisk) && seen.Contains(PedReaction.Steal);
+            Debug.Log($"BrawlCheck guest pass={ok} fell={fell} robbed={broke} sawLoot={loot} thiefRan={apart:0.0} cash={me.Cash} events={string.Join(",", seen)}");
+            nm.Shutdown();
+            yield return new WaitForSecondsRealtime(.6f);
+            Application.Quit(ok ? 0 : 1);
+        }
+    }
+
+    IEnumerator Run(bool host)
+    {
+        Application.runInBackground = true;
+        QualitySettings.vSyncCount = 0;
+        Application.targetFrameRate = 25;
+        yield return null;
+        var nm = NetworkManager.Singleton;
+        nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", Port(), "127.0.0.1");
+        bool started = host ? nm.StartHost() : nm.StartClient();
+        Debug.Log($"SpawnCheck started={started} host={host}");
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-bat")>=0)
+        {
+            yield return BatCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-bars")>=0)
+        {
+            yield return BarsCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-boxing")>=0)
+        {
+            yield return BoxingCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-brawl")>=0)
+        {
+            yield return BrawlCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-encounters")>=0)
+        {
+            yield return EncounterCheck(host,nm);
+            yield break;
+        }
+        int last = 0;
+        bool passed = true;
+        for (int round = 0; round < 4; round++)
+        {
+            while (NetworkPlayer.All.Count != 4 || !NetworkPlayer.Local ||
+                   !NightManager.Instance || !NightManager.Instance.City.HasCity ||
+                   NightManager.Instance.City.Seed == last) yield return null;
+            var night = NightManager.Instance;
+            var city = night.City;
+            last = city.Seed;
+            yield return new WaitForSecondsRealtime(host ? 6 : 3);
+            Physics.SyncTransforms();
+            int mask = 0;
+            foreach (var player in NetworkPlayer.All)
+            {
+                Vector3 p = player.transform.position;
+                int slot = -1;
+                for (int i = 0; i < city.SpawnPoints.Count; i++)
+                {
+                    Vector3 d = p - city.SpawnPoints[i].position;
+                    if (Mathf.Abs(d.y) < .3f && new Vector2(d.x,d.z).magnitude < .25f) slot = i;
+                }
+                Debug.Log($"SpawnCheck owner={player.OwnerClientId} slot={slot} pos={p} local={player.IsOwner}");
+                if (slot < 0) Debug.LogError($"SpawnCheck expected {city.SpawnPoints[(int)player.OwnerClientId % 4].position}");
+                if (slot < 0 || host && night.ServerClaimSpawnPoint(player.OwnerClientId) != city.SpawnPoints[slot]) continue;
+                bool clear = true;
+                foreach (var col in Physics.OverlapCapsule(p-Vector3.up*.45f,p+Vector3.up*.45f,.33f,~0,QueryTriggerInteraction.Ignore))
+                    if (!col.transform.IsChildOf(player.transform))
+                    {
+                        Debug.LogError($"SpawnCheck blocked by {col.name}");
+                        clear = false;
+                    }
+                if (clear) mask |= 1 << slot;
+            }
+            Debug.Log($"SpawnCheck round={round} seed={last} theme={city.Theme.name} mask={mask}");
+            // Same town on every screen: the buildings now, then cars and walkers at one shared moment.
+            double solid = 0; int solids = 0;
+            foreach (var col in city.CityRoot.GetComponentsInChildren<Collider>())
+            {
+                if (col.isTrigger || col.GetComponentInParent<PedestrianBody>() || col.attachedRigidbody) continue;
+                var at = col.bounds.center; solids++;
+                solid += at.x*1.7 + at.y*2.3 + at.z*3.1;
+            }
+            Debug.Log($"SameCity seed={last} solids={solids} sum={solid:F0}");
+            double moment = System.Math.Floor(nm.ServerTime.Time/4)*4 + 4;
+            while (nm.ServerTime.Time < moment) yield return null;
+            var line = new System.Text.StringBuilder($"SameMoment seed={last} t={moment:F0} sky={WeatherSystem.Now}");
+            foreach (var t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
+                if (t.name.StartsWith("Walker_") || t.name.StartsWith("TrafficCar_")) line.Append($"|{t.name},{t.position.x:F2},{t.position.z:F2}");
+            Debug.Log(line);
+            if (mask != 15) passed = false;
+            if (host && round < 3)
+            {
+                var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager)
+                    .GetField("_night",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).GetValue(night);
+                var n = night.Night;
+                n.Seed = 12345 + round;
+                n.Theme = round;
+                state.Value = n;
+            }
+        }
+        Debug.Log(passed ? "SpawnCheck PASS" : "SpawnCheck FAILED");
+        if (!host) yield return new WaitForSecondsRealtime(6);
+        Application.Quit(passed ? 0 : 1);
+    }
+}
+#endif

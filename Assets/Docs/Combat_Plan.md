@@ -4,13 +4,15 @@
 
 Assisted is the default in the city and at playground startup. It supports elbow flare and shoulder rotation while you trace the strike. The playground's saved profiles stay local to that tool.
 
-For a combination hold both buttons and reverse across the same opponent. Alternate hands within 0.85 seconds of the last contact. The second impact gets 8% more power and the third and later alternating contacts get 16%. Returning to the same hand or changing targets restarts the count. This counts physical contacts, including blocked hits, before the victim resolves defense. Rolling or falling clears the count. Each hand still needs to recover.
+For a combination hold both buttons and reverse across the same opponent. Alternate hands within 0.85 seconds of the last contact. The second impact gets 8% more power and the third and later alternating contacts get 16%. Returning to the same hand or changing targets restarts the count. This counts physical contacts, including blocked hits, before the victim resolves defense. Dashing or falling clears the count. Each hand still needs to recover.
 
 Sprint forward and swing to put your shoulder into a running hit. Swing after leaving the ground for a jumping attack. A downward drag in the air adds up to 15 cm of downward wrist travel. You still have to reach the target. Neither running nor jumping fires a punch on its own.
 
+Press either fist button and whip your view across them to punch, and hold Q or LB to block (GDD, sections 3 and 7). The rest of this page covers the free hand, which you get by holding a fist button for longer than 0.28 seconds without whipping.
+
 Hold left mouse or LT for the left fist, right mouse or RT for the right. Drag the fist out to its side to bend the elbow and pull it back. Move across your opponent to make a hook. Lift your hand first and sweep down for an overhand, or start low and sweep up for an uppercut. You supply the path, including the wind-up and follow-through. You can pause, change direction or stop short. Releasing lowers the hand.
 
-The hand retains its horizontal and vertical position within the aiming range. Faster movement opens the elbow for reach. The physical joints lag the moving grip and resist solid surfaces. Only a moving wrist traveling with the input can register a punch. Motion beyond the hand range turns the camera. Lower both hands to return to normal look.
+The hand retains its horizontal and vertical position within the aiming range. Faster movement opens the elbow for reach. The physical joints lag the moving grip and resist solid surfaces. A punch starts when the moving wrist follows a deliberate sweep. As the elbow opens, a hook can still connect while the fist drives forward and the player continues the original gesture. Slow placement and recoil cannot start a punch. Motion beyond the hand range turns the camera. Lower both hands to return to normal look.
 
 Tap G or D-pad down with a fist raised to focus a visible opponent near the center of the view within 6 m. The camera tracks them while the hands move freely. Tap again or lower both fists to leave focus. Losing sight, moving beyond 8 m or a knockdown also ends focus.
 
@@ -18,17 +20,17 @@ With both up, sweep left to lead with the right fist or right to lead with the l
 
 ### Clinch
 
-Raise a fist, face an opponent at arm’s length and hold R / X. Steer or step back to pull them. Release Grab or lower the gripping hand to let go. F / B shoves them away. Moving into the shove increases force. The holder can dodge to disengage. A player being held can dodge out of reach. The hold breaks after three seconds, on falls, obstruction or separation. Release Grab before attempting another hold.
+Face an opponent up close and hold R / X. No raised fist needed: you lunge and reach for them. Press a fist and whip the view to throw them that way, or click to push. Steer or step back to pull them. Release Grab or lower the gripping hand to let go. F / B shoves them away. Moving into the shove increases force. The holder can dodge to disengage. A player being held can dodge out of reach. The hold breaks after three seconds (one and a half for a fighter who isn’t worn down), on falls, obstruction or separation. Release Grab before attempting another hold.
 
 ### Evasion
 
-Tap Left Ctrl or RB for a 1.35 m step along your movement direction, or a backstep at rest. A step takes 0.23 s and has a 0.7 s cooldown. Double-tap the sprint binding (Left Shift by default) within 0.30 s for a 3.25 m roll. Holding sprint still runs. Rolls take 0.58 s with a 1.05 s cooldown shared with the step. Both require ground contact.
+Tap Left Ctrl or RB for a 1.35 m step along your movement direction, or a backstep at rest. A step takes 0.18 s and starts a 0.52 s cooldown. Press up to 0.09 s early to queue the next grounded step. Double-tap the sprint binding (Left Shift by default) within 0.30 s to dash 1.8 m in 0.24 s. A dash starts a 0.7 s cooldown. Both actions check the same timer. Holding sprint still runs.
 
-Use movement to aim the roll. At rest it goes forward. The camera briefly pulls outside the body and restores your view choice. Rolling drops props and lowers fists. You keep your normal collision capsule and can still be hit. A square impact at speed against a substantial wall can ragdoll even a sober player. Existing fall grace still applies.
+The dash uses camera-relative movement on the second tap, including diagonals. At rest it goes forward. The player stays upright in the selected view. Dashing drops props and lowers fists. Normal collision, hit and drunken fall rules apply.
 
 ### Physics and authority
 
-Owners drive the roll and resolve their own falls. Two bytes in DrunkState carry current roll phase and world yaw for peers and late joiners. The existing fall flags take over on impact. Despawning removes the pose. The contact chain lives on the attacking owner and modifies the existing outgoing hit strength. NPC reactions remain host decisions. No chain history is replayed on join or retained after owner disconnect. Use matching client and host builds.
+Owners drive the dash and resolve their own falls. Two bytes in DrunkState carry current dash phase and world yaw for peers and late joiners. The existing fall flags take over on impact. Despawning removes the pose. The contact chain lives on the attacking owner and modifies the existing outgoing hit strength. NPC reactions remain host decisions. No chain history is replayed on join or retained after owner disconnect. Use matching client and host builds.
 
 The owner simulates upper arm, forearm and fist rigid bodies connected by a shoulder socket, elbow hinge and limited wrist. Only raised hands instantiate the rig. It is separate from the character ragdoll. Arm colliders resist the environment, while the existing owner sweep and target cooldown determine combat hits. Local elbows guide the visual skeleton. Peers reconstruct the pose from the replicated hand positions.
 

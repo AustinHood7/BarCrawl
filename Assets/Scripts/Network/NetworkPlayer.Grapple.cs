@@ -51,7 +51,7 @@ public partial class NetworkPlayer
     void RequestGripRpc(bool right, RpcParams args = default)
     {
         if (args.Receive.SenderClientId != OwnerClientId || Time.time < _nextGrip ||
-            Grappling || _pc.IsFallen || !FistUp || HolderOf(transform) != null ||
+            Armed || Grappling || _pc.IsFallen || !FistUp || HolderOf(transform) != null ||
             (!BothFistsUp && FistRightHand != right)) return;
         _nextGrip = Time.time + 0.16f;
         Vector3 hand = right == FistRightHand ? FistWorld : OffHandGuard;
@@ -80,7 +80,8 @@ public partial class NetworkPlayer
                     chosen = new Grip { Kind = 1, Ped = b.Id, Right = right };
         if (chosen.Kind == 0) return;
         _grip.Value = chosen;
-        _releaseAt = Time.time + 3f;
+        // A fresh fighter shakes you off quickly. Anybody else, or one who is worn down, you can drag about.
+        _releaseAt = Time.time + (HeldPed?.Combat is { Rocked: false } ? 1.5f : 3f);
         if (chosen.Kind == 1) PedestrianNet.Instance.Engage(HeldPed, this);
     }
 
@@ -89,13 +90,43 @@ public partial class NetworkPlayer
     {
         if (args.Receive.SenderClientId != OwnerClientId || !Grappling) return;
         Transform other = GripTarget;
-        Grip held = _grip.Value;
-        bool canThrow = shove && other != null && GripValid(other);
-        DropGrip();
-        if (!canThrow) return;
+        if (!shove || other == null) { DropGrip(); return; }
         Vector3 away = Vector3.ProjectOnPlane(other.position - transform.position, Vector3.up).normalized;
-        Vector3 direction = (away + transform.forward * 0.85f).normalized;
-        float power = 5f + Mathf.Clamp(Vector3.Dot(SyncedVelocity, direction), 0f, 3.5f);
+        Toss((away + transform.forward * 0.85f).normalized, 5f);
+    }
+
+    /// <summary>Owner: throw whoever you hold the way the view was whipped (x right, y up). No whip = a push.</summary>
+    internal bool Throw(Vector2 whip, float strength)
+    {
+        if (!IsOwner || !Grappling) return false;
+        Quaternion yaw = _pc.CameraRig != null ? _pc.CameraRig.YawRotation : transform.rotation;
+        Vector2 way = strength > 0f ? whip.normalized : Vector2.zero;
+        Vector3 direction = yaw * new Vector3(way.x, 0f, 0.6f + 0.4f * Mathf.Abs(way.y)).normalized;
+        ThrowGripRpc(new Vector2(direction.x, direction.z), strength);
+        _mustRelease = true;
+        return true;
+    }
+
+    [Rpc(SendTo.Server)]
+    void ThrowGripRpc(Vector2 way, float strength, RpcParams args = default)
+    {
+        if (args.Receive.SenderClientId != OwnerClientId || !Grappling || !float.IsFinite(way.sqrMagnitude) ||
+            way.sqrMagnitude < 0.1f || !float.IsFinite(strength)) return;
+        Toss(new Vector3(way.x, 0f, way.y).normalized, Mathf.Lerp(5f, 10.5f, strength));
+    }
+
+    // Host. Drink costs you aim and strength, moving into it adds some.
+    void Toss(Vector3 direction, float power)
+    {
+        Transform other = GripTarget;
+        Grip held = _grip.Value;
+        bool valid = other != null && GripValid(other);
+        DropGrip();
+        if (!valid) return;
+        direction = _drunk.SwayAim(direction, 16f);
+        direction.y = 0f;
+        direction.Normalize();
+        power = power * (1f - 0.35f * _drunk.Impaired) + Mathf.Clamp(Vector3.Dot(SyncedVelocity, direction), 0f, 3.5f) * 0.6f;
         if (held.Kind == 1) PedestrianNet.Instance.ThrowFromGrip(OwnerClientId, held.Ped, direction * power);
         else FindByClient(held.Client)?.ReceiveHitRpc(direction * power, power >= 7f);
     }

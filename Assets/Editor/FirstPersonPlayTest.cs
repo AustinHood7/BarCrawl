@@ -58,6 +58,7 @@ static class FirstPersonPlayTest
     static void Begin()
     {
         _running = true;
+        PedestrianNet.Calm = true;   // these measure one opponent at a time; Brawl covers the rest
         _log.Clear(); _stack.Clear();
         _log.AppendLine($"First person play test {DateTime.Now}");
         _tStart = Now; _waitUntil = 0;
@@ -1117,8 +1118,9 @@ static class FirstPersonPlayTest
                     }
                     Log($"sprint cover: speed {pc.Velocity.magnitude:F1}, wrist drift {drift:F3} m, twist {twist:F1} degrees");
                     Shot(cam, "Logs/guard_sprint.png");
-                    if (pc.Velocity.magnitude < 4f || drift > 0.06f || twist > 12f)
-                        failures.Add("Unstable running guard or did not sprint");
+                    // Blocking stops everything from the front, so it costs speed: 60% of a sprint (6 m/s).
+                    if (pc.Velocity.magnitude is < 3f or > 4.2f) failures.Add("Blocking should slow a sprint to about 3.6 m/s");
+                    if (drift > 0.06f || twist > 12f) failures.Add("Unstable running guard");
                     _in.MoveOverride = Vector2.zero;
                     _in.SprintOverride = false;
                 }
@@ -1196,10 +1198,17 @@ static class FirstPersonPlayTest
         // Exercise the host decision on a real defender in the generated city.
         PedestrianBody defender = null;
         foreach (var candidate in PedestrianSystem.Instance.Bodies)
-            if (candidate != null && candidate.Personality == PedPersonality.Grumpy && !candidate.Busy && candidate.IK != null)
-            { defender = candidate; break; }
+        {
+            if (!candidate || candidate.Personality != PedPersonality.Grumpy || candidate.Busy || !candidate.IK) continue;
+            // Leave a clear lane for the player capsule and the subsequent focus check.
+            Vector3 chest = candidate.transform.position + Vector3.up * 1.4f;
+            if (Physics.SphereCast(chest, .45f, candidate.transform.forward, out _, 2.25f,
+                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            defender = candidate;
+            break;
+        }
         if (defender == null) throw new InvalidOperationException("No defender spawned");
-        var spot = defender.transform.position + defender.transform.forward * 2.25f + Vector3.up * 0.12f;
+        var spot = defender.transform.position + defender.transform.forward * 2.25f + Vector3.up * 1.02f;
         pc.Teleport(spot, Quaternion.LookRotation(-defender.transform.forward));
         yawField.SetValue(cam, defender.transform.eulerAngles.y + 180f);
         defender.Play(PedReaction.Watch, Vector3.zero, spot, np.OwnerClientId, 6f, 6f);
@@ -1223,7 +1232,7 @@ static class FirstPersonPlayTest
             Quaternion.LookRotation(-defender.transform.forward));
         Shot(cam, "Logs/fp_defender.png");
         cam.transform.SetPositionAndRotation(originalPosition, originalRotation);
-        Vector3 shove = -defender.transform.forward * 4f;
+        Vector3 shove = -defender.transform.forward * 5f;   // clear of the 4 that an engaged fighter shrugs off
         PedestrianNet.ReportHit(defender.Id, shove, PedHitKind.Punch, covered);
         if (defender.Current != PedestrianBody.State.Confront) throw new InvalidOperationException("Guarded NPC hit passed through");
         var open = covered == GuardDirection.High ? GuardDirection.Low : GuardDirection.High;
@@ -1239,7 +1248,14 @@ static class FirstPersonPlayTest
         yield return 0.35f;
         _in.FocusOverride = true;
         yield return 0.25f;
-        if (cam.FocusedOpponent == null) throw new InvalidOperationException("No visible opponent acquired");
+        if (cam.FocusedOpponent == null)
+        {
+            Vector3 eye = pc.transform.position + Vector3.up * .68f, gap = defender.transform.position + Vector3.up * 1.4f - eye;
+            string between = "";
+            foreach (var h in Physics.RaycastAll(eye, gap.normalized, gap.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!h.transform.IsChildOf(pc.transform) && !h.transform.IsChildOf(defender.transform)) between += " " + h.collider.name;
+            throw new InvalidOperationException($"No visible opponent acquired: {defender.Current}, {gap.magnitude:F2} m, facing {Vector3.Dot(cam.transform.forward, gap.normalized):F2}, fists {combat.FistsUp}, fallen {pc.IsFallen}, between:{between}");
+        }
         Log($"focus: locked on {cam.FocusedOpponent.name}");
         Shot(cam, "Logs/fp_focus.png");
         _in.RightPunchOverride = false;

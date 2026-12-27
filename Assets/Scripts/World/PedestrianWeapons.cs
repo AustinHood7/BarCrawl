@@ -118,12 +118,15 @@ public partial class PedestrianBody
         PedestrianNet.Instance.SendCombatAction(this, PedReaction.Pursue, _target, _source);
     }
 
+    int _comboHits;
     void Strike(NetworkPlayer victim, Vector3 direction)
     {
         var stats = WeaponStats;
-        float force = Combat.Profile.punchForce * stats.ForceScale;
-        if (Armed) force *= Combat.Profile.weaponForceScale;
-        victim.NpcStrikeRpc(Id, direction * force, CounterSide, Armed && force >= 6f);
+        var profile = Combat.Profile;
+        float force = Armed
+            ? profile.punchForce * stats.ForceScale * profile.weaponForceScale
+            : _heavy ? profile.heavyForce : profile.FistForce(_comboHits, _followUp == GuardDirection.None);
+        victim.NpcStrikeRpc(Id, direction * force, CounterSide, force >= 6f, _heavy);
         if (Armed) _weapon.ApplyWear(stats.Wear);
     }
 

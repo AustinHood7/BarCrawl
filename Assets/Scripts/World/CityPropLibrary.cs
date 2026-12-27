@@ -68,6 +68,8 @@ public sealed class CityPropLibrary : ScriptableObject
 
         public Material Resolve(Material original, string slot, Func<string, Material> procedural)
         {
+            var painted = PaintedLook.Slot(slot);   // models that carry their own paint
+            if (painted != null) return painted;
             if (Procedural(slot)) return procedural(slot) ?? original;
             return Find(entry.overrides, slot) ?? Find(library.shared, slot) ?? original;
         }
@@ -88,7 +90,15 @@ public sealed class CityPropLibrary : ScriptableObject
     {
         var library = Resources.Load<CityPropLibrary>(folder + "/Library");
         Entry rule = library != null ? Array.Find(library.props, e => e != null && e.key == key) : null;
-        var model = rule != null && rule.prefab != null ? rule.prefab : Resources.Load<GameObject>(folder + "/" + key);
+        var model = rule?.prefab;
+        if (model == null && folder == "CityProps" && PaintedLook.Available)
+        {
+            // The hand-painted models (ArtSource/PaintedWorld) replace older ones of the same name.
+            string name = key.Substring(key.LastIndexOf('/') + 1);
+            model = Resources.Load<GameObject>("CityProps/Painted/" + name);
+            if (model == null) model = Resources.Load<GameObject>("CityProps/Facade/" + name);
+        }
+        if (model == null) model = Resources.Load<GameObject>(folder + "/" + key);
         return model == null ? null : new Prop(model, library, rule);
     }
 }

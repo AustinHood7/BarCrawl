@@ -23,7 +23,7 @@ public static class NpcCombatTests
         Check(NpcWeaponStats.For(NpcWeapon.Bottle).Wear >= 4f, "Bottle survived first impact");
         Check(NpcWeaponStats.For(NpcWeapon.Pipe).ExtraReach > NpcWeaponStats.For(NpcWeapon.Bottle).ExtraReach, "Pipe reach");
         Check(NpcWeaponStats.For(NpcWeapon.None).ForceScale == 1f, "Changed fist damage");
-        var fighter = new NpcCombatAI(profile);
+        var fighter = new NpcCombatAI(new NpcCombatProfile { resolve = 12f });
         var other = new NpcCombatAI(profile);
         fighter.Provoke(7, 4f, 0f);
         Check(fighter.Target == 7 && fighter.Continue(1f, 4f, true), "Lost remote aggressor");
@@ -49,6 +49,38 @@ public static class NpcCombatTests
         Check(!fighter.Continue(30f, 1f, true), "Pursuit never timed out");
         fighter.Provoke(7, 7f, 31f);
         Check(fighter.Engaged, "Old damage carried into new fight");
+        Check(profile.FistForce(0,true)==profile.punchForce && profile.FistForce(1,false)==profile.punchForce, "Miss granted a finisher");
+        Check(profile.FistForce(1,true)<9f && profile.FistForce(2,true)>=9f, "Wrong clean combo threshold");
+        var street = new NpcCombatAI(profile);
+        Check(street.Impact(7, 3, 0, false, false, false)==PedReaction.Stagger &&
+            street.Impact(7, 3, .2f, false, false, false)==PedReaction.Brace, "Taps reset hit stun");
+        Check(street.Impact(7, 7, .5f, false, true, false)==PedReaction.Stagger && street.Rocked,
+            "Crossing the rocked threshold should interrupt a committed punch");
+        street = new NpcCombatAI(profile);
+        Check(street.Impact(7, 14, 0, false, false, true)==PedReaction.Stagger, "One punch floored fighter");
+        street = new NpcCombatAI(profile);
+        Check(street.Impact(7, 12, 0, false, false, false)==PedReaction.Stagger &&
+            street.Impact(7, 12, .3f, false, false, false)==PedReaction.Stagger, "Hard flicks floored somebody in two");
+        street = new NpcCombatAI(profile);
+        Check(street.Impact(7, 7.5f, 0, false, false, false)==PedReaction.Stagger && !street.Rocked, "Rocked by the first punch");
+        Check(street.Impact(7, 7.5f, .3f, false, false, false)==PedReaction.Stagger && street.Rocked, "Second punch should rock, not floor or bounce off");
+        Check(street.Impact(7, 7.5f, .6f, false, true, false)==PedReaction.Down && street.Engaged, "Combo should floor, not rout");
+        Check(street.Impact(7, 14, 5, false, false, false)==PedReaction.Stagger, "Recovery failed");
+        Check(street.Impact(7, 16, 6, false, false, false)==PedReaction.Down && street.Scared(6), "Resolve never broke");
+        var rival = new NpcCombatAI(NpcCombatProfile.Rival(false));
+        Check(rival.Impact(7, 7.5f, 0, false, false, false)==PedReaction.Stagger &&
+            rival.Impact(7, 7.5f, .46f, false, false, false)==PedReaction.Brace &&
+            rival.Impact(7, 7.5f, .8f, false, true, false)==PedReaction.Stagger && rival.Rocked &&
+            rival.Impact(7, 7.5f, 1.1f, false, false, false)==PedReaction.Down, "Rival pressure sequence");
+        rival = new NpcCombatAI(NpcCombatProfile.Rival(false));
+        rival.Provoke(7,0,0);
+        Check(rival.Impact(8, 5, .4f, false, true, false)==PedReaction.Brace && rival.Target==7, "Jab cancelled committed swing");
+        Check(rival.Impact(7, 10, .9f, false, false, true)==PedReaction.Stagger && rival.Rocked, "Punish should rock a rival");
+        Check(rival.Impact(7, 8, 1.3f, false, false, true)==PedReaction.Down, "Missed punish window");
+        var boss = new NpcCombatAI(NpcCombatProfile.Rival(true));
+        Check(boss.Impact(7, 12, 0, true, false, false)==PedReaction.Stagger, "Weapon erased enforcer");
+        Check(boss.Impact(7, 12, 5, true, false, false)==PedReaction.Stagger, "Poise did not recover");
+        Check(boss.Impact(7, 12, 6, true, false, false)==PedReaction.Down && boss.Engaged, "Weapon follow-up failed");
         var stubborn = new NpcCombatAI(new NpcCombatProfile { resolve = 30, pursuitRange = 25 });
         stubborn.Provoke(8, 15, 0);
         Check(stubborn.Continue(1, 20, true), "Ignored custom profile");

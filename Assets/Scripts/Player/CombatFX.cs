@@ -4,9 +4,9 @@ using UnityEngine;
 /// <summary>
 /// Local combat feedback: impact sounds, whooshes and a small spark burst. Static, created on first use, nothing
 /// networked: every machine calls it from what it sees (PlayerCombat on the attacker's machine when a hit lands,
-/// DrunkCharacterAnimator on every copy when a punch or hit reaction plays). A hit on the same target within
-/// <see cref="DedupeTime"/> plays once, so the attacker's instant hit and the victim's replicated hit reaction
-/// arriving a moment later don't double up.
+/// DrunkCharacterAnimator on every copy when a punch or hit reaction plays). Contacts seen first hand always play.
+/// An echo (the replicated reaction to one) is dropped for <see cref="DedupeTime"/> after a first-hand contact on the
+/// same target, so fast combinations keep every impact and still never double up.
 ///
 /// Placeholder audio: the clips are synthesized at startup (a pitched-down thump plus a noise click; whoosh =
 /// filtered noise) until real sound effects exist. Swap <see cref="_thuds"/> / <see cref="_heavy"/> /
@@ -23,7 +23,8 @@ public static class CombatFX
     static int _next;
     static AudioClip[] _thuds, _heavy, _whoosh;
     static ParticleSystem _sparks;
-    static readonly Dictionary<int, float> _lastHit = new();
+    static readonly Dictionary<int, float> _lastHit = new(), _lastEcho = new();
+    static AudioClip _guard, _crack;
     static System.Random _rng = new System.Random(1234);
 
     static bool Ensure()
@@ -49,6 +50,8 @@ public static class CombatFX
         _thuds = new[] { Thud(1, false), Thud(2, false), Thud(3, false) };
         _heavy = new[] { Thud(11, true), Thud(12, true) };
         _whoosh = new[] { Whoosh(21, false), Whoosh(22, false), Whoosh(23, true) };
+        _guard = GuardSmack(31);
+        _crack = Crack(41);
         _sparks = BuildSparks(_root.transform);
         return true;
     }
@@ -62,20 +65,51 @@ public static class CombatFX
         Play(heavy ? _whoosh[2] : _whoosh[_rng.Next(2)], pos, heavy ? 0.55f : 0.4f, heavy ? 0.85f : 1f);
     }
 
-    /// <summary>A hit landing on <paramref name="target"/> at <paramref name="point"/>. strength 0..1.</summary>
-    public static void Hit(Transform target, Vector3 point, float strength, bool heavy)
+    /// <summary>This machine is about to show a contact itself: ignore the reaction it causes.</summary>
+    public static void Claim(Transform target)
     {
-        if (!Ensure()) return;
-        if (target != null)
+        if (target == null) return;
+        if (_lastHit.Count > 64) _lastHit.Clear();
+        _lastHit[target.GetInstanceID()] = Time.time;
+    }
+
+    static bool Fresh(Transform target, bool echo)
+    {
+        if (target == null) return true;
+        if (!echo) { Claim(target); return true; }
+        int id = target.GetInstanceID();
+        if (_lastHit.TryGetValue(id, out float t) && Time.time - t < DedupeTime) return false;
+        if (_lastEcho.TryGetValue(id, out t) && Time.time - t < 0.08f) return false;
+        if (_lastEcho.Count > 64) _lastEcho.Clear();
+        _lastEcho[id] = Time.time;
+        return true;
+    }
+
+    /// <summary>A punch stopped by a guard: a dry slap and a few cold sparks, so it never reads as a clean hit.</summary>
+    public static void Block(Transform target, Vector3 point, bool echo = false)
+    {
+        if (!Ensure() || !Fresh(target, echo)) return;
+        Play(_guard, point, 0.6f, 1f);
+        if (_sparks == null) return;
+        var e = new ParticleSystem.EmitParams { position = point, applyShapeToPosition = false, startColor = new Color(0.45f, 0.7f, 1f) };
+        for (int i = 0; i < 5; i++)
         {
-            int id = target.GetInstanceID();
-            if (_lastHit.TryGetValue(id, out float t) && Time.time - t < DedupeTime) return;
-            _lastHit[id] = Time.time;
-            if (_lastHit.Count > 64) _lastHit.Clear();
+            e.velocity = new Vector3((float)_rng.NextDouble() - 0.5f, (float)_rng.NextDouble() - 0.3f, (float)_rng.NextDouble() - 0.5f) * 4f;
+            e.startLifetime = 0.12f;
+            e.startSize = 0.05f;
+            _sparks.Emit(e, 1);
         }
+    }
+
+    /// <summary>A hit landing on <paramref name="target"/> at <paramref name="point"/>. strength 0..1.
+    /// echo = a replicated reaction rather than a contact this machine detected.</summary>
+    public static void Hit(Transform target, Vector3 point, float strength, bool heavy, bool echo = false)
+    {
+        if (!Ensure() || !Fresh(target, echo)) return;
         strength = Mathf.Clamp01(strength);
         var clip = heavy ? _heavy[_rng.Next(_heavy.Length)] : _thuds[_rng.Next(_thuds.Length)];
         Play(clip, point, Mathf.Lerp(0.55f, 1f, strength), heavy ? 0.9f : 1.05f);
+        Play(_crack, point, Mathf.Lerp(0.35f, 0.9f, strength), heavy ? 0.85f : 1.1f);
         Burst(point, strength, heavy);
     }
 
@@ -88,6 +122,138 @@ public static class CombatFX
         a.volume = volume;
         a.pitch = pitch * (0.92f + 0.16f * (float)_rng.NextDouble());
         a.Play();
+    }
+
+    static AudioClip _beat;
+    /// <summary>Your own heart, when there isn't much left in you.</summary>
+    public static void Heartbeat(Vector3 ear, float volume)
+    {
+        if (!Ensure()) return;
+        if (!_beat)
+        {
+            var data = new float[(int)(0.42f * SampleRate)];
+            for (int i = 0; i < data.Length; i++)
+            {
+                float t = i / (float)SampleRate, u = t - 0.17f;
+                data[i] = Mathf.Sin(2f * Mathf.PI * 58f * t) * Mathf.Exp(-t * 26f) * Mathf.Clamp01(t * 200f)
+                    + (u > 0f ? 0.7f * Mathf.Sin(2f * Mathf.PI * 49f * u) * Mathf.Exp(-u * 24f) * Mathf.Clamp01(u * 200f) : 0f);
+            }
+            Normalize(data, 0.9f);
+            _beat = AudioClip.Create("Heartbeat", data.Length, 1, SampleRate, false);
+            _beat.SetData(data, 0);
+        }
+        Play(_beat, ear, volume, 1f);
+    }
+
+    public enum Voice { Hey, Roar, Scream, Laugh, Grunt }
+    static readonly Dictionary<Voice, AudioClip> _voices = new();
+
+    /// <summary>Somebody shouting. No words, just drunk vowels; <paramref name="pitch"/> is the person.</summary>
+    public static void Shout(Vector3 pos, Voice voice, float pitch)
+    {
+        if (!Ensure()) return;
+        if (!_voices.TryGetValue(voice, out var clip) || !clip) _voices[voice] = clip = Vocal(voice);
+        Play(clip, pos, voice is Voice.Roar or Voice.Scream ? 0.85f : 0.6f, pitch);
+    }
+
+    // A buzzing throat through two vowel resonances that slide while they shout.
+    static AudioClip Vocal(Voice voice)
+    {
+        var (length, from, to, a, b, rough) = voice switch
+        {
+            Voice.Roar => (0.85f, 125f, 185f, new Vector2(620f, 1050f), new Vector2(760f, 1250f), 0.55f),
+            Voice.Scream => (0.75f, 390f, 300f, new Vector2(850f, 1350f), new Vector2(760f, 1150f), 0.2f),
+            Voice.Laugh => (0.9f, 190f, 140f, new Vector2(700f, 1150f), new Vector2(650f, 1080f), 0.3f),
+            Voice.Grunt => (0.22f, 150f, 95f, new Vector2(500f, 900f), new Vector2(380f, 800f), 0.4f),
+            _ => (0.42f, 175f, 215f, new Vector2(480f, 850f), new Vector2(330f, 2100f), 0.25f),
+        };
+        var rng = new System.Random(61 + (int)voice);
+        var data = new float[(int)(length * SampleRate)];
+        float phase = 0f, a1 = 0f, a2 = 0f, b1 = 0f, b2 = 0f;
+        for (int i = 0; i < data.Length; i++)
+        {
+            float t = i / (float)SampleRate, p = i / (float)data.Length;
+            float pitch = Mathf.Lerp(from, to, Mathf.Sin(p * Mathf.PI * 0.6f)) * (1f + 0.035f * Mathf.Sin(t * 38f));
+            pitch *= 1f + rough * 0.12f * ((float)rng.NextDouble() - 0.5f);
+            phase = Mathf.Repeat(phase + pitch / SampleRate, 1f);
+            float noise = (float)rng.NextDouble() * 2f - 1f;
+            float throat = (1f - 2f * phase) * (1f - 0.5f * rough * Mathf.Abs(Mathf.Sin(t * 190f))) + noise * 0.25f * rough;
+            Vector2 f = Vector2.Lerp(a, b, Mathf.SmoothStep(0f, 1f, p));
+            float x = Ring(throat, f.x, 0.985f, ref a1, ref a2) + 0.6f * Ring(throat, f.y, 0.98f, ref b1, ref b2);
+            float env = Mathf.Clamp01(t / 0.03f) * Mathf.Clamp01((length - t) / (length * 0.35f));
+            if (voice == Voice.Laugh) env *= Mathf.Max(0f, Mathf.Sin(t * 33f));
+            data[i] = x * env;
+        }
+        Normalize(data, 1f);
+        for (int i = 0; i < data.Length; i++) data[i] = Mathf.Clamp(data[i] * 1.6f, -0.85f, 0.85f);   // pushed until it cracks
+        var clip = AudioClip.Create("Voice" + voice, data.Length, 1, SampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    static float Ring(float x, float frequency, float r, ref float y1, ref float y2)
+    {
+        float y = (1f - r) * x + 2f * r * Mathf.Cos(2f * Mathf.PI * frequency / SampleRate) * y1 - r * r * y2;
+        y2 = y1;
+        y1 = y;
+        return y;
+    }
+
+    static AudioClip _report;
+    public static void Gunshot(Vector3 muzzle,Vector3 end)
+    {
+        if (!Ensure()) return;
+        if (!_report)
+        {
+            var random = new System.Random(51);
+            var samples = new float[SampleRate/3];
+            float filtered = 0;
+            for (int i=0;i<samples.Length;i++)
+            {
+                float t = i/(float)SampleRate;
+                float noise = (float)random.NextDouble()*2-1;
+                filtered = Mathf.Lerp(filtered,noise,.18f);
+                samples[i] = Mathf.Clamp(noise*Mathf.Exp(-120*t)+filtered*1.2f*Mathf.Exp(-15*t)
+                    +.58f*Mathf.Sin(600*t)*Mathf.Exp(-32*t),-1,1);
+            }
+            _report = AudioClip.Create("Pistol",samples.Length,1,SampleRate,false);
+            _report.SetData(samples,0);
+        }
+        Play(_report,muzzle,.9f,1f);
+        if (!_sparks) return;
+        var e = new ParticleSystem.EmitParams {position=muzzle,startColor=new Color(1,.66f,.16f),
+            startSize=.6f,startLifetime=.065f,applyShapeToPosition=false};
+        _sparks.Emit(e,2);
+        e.startSize = .095f;
+        e.startLifetime = .045f;
+        for (int i=1;i<=60;i++)
+        {
+            e.position = Vector3.Lerp(muzzle,end,i/60f);
+            _sparks.Emit(e,1);
+        }
+    }
+
+    public static void Flame(Vector3 center, Vector3 direction)
+    {
+        if (!Ensure() || !_sparks) return;
+        var e = new ParticleSystem.EmitParams { applyShapeToPosition = false, startLifetime = .065f };
+        e.position = center;
+        e.startColor = new Color(1f,.19f,.015f);
+        e.startSize = .95f;
+        _sparks.Emit(e,1);
+        e.startColor = new Color(1f,.83f,.23f);
+        e.startSize = .53f;
+        _sparks.Emit(e,1);
+        for (int i = 0; i < 2; i++)
+        {
+            Vector3 curl = new Vector3((float)_rng.NextDouble()-.5f,(float)_rng.NextDouble(),(float)_rng.NextDouble()-.5f);
+            e.position = center + curl * .17f;
+            e.velocity = curl * 2f - direction * 1.5f;
+            e.startLifetime = .14f;
+            e.startSize = .23f;
+            e.startColor = new Color(1f,.09f,.005f);
+            _sparks.Emit(e,1);
+        }
     }
 
     static void Burst(Vector3 point, float strength, bool heavy)
@@ -171,7 +337,7 @@ public static class CombatFX
                 float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
                 float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
                 a = a * a;
-                px[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                px[y * n + x] = new Color(a, a, a, a);
             }
         tex.SetPixels32(px);
         tex.Apply(false, true);
@@ -203,6 +369,47 @@ public static class CombatFX
         }
         Normalize(data, 0.9f);
         var clip = AudioClip.Create(heavy ? "HitHeavy" : "HitLight", count, 1, SampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    /// <summary>The top of a punch: a sharp split-second snap over the body thump, so contact cuts through the street.</summary>
+    static AudioClip Crack(int seed)
+    {
+        var rng = new System.Random(seed);
+        var data = new float[(int)(0.09f * SampleRate)];
+        float low = 0f;
+        for (int i = 0; i < data.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float noise = (float)rng.NextDouble() * 2f - 1f;
+            low += (noise - low) * 0.22f;
+            // Two contacts 9 ms apart: skin, then bone.
+            float second = t > 0.009f ? Mathf.Exp(-(t - 0.009f) * 95f) : 0f;
+            data[i] = (noise - low) * Mathf.Exp(-t * 420f) + low * 1.8f * second;
+        }
+        Normalize(data, 0.95f);
+        var clip = AudioClip.Create("Crack", data.Length, 1, SampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    /// <summary>Knuckles on forearms: a short mid-range slap with none of the body thump.</summary>
+    static AudioClip GuardSmack(int seed)
+    {
+        var rng = new System.Random(seed);
+        var data = new float[(int)(0.11f * SampleRate)];
+        float low = 0f, wide = 0f;
+        for (int i = 0; i < data.Length; i++)
+        {
+            float t = i / (float)SampleRate;
+            float noise = (float)rng.NextDouble() * 2f - 1f;
+            wide += (noise - wide) * 0.35f;
+            low += (noise - low) * 0.06f;
+            data[i] = (wide - low) * Mathf.Exp(-t * 60f) + 0.35f * Mathf.Sin(2f * Mathf.PI * 310f * t) * Mathf.Exp(-t * 75f);
+        }
+        Normalize(data, 0.8f);
+        var clip = AudioClip.Create("Guard", data.Length, 1, SampleRate, false);
         clip.SetData(data, 0);
         return clip;
     }

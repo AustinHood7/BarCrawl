@@ -65,6 +65,10 @@ public class CityPropImporter : AssetPostprocessor
         m.addCollider = false;
         m.useFileScale = true;
         m.globalScale = 1f;
+        // The painted models have no normal maps: leaving tangents out saves a quarter of the merged city meshes.
+        string file = System.IO.Path.GetFileName(assetPath);
+        if (assetPath.StartsWith(Folder + "Facade/") || assetPath.StartsWith(Folder + "Painted/") || assetPath.StartsWith(Folder + "Cars/") || file.StartsWith("Int_P") && char.IsUpper(file[5]) && file != "Int_Pendant.fbx")
+            m.importTangents = ModelImporterTangents.None;
     }
 
     /// <summary>Wall textures (Textures/Tex_*.png, made in Blender): tiling, and *_N files are normal maps.</summary>
@@ -86,7 +90,7 @@ public class CityPropImporter : AssetPostprocessor
         var t = (TextureImporter)assetImporter;
         bool normal = System.IO.Path.GetFileNameWithoutExtension(assetPath).EndsWith("_N");
         t.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
-        t.sRGBTexture = !normal;
+        t.sRGBTexture = !normal && !assetPath.EndsWith("Tex_Patches.png");   // the brushwork map is data
         t.wrapMode = UnityEngine.TextureWrapMode.Repeat;
         t.mipmapEnabled = true;
         t.anisoLevel = 8;

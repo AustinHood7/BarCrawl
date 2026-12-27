@@ -30,16 +30,16 @@ public class DrunkPhysics : MonoBehaviour
 
     [Header("Balance — the lean is momentum")]
     [Tooltip("Smooth random push on your lean at full drunk (slow wandering noise).")]
-    [SerializeField] private float nudgeStrength = 2f;
+    [SerializeField] private float nudgeStrength = 3f;
     [Tooltip("How quickly the nudge direction wanders.")]
     [SerializeField] private float nudgeFrequency = 0.3f;
     [Tooltip("Extra nudge when wasted (fraction, ramps in past Wasted Start).")]
-    [SerializeField] private float nudgeWastedBoost = 0.5f;
+    [SerializeField] private float nudgeWastedBoost = 0f;
     [Tooltip("Spring back to upright: sober / wasted.")]
     [SerializeField] private float settleSober = 14f;
     [SerializeField] private float settleWasted = 3.5f;
     [Tooltip("While moving, a lean past the dead zone feeds itself (you're falling that way). At full drunk.")]
-    [SerializeField] private float leanGrowth = 5f;
+    [SerializeField] private float leanGrowth = 3.5f;
     [SerializeField, Range(0f, 0.5f)] private float leanDeadZone = 0.12f;
     [Tooltip("Drunkenness where leans start to feed themselves.")]
     [SerializeField, Range(0f, 1f)] private float growthMinDrunk = 0.25f;
@@ -124,6 +124,48 @@ public class DrunkPhysics : MonoBehaviour
     // ── Public read-outs ──────────────────────────────────────
     public float Sobriety => sobriety;
     public float Drunk => 1f - sobriety;
+    /// <summary>0..1: how much worse you are at everything (walking, punching, every weapon). Nothing from the taxi,
+    /// then it comes on early: about 0.4 after two drinks, 0.6 at half drunk, 1 wasted. Synced through sobriety.</summary>
+    public float Impaired => Mathf.Pow(Mathf.InverseLerp(0.1f, 1f, Drunk), 0.6f);
+    /// <summary>Where a drunk hand really points when you aim along <paramref name="aim"/>: a slow sway you can see
+    /// on the weapon and time, up to <paramref name="degrees"/> to the side. Same on every machine (synced phase).</summary>
+    public Vector3 SwayAim(Vector3 aim, float degrees = 9f) => aim.sqrMagnitude < 1e-6f ? aim : SwayTurn(aim, degrees) * aim;
+    public Quaternion SwayTurn(Vector3 aim, float degrees = 9f)
+    {
+        float a = degrees * Impaired;
+        Vector3 right = Vector3.Cross(Vector3.up, aim);
+        if (a <= 0f || right.sqrMagnitude < 1e-4f) return Quaternion.identity;
+        return Quaternion.AngleAxis(Mathf.Sin(_phase) * a, Vector3.up)
+            * Quaternion.AngleAxis(Mathf.Sin(_phase * 1.7f + 1f) * a * 0.5f, right.normalized);
+    }
+    NetworkPlayer _player;
+    public DrinkMix Mix => _player && _player.IsSpawned ? _player.Mix : default;
+    public bool Wears(BarGood good) => _player && _player.IsSpawned && _player.Has(good);
+    public float Level(Trait trait) => Mix[trait] * (.1f + .15f * Drunk);
+    public bool Combo(Trait a, Trait b) => Drunk >= DrinkMix.Threshold && Mix.Pair(a,b);
+    public bool Liability => Drunk >= DrinkMix.Threshold && Mix.Liability;
+    public float CrewBalance { get; private set; }
+    public bool CrewGuard { get; private set; }
+    public bool CrewPower { get; private set; }
+
+    // Strongest nearby social influence wins. No stacking from overlapping auras.
+    void SampleCrew()
+    {
+        CrewBalance = Level(Trait.Social);
+        CrewGuard = Combo(Trait.Social,Trait.Fearless);
+        CrewPower = Combo(Trait.Social,Trait.Rowdy);
+        if (!_player || !_player.IsSpawned) return;
+        foreach (var friend in NetworkPlayer.All)
+        {
+            if (!friend || friend == _player || !friend.IsSpawned ||
+                (friend.transform.position - transform.position).sqrMagnitude > 25f) continue;
+            var ally = friend.Controller.Drunkness;
+            CrewBalance = Mathf.Max(CrewBalance,ally.Level(Trait.Social));
+            CrewGuard |= ally.Combo(Trait.Social,Trait.Fearless);
+            CrewPower |= ally.Combo(Trait.Social,Trait.Rowdy);
+        }
+    }
+
     /// <summary>World-space balance offset (XZ). Magnitude 0..1, 1 = falling over.</summary>
     public Vector3 LeanWorld => new Vector3(_lean.x, 0f, _lean.y);
     public float LeanAmount => _lean.magnitude;
@@ -168,6 +210,7 @@ public class DrunkPhysics : MonoBehaviour
 
     void Awake()
     {
+        _player = GetComponent<NetworkPlayer>();
         _seed = UnityEngine.Random.Range(0f, 100f);
         _phase = UnityEngine.Random.Range(0f, Mathf.PI * 2f); // players out of sync
     }
@@ -193,9 +236,10 @@ public class DrunkPhysics : MonoBehaviour
         float d = Drunk;
         float wasted = Wasted;
 
+        SampleCrew();
         // Visual rhythm only (the animator's spine rock reads SwayPhase).
         _phase  += dt * Mathf.PI * 2f * swayFrequency * (1f + gaitCoupling * Mathf.Min(speed / referenceSpeed, 2f));
-        _noiseT += dt * nudgeFrequency * (1f + 0.6f * wasted);
+        _noiseT += dt * nudgeFrequency * (1f + 0.6f * wasted + Level(Trait.Wired));
         Vector2 right = new Vector2(facingRight.x, facingRight.z);
         if (right.sqrMagnitude > 0.0001f) _lastRight = right.normalized;
 
@@ -215,7 +259,7 @@ public class DrunkPhysics : MonoBehaviour
                                  Mathf.PerlinNoise(_seed + 37.1f, _noiseT) * 2f - 1f);
         Vector2 n2 = new Vector2(Mathf.PerlinNoise(_noiseT * 2.7f, _seed + 19.3f) * 2f - 1f,
                                  Mathf.PerlinNoise(_seed + 53.7f, _noiseT * 2.7f) * 2f - 1f);
-        Vector2 force = (n1 + 0.5f * n2) * (nudgeStrength * d * (1f + nudgeWastedBoost * wasted)
+        Vector2 force = (n1 + 0.5f * n2) * (nudgeStrength * (1f + .5f * Level(Trait.Social) + (Liability ? .6f : 0f)) * Impaired * (1f + nudgeWastedBoost * wasted)
                                             * Mathf.Lerp(1f, idleNudgeScale, _idleBlend));
 
         // 2. Settle back upright (weak when drunk); off your feet only steps save you.
@@ -231,7 +275,7 @@ public class DrunkPhysics : MonoBehaviour
         if (moving && leanMag > 0.0001f)
         {
             float against = Mathf.Clamp01(-Vector2.Dot(intent / intent.magnitude, leanDir)) * inMag;
-            force -= _lean * (correctStrength * (1f - correctWastedLoss * wasted) * against);
+            force -= _lean * (correctStrength * (1f + .55f * CrewBalance) * (1f - correctWastedLoss * wasted) * against);
         }
 
         // 5. Your own momentum: stop hard / turn hard → pitch the way you were going.
@@ -287,7 +331,7 @@ public class DrunkPhysics : MonoBehaviour
         UpdateState();
     }
 
-    float Settle(float d) => Mathf.Lerp(settleSober, settleWasted, d);
+    float Settle(float d) => Mathf.Lerp(settleSober, settleWasted, Impaired);
     float Damping(float d) => Mathf.Lerp(simpleDampingSober, simpleDampingWasted, d);
 
     void UpdateState()
@@ -327,6 +371,8 @@ public class DrunkPhysics : MonoBehaviour
 
     /// <summary>Knock the player over right now (unless they just got up). World direction.
     /// hard = slammed into something (ragdoll); otherwise an animated fall (trips).</summary>
+    public void KnockOut(Vector3 worldDir) { _graceTimer = 0f; Fall(worldDir, true); }
+
     public void ForceFall(Vector3 worldDir, bool hard = false)
     {
         if (_graceTimer > 0f) return;
@@ -359,6 +405,7 @@ public class DrunkPhysics : MonoBehaviour
     /// around but never open the impact window, so they can't stagger or floor you.</param>
     public void ApplyImpulse(Vector3 worldForce, bool fromImpact = true)
     {
+        if (!fromImpact) worldForce *= 1f + Level(Trait.Rowdy) * .35f;
         float f = worldForce.magnitude;
         if (fromImpact && f >= hardHitForce) _hardHitTimer = hardHitWindow;
         if (fromImpact && f >= impactWindowForce) _impactTimer = Mathf.Max(_impactTimer, impactWindow);
@@ -401,7 +448,7 @@ public class DrunkPhysics : MonoBehaviour
         if (!showDebugHud || (TryGetComponent<PlayerController>(out var pc) && pc.CameraRig != null && pc.CameraRig.Showcase)) return;
 
         const float size = 120f;
-        Rect panel = new Rect(16f, Screen.height - size - 56f, size + 140f, size + 40f);
+        Rect panel = new Rect(16f, Screen.height * .86f - size - 56f, size + 140f, size + 40f);
         GUI.color = new Color(0f, 0f, 0f, 0.55f);
         GUI.DrawTexture(panel, Texture2D.whiteTexture);
 

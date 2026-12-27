@@ -95,7 +95,7 @@ public class FirstPersonBody : MonoBehaviour
 
     Animator _anim;
     Transform _head, _root;
-    readonly List<(SkinnedMeshRenderer src, SkinnedMeshRenderer copy)> _arms = new();
+    readonly List<(SkinnedMeshRenderer src, SkinnedMeshRenderer copy)> _arms = new(), _legs = new();
     readonly List<Mesh> _armMeshes = new();
     bool _armsBuilt;
     MaterialPropertyBlock _mpb;
@@ -142,7 +142,8 @@ public class FirstPersonBody : MonoBehaviour
         foreach (var (_, copy) in _arms)
             if (copy != null) { copy.enabled = false; Destroy(copy.gameObject); }
         foreach (var m in _armMeshes) if (m != null) Destroy(m);
-        _arms.Clear(); _armMeshes.Clear();
+        foreach (var (_, copy) in _legs) if (copy != null) Destroy(copy.gameObject);
+        _arms.Clear(); _legs.Clear(); _armMeshes.Clear();
     }
 
     // The shoulders are moved in LateUpdate; put them back before the Animator runs (it doesn't write positions).
@@ -201,6 +202,17 @@ public class FirstPersonBody : MonoBehaviour
             armBones.Add(a.upper); armBones.Add(a.lower);
             foreach (var t in a.hand.GetComponentsInChildren<Transform>(true)) armBones.Add(t);   // hand + fingers
         }
+        BuildPart(armBones, ArmsPrefix, _arms);
+        // Your legs only show in a slide kick.
+        var legBones = new HashSet<Transform>();
+        foreach (var hip in new[] { HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg })
+            if (_anim.GetBoneTransform(hip) is Transform leg)
+                foreach (var t in leg.GetComponentsInChildren<Transform>(true)) legBones.Add(t);
+        BuildPart(legBones, ArmsPrefix + "Leg_", _legs);
+    }
+
+    void BuildPart(HashSet<Transform> armBones, string prefix, List<(SkinnedMeshRenderer src, SkinnedMeshRenderer copy)> parts)
+    {
         int warned = 0;
         foreach (var src in GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
@@ -261,7 +273,7 @@ public class FirstPersonBody : MonoBehaviour
             copy.UploadMeshData(true);
             _armMeshes.Add(copy);
 
-            var go = new GameObject(ArmsPrefix + src.name);
+            var go = new GameObject(prefix + src.name);
             go.layer = src.gameObject.layer;
             go.transform.SetParent(src.transform.parent, false);
             go.transform.localPosition = src.transform.localPosition;
@@ -276,14 +288,20 @@ public class FirstPersonBody : MonoBehaviour
             r.updateWhenOffscreen = true;
             r.shadowCastingMode = ShadowCastingMode.Off;   // the full body casts the shadow
             r.enabled = false;
-            _arms.Add((src, r));
+            parts.Add((src, r));
         }
     }
 
     void ShowArms(bool on)
     {
+        ShowPart(_arms, on);
+        ShowPart(_legs, Active && View != null && _pc != null && _pc.SlideKicking);
+    }
+
+    void ShowPart(List<(SkinnedMeshRenderer src, SkinnedMeshRenderer copy)> parts, bool on)
+    {
         _mpb ??= new MaterialPropertyBlock();
-        foreach (var (src, copy) in _arms)
+        foreach (var (src, copy) in parts)
         {
             if (src == null || copy == null) continue;
             bool show = on && src.gameObject.activeInHierarchy && src.enabled;
@@ -313,12 +331,14 @@ public class FirstPersonBody : MonoBehaviour
         bool busy = _drunkAnim != null && _drunkAnim.ArmsBusy && !punching;   // holding a prop: GrabHandIK owns the arms
         if (_flinchT >= 0f) { _flinchT += dt; if (_flinchT > 0.5f) _flinchT = -1f; }
         _guardTimer -= dt;
+        bool snap = _combat != null && _combat.Jabbing;
+        if (snap) _guardTimer = 0.9f;   // stay ready between taps
         bool pointing = on && !busy && _pc != null && _pc.OrderPointingAt.HasValue && !punching;
         bool up = pointing || _guardTimer > 0f || punching;
         // Keep the wide stance while lowering the hands after a button release.
         if (up) _cornerBlend = _combat != null && _combat.FistsUp ? 1f : 0f;
-        _raise = Mathf.MoveTowards(_raise, up ? 1f : 0f, (up ? raiseSpeed : lowerSpeed) * dt);
-        _w = Mathf.MoveTowards(_w, on && !busy && (up || _raise > 0f) ? 1f : 0f, (up ? 3f : 1f) * blendSpeed * dt);   // idle: let the (shadow) arms hang
+        _raise = Mathf.MoveTowards(_raise, up ? 1f : 0f, (up ? raiseSpeed * (snap ? 4f : _combat != null && _combat.Covering ? 2f : 1f) : lowerSpeed) * dt);
+        _w = Mathf.MoveTowards(_w, on && !busy && (up || _raise > 0f) ? 1f : 0f, (up ? (snap ? 12f : 3f) : 1f) * blendSpeed * dt);   // idle: let the (shadow) arms hang
         ShowArms(on && (busy || _raise > 0.001f));
         if (!on) { _hasLast = false; return; }
 

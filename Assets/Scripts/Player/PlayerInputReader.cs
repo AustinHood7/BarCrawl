@@ -25,7 +25,7 @@ public class PlayerInputReader : MonoBehaviour
     [SerializeField] private float stickLookExponent = 2f;
 
     private InputActionAsset _asset;
-    private InputAction _move, _look, _sprint, _jump, _rightPunch, _leftPunch, _focusOpponent, _dodge, _shove, _grab, _interact, _ping;
+    private InputAction _move, _look, _sprint, _jump, _rightPunch, _leftPunch, _focusOpponent, _block, _dodge, _shove, _grab, _interact, _ping;
     private InputAction _toggleView, _cursor, _wardrobe;
     private readonly InputAction[] _menu = new InputAction[4];
     private InputAction _soberUp, _soberDown;
@@ -36,6 +36,7 @@ public class PlayerInputReader : MonoBehaviour
 
     // ── Movement ──
     public Vector2 Move => MoveOverride ?? Read2(_move);
+    public bool SprintPressed => !SprintOverride.HasValue && Pressed(_sprint);
     public bool SprintHeld => SprintOverride ?? IsHeld(_sprint);
     /// <summary>Test hook (editor play tests): when set, replaces the move stick / sprint button.</summary>
     public Vector2? MoveOverride { get; set; }
@@ -52,12 +53,24 @@ public class PlayerInputReader : MonoBehaviour
             return true;
         }
     }
-    public bool JumpHeld => IsHeld(_jump);
+    internal bool HoldJumpOverride { get; set; }
+    public bool JumpHeld => HoldJumpOverride || IsHeld(_jump);
 
     // ── Actions (wired up as combat / carry / interaction systems land) ──
     public bool? PunchOverride { get; set; }
     public bool? CoverOverride { get; set; }
     public bool? RightPunchOverride { get; set; }
+    /// <summary>Tests: tap a fist button once.</summary>
+    public bool LeftTapOverride { get; set; }
+    public bool RightTapOverride { get; set; }
+    /// <summary>A fist button went down this frame. Tests that only drive the held hand never tap.</summary>
+    public bool PunchTapped(bool right)
+    {
+        bool tapped = right ? RightTapOverride : LeftTapOverride;
+        if (right) RightTapOverride = false; else LeftTapOverride = false;
+        return tapped || !PunchOverride.HasValue && !RightPunchOverride.HasValue && Pressed(right ? _rightPunch : _leftPunch);
+    }
+    public bool BlockHeld => CoverOverride ?? IsHeld(_block);
     public bool RightPunchHeld => RightPunchOverride ?? IsHeld(_rightPunch);
     public Vector2? LookDegreesOverride { get; set; }
     public bool FocusOverride { get; set; }
@@ -72,14 +85,39 @@ public class PlayerInputReader : MonoBehaviour
     }
     public bool DodgeOverride { get; set; }
     public bool DodgePressed => DodgeOverride || Pressed(_dodge);
+#if UNITY_EDITOR
+    internal bool OrderPressOverride { get; set; }
+    internal bool OrderConfirmPressed => OrderPressOverride || Pressed(_leftPunch);
+#else
     internal bool OrderConfirmPressed => Pressed(_leftPunch);
+#endif
     public bool PunchHeld => PunchOverride ?? IsHeld(_leftPunch);
+    // The existing Menu3 binding doubles as equip/drop outside menus.
+#if UNITY_EDITOR || BARCRAWL_SPAWN_CHECK
+    internal bool GearTestInput, GearAttackOverride, GearReloadOverride;
+    internal bool WeaponReloadPressed => GearReloadOverride || GrabPressed;
+    internal bool WeaponControlsActive => GearTestInput || Cursor.lockState == CursorLockMode.Locked;
+    internal bool WeaponAttackPressed => GearAttackOverride || PunchPressed;
+#else
+    internal bool WeaponControlsActive => Cursor.lockState == CursorLockMode.Locked;
+    internal bool WeaponReloadPressed => GrabPressed;
+    internal bool WeaponAttackPressed => PunchPressed;
+#endif
+    internal bool WeaponSwapPressed => MenuPressed == 2;
     public bool PunchPressed => !PunchOverride.HasValue && !RightPunchOverride.HasValue && (Pressed(_leftPunch) || Pressed(_rightPunch));
     public bool ShoveOverride { get; set; }
     public bool ShovePressed => ShoveOverride || Pressed(_shove);
     public bool GrabPressed => Pressed(_grab);
     public bool GrabHeld => GrabOverride ?? IsHeld(_grab);
+#if UNITY_EDITOR || BARCRAWL_SPAWN_CHECK
+    internal bool InteractOverride { get; set; }
+    internal int MenuOverride { get; set; } = -1;
+    public bool InteractPressed => InteractOverride || Pressed(_interact);
+    public bool InteractHeld => InteractOverride || IsHeld(_interact);
+#else
     public bool InteractPressed => Pressed(_interact);
+    public bool InteractHeld => IsHeld(_interact);
+#endif
     public bool PingPressed => Pressed(_ping);
 
     // ── View & UI ──
@@ -94,6 +132,9 @@ public class PlayerInputReader : MonoBehaviour
     {
         get
         {
+#if UNITY_EDITOR || BARCRAWL_SPAWN_CHECK
+            if (MenuOverride >= 0) return MenuOverride;
+#endif
             for (int i = 0; i < _menu.Length; i++) if (Pressed(_menu[i])) return i;
             return -1;
         }
@@ -148,6 +189,7 @@ public class PlayerInputReader : MonoBehaviour
         _rightPunch = player.FindAction("RightPunch", true);
         _focusOpponent = player.FindAction("FocusOpponent", true);
         _dodge = player.FindAction("Dodge", true);
+        _block = player.FindAction("Block", true);
         _leftPunch = player.FindAction("LeftPunch", true);
         _shove    = player.FindAction("Shove");
         _grab     = player.FindAction("Grab");

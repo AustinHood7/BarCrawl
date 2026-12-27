@@ -15,6 +15,11 @@ public class BarVenue : MonoBehaviour
     public int Index { get; private set; }
     public string BarName { get; private set; }
     public Color NeonColor { get; private set; }
+    /// <summary>Where you stand at the counter to be served (the doorway if the room has none).</summary>
+    public Transform OrderPoint { get => _orderPoint ? _orderPoint : transform; internal set => _orderPoint = value; }
+    Transform _orderPoint;
+    /// <summary>The drinks and goods behind the counter.</summary>
+    public DiveDrinkShelf Shelf { get; internal set; }
 
     /// <summary>The doorway the local player is standing in (null if none).</summary>
     public static BarVenue LocalCurrent { get; private set; }

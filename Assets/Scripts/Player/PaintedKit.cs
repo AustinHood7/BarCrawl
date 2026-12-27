@@ -4,6 +4,5 @@ using UnityEngine;
 public sealed class PaintedKit : ScriptableObject
 {
     public Material body, trim;
-    public Mesh[] hats, frames, collars;
     public Color originalHair;
 }

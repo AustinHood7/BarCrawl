@@ -30,6 +30,19 @@ public class CrawlHUD : MonoBehaviour
     // Drinks menu (local).
     DiveDrinkShelf _drinkShelf;
     int _shelfSlot = -1;
+    Mixer _mixer;
+    bool _trackHome;
+    void CycleMixer()
+    {
+        if (_menuOpen && _menuVenue >= 0) _mixer = (Mixer)(((int)_mixer + 1) % 3);
+    }
+    DrinkType[] CurrentMenu => Drinks.MenuFor(_night.Night.Seed, _menuVenue);
+    void PickRow(int row)
+    {
+        if (!_menuOpen || row < 0) return;
+        if (row < CurrentMenu.Length) Buy(CurrentMenu[row]);
+        else BuyGood(_menuVenue, row - CurrentMenu.Length);
+    }
     bool _consumingOrder;
     const int NoVenue = int.MinValue;
     bool _menuOpen, _cursorFree;
@@ -48,20 +61,22 @@ public class CrawlHUD : MonoBehaviour
     void OnEnable()
     {
         _night = GetComponent<NightManager>();
-        if (_night != null) { _night.Purchased += OnPurchased; _night.PurchaseRejected += OnRejected; }
+        if (_night != null) { _night.Purchased += OnPurchased; _night.PurchaseRejected += OnRejected; _night.StreetResult += Toast; _night.GoodSold += OnGoodSold; }
         if (_view == null)
         {
             _view = HudView.Create();
             _view.DifferentCity += () => _night.RerollCity(true);
             _view.NewLayout += () => _night.RerollCity(false);
             _view.StartRun += () => _night.StartRun();
-            _view.EndRun += () => _night.CompleteRun();
+            _view.ToggleRoute += () => _trackHome = !_trackHome;
+            _view.CycleMixer += CycleMixer;
             _view.ResultsButton += () =>
             {
                 if (_night.CurrentPhase == NightPhase.Home) _night.CompleteHome();
                 else _night.StartNextNight();
             };
-            _view.BuyClicked += i => { if (_menuOpen && i >= 0 && i < Drinks.Menu.Length) Buy(Drinks.Menu[i]); };
+            _view.BuyClicked += PickRow;
+
         }
         _view.gameObject.SetActive(true);
         if (_wardrobe == null)
@@ -95,7 +110,7 @@ public class CrawlHUD : MonoBehaviour
 
     void OnDisable()
     {
-        if (_night != null) { _night.Purchased -= OnPurchased; _night.PurchaseRejected -= OnRejected; }
+        if (_night != null) { _night.Purchased -= OnPurchased; _night.PurchaseRejected -= OnRejected; _night.StreetResult -= Toast; _night.GoodSold -= OnGoodSold; }
         if (_view != null) _view.gameObject.SetActive(false);
         if (_wardrobe != null) _wardrobe.gameObject.SetActive(false);
         if (_camera != null) _camera.Showcase = false;
@@ -124,11 +139,49 @@ public class CrawlHUD : MonoBehaviour
     {
         var info = Drinks.Get(drink);
         string who = PlayerName(client);
-        string article = drink == DrinkType.Water ? "" : "a ";
+        string article = drink == DrinkType.Water ? "" : "aeiou".Contains(char.ToLowerInvariant(info.Name[0]).ToString()) ? "an " : "a ";
         _feed.Add(new FeedLine { text = $"<b>{who}</b> bought {article}{info.Name.ToLowerInvariant()} at {VenueName(venue)}", color = VenueColor(venue), time = Time.time, drink = drink });
         if (_feed.Count > 6) _feed.RemoveAt(0);
         if (NetworkPlayer.Local != null && client == NetworkPlayer.Local.OwnerClientId)
-            Toast(drink == DrinkType.Water ? "Water. Your liver thanks you." : $"{info.Name}! Down it goes.", UIKit.Good);
+        {
+            if (venue >= 0 && info.Alcoholic) _menuOpen = false;
+            Toast(info.Action, UIKit.Good);
+            if (venue >= 0 && info.Alcoholic) Gossip(venue, client);
+        }
+    }
+
+    void OnGoodSold(ulong client, BarGood good, int venue)
+    {
+        var info = BarGoods.Get(good);
+        _feed.Add(new FeedLine { text = $"<b>{PlayerName(client)}</b> got {info.Name.ToLowerInvariant()}", color = VenueColor(venue), time = Time.time, drink = DrinkType.Water });
+        if (_feed.Count > 6) _feed.RemoveAt(0);
+        if (NetworkPlayer.Local != null && client == NetworkPlayer.Local.OwnerClientId) Toast(info.Effect, UIKit.Good);
+    }
+
+    void BuyGood(int venue, int slot)
+    {
+        var why = _night.WhyNot(venue, slot, NetworkPlayer.Local);
+        if (why != null) { Toast(why, UIKit.Bad); return; }
+        _night.RequestGood(venue, slot);
+    }
+
+    /// <summary>The barkeep talks: what's on at the nearest bar you haven't been to.</summary>
+    void Gossip(int venue, ulong me)
+    {
+        var city = _night.City;
+        var local = NetworkPlayer.Local;
+        if (city == null || local == null) return;
+        BarVenue near = null;
+        float best = float.MaxValue;
+        foreach (var bar in city.Bars)
+        {
+            if (bar == null || bar.Index == venue || _night.HasDrunkAt(bar.Index, me)) continue;
+            float d = (bar.transform.position - local.transform.position).sqrMagnitude;
+            if (d < best) { best = d; near = bar; }
+        }
+        if (near == null) return;
+        _feed.Add(new FeedLine { text = $"<b>Barkeep:</b> {near.BarName}, {_night.Concept(near.Index).Rumour}", color = near.NeonColor, time = Time.time + 6f, drink = _night.Concept(near.Index).Special });
+        if (_feed.Count > 6) _feed.RemoveAt(0);
     }
 
     void OnRejected(string reason) => Toast(reason, UIKit.Bad);
@@ -140,9 +193,9 @@ public class CrawlHUD : MonoBehaviour
     /// <summary>Where the local player could order right now: meeting bar, a crawl bar's door, or none.</summary>
     int CurrentVenue(NightPhase phase)
     {
-        if (BartenderNPC.LocalInRange != null) return NightManager.MeetingVenue;
-        if (phase == NightPhase.Run && BarVenue.LocalCurrent != null) return BarVenue.LocalCurrent.Index;
-        return NoVenue;
+        var keeper = BartenderNPC.LocalInRange;
+        if (keeper == null || keeper.Venue >= 0 && phase != NightPhase.Run) return NoVenue;
+        return keeper.Venue;
     }
 
     void Update()
@@ -152,13 +205,15 @@ public class CrawlHUD : MonoBehaviour
         _instance = this;
         // Entering the briefing (or joining into it) starts with the mouse free, so the host can click
         // the reroll / Start buttons straight away; a click on the game or Tab grabs it for walking.
-        if (phase != _lastPhase) { _cursorFree = phase == NightPhase.Briefing; _lastPhase = phase; }
+        if (phase != _lastPhase) { _trackHome = false; _cursorFree = phase == NightPhase.Briefing; _lastPhase = phase; }
         var local = NetworkPlayer.Local;
         var input = local != null ? local.GetComponent<PlayerInputReader>() : null;
         bool walking = phase == NightPhase.Briefing || phase == NightPhase.Run;
         int venue = walking ? CurrentVenue(phase) : NoVenue;
 
-        var shelf = venue == NightManager.MeetingVenue && _night.City ? _night.City.DrinkShelf : null;
+        var town = _night.City;
+        var shelf = !town || venue == NoVenue ? null : venue == NightManager.MeetingVenue ? town.DrinkShelf : venue < town.Bars.Count ? town.Bars[venue].Shelf : null;
+        Welcome(phase);
         if (_drinkShelf != shelf)
         {
             if (_drinkShelf) _drinkShelf.Highlight(-1);
@@ -181,7 +236,10 @@ public class CrawlHUD : MonoBehaviour
                     if (input.OrderConfirmPressed)
                     {
                         _consumingOrder = true;
-                        Buy(Drinks.Menu[_shelfSlot], NightManager.MeetingVenue);
+                        _mixer = Mixer.Plain;
+                        var slot = shelf.At(_shelfSlot);
+                        if (slot.good >= 0) BuyGood(venue, slot.good);
+                        else Buy(slot.drink, venue);
                     }
                 }
             }
@@ -193,15 +251,22 @@ public class CrawlHUD : MonoBehaviour
         {
             if (_menuOpen)
             {
+                if (input.ShovePressed) CycleMixer();
+                if (controller) controller.OrderClickConsumed = true;
                 int pick = input.MenuPressed;
-                if (pick >= 0 && pick < Drinks.Menu.Length) Buy(Drinks.Menu[pick]);
+                PickRow(pick);
                 if (input.InteractPressed || input.CursorPressed) _menuOpen = false;
             }
             else if (_wardrobeOpen)
             {
                 if (input.WardrobePressed || input.CursorPressed) _wardrobeOpen = false;
             }
-            else if (venue != NoVenue && !shelf && input.InteractPressed) { _menuOpen = true; _menuVenue = venue; }
+            else if (venue == NoVenue && input.InteractPressed)
+            {
+                int index=_night.NearbyStop(local,out var stop);
+                if (index>=0 && stop.Kind!=NightManager.StreetKind.Rivals) _night.UseStop(index);
+            }
+            else if (venue != NoVenue && (!shelf || venue >= 0) && input.InteractPressed) { _mixer = Mixer.Plain; _menuOpen = true; _menuVenue = venue; }
             else if (WardrobeAllowed(phase, local) && input.WardrobePressed) _wardrobeOpen = true;
             else if (input.CursorPressed) _cursorFree = !_cursorFree;
         }
@@ -232,6 +297,18 @@ public class CrawlHUD : MonoBehaviour
         else Present(phase, venue);
     }
 
+    int _greeted = NoVenue;
+    /// <summary>Walking up to a new bar: what it is, what's on, what it's known for.</summary>
+    void Welcome(NightPhase phase)
+    {
+        var door = phase == NightPhase.Run ? BarVenue.LocalCurrent : null;
+        if (door == null) { if (phase != NightPhase.Run) _greeted = NoVenue; return; }
+        if (door.Index == _greeted) return;
+        _greeted = door.Index;
+        var bar = _night.Concept(door.Index);
+        Toast(bar.Night == HouseNight.None ? $"{bar.KindName}: try the {Drinks.Get(bar.Special).Name}" : $"{bar.NightName}! {bar.NightRule}", Color.Lerp(door.NeonColor, Color.white, .35f));
+    }
+
     /// <summary>Clothes change before the crawl (briefing) or after it (results), never mid-run or while down.</summary>
     static bool WardrobeAllowed(NightPhase phase, NetworkPlayer local) =>
         local != null && (phase == NightPhase.Briefing || phase == NightPhase.Score)
@@ -241,9 +318,10 @@ public class CrawlHUD : MonoBehaviour
 
     void Buy(DrinkType drink, int venue)
     {
-        var why = _night.WhyNot(drink, venue, NetworkPlayer.Local);
+        var mixer = venue >= 0 && Drinks.Get(drink).Alcoholic ? _mixer : Mixer.Plain;
+        var why = _night.WhyNot(drink, venue, NetworkPlayer.Local, mixer);
         if (why != null) { Toast(why, UIKit.Bad); return; }
-        _night.RequestBuy(drink, venue);
+        _night.RequestBuy(drink, venue, mixer);
     }
 
     static string PlayerName(ulong client)
@@ -316,9 +394,12 @@ public class CrawlHUD : MonoBehaviour
             _view.SetRun(new HudView.RunData
             {
                 night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, quota = n.Quota, drinks = _night.DrinksFor(me),
+                crew = _night.Earnings(), secured = _night.Earnings(securedOnly:true),
+                carried = _night.Earnings(me), home = _night.IsHome(me), trackHome = _trackHome,
                 clock = _night.FormatClock(clock),
+                chaos = _night.Chaos, chaosName = _night.ChaosName, chaosLevel = _night.ChaosLevel,
                 next = open ? $"LAST CALL AT {_night.FormatClock(lastCall)}" : $"LAST CALL!  HOME BY {_night.FormatClock(sunrise)}",
-                lastCallPassed = !open, progress = clock / sunrise, lastCallMark = lastCall / sunrise,
+                lastCallPassed = !open, progress = _night.RunProgress, lastCallMark = _night.LastCallMark,
             });
             _feedItems.Clear();
             for (int i = _feed.Count - 1; i >= 0; i--)
@@ -345,7 +426,9 @@ public class CrawlHUD : MonoBehaviour
             _view.SetResults(new HudView.ResultsData
             {
                 night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, quota = n.Quota, playersHome = _night.PlayersHome,
-                met = _night.DistinctBarsVisited >= n.Quota, rows = rows,
+                met = _night.QuotaMet, rows = rows, secured = _night.Earnings(securedOnly:true),
+                carried = _night.Earnings(me), banked = _night.IsHome(me), client = !showRows,
+                lifetime = local ? local.LifetimeEarnings : 0, bonus = (local ? local.WalletBonus : 0) + _night.NextCrewBonus,
                 title = home ? (_night.IsHome(me) ? "YOU MADE IT HOME" : "THE SUN IS UP") : "THE MORNING AFTER",
                 button = home ? "GO TO SLEEP" : "NEXT NIGHT",
             });
@@ -360,7 +443,7 @@ public class CrawlHUD : MonoBehaviour
             _view.SetCompass(false, 0f, null, 0f, false);
             return;
         }
-        _view.SetCash(local.Cash);
+        _view.SetCash(local.Cash, local.Controller.Drunkness, BarGoods.List(local.Goods));
         float toastAge = Time.time - _toastTime;
         if (BalanceWarning(local, out string warn, out Color warnColor)) _view.SetToast(warn, warnColor, 1f);
         else _view.SetToast(_toast != null && toastAge < ToastSeconds ? _toast : null, _toastColor, Mathf.Clamp01(ToastSeconds - toastAge));
@@ -368,25 +451,68 @@ public class CrawlHUD : MonoBehaviour
         if (_menuOpen)
         {
             _menuRows.Clear();
-            foreach (var d in Drinks.Menu)
+            foreach (var d in CurrentMenu)
             {
                 var info = Drinks.Get(d);
-                _menuRows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = info.Blurb, price = info.Price, reason = _night.WhyNot(d, _menuVenue, local) });
+                Mixer mixer = info.Alcoholic ? _mixer : Mixer.Plain;
+                string effect = local.Discovered(d,mixer) ? Drinks.Effect(info.Move,mixer) : "Unknown mix · try to reveal";
+                string description = mixer == Mixer.Plain ? info.MenuText : info.Action + "\n" + effect;
+                _menuRows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = description,
+                    price = _night.Price(d,_menuVenue,me,mixer), reason = _night.WhyNot(d, _menuVenue, local, mixer) });
             }
-            _view.SetMenu(true, VenueName(_menuVenue), VenueColor(_menuVenue), _menuRows);
+            string kicker = null;
+            if (_menuVenue >= 0)
+            {
+                var bar = _night.Concept(_menuVenue);
+                for (int i = 0; i < bar.Goods.Length; i++)
+                {
+                    var good = BarGoods.Get(bar.Goods[i]);
+                    _menuRows.Add(new HudView.MenuRow { icon = "Cash", name = good.Name, blurb = good.Effect, price = good.Price, reason = _night.WhyNot(_menuVenue, i, local) });
+                }
+                kicker = bar.Night == HouseNight.None ? bar.KindName : $"{bar.NightName}: {bar.NightRule.ToUpperInvariant()}";
+            }
+            _view.SetMenu(true, VenueName(_menuVenue), VenueColor(_menuVenue), _menuRows, _mixer,
+                _night.CanDrinkAt(_menuVenue,me) ? _night.NextReward(me,_mixer,_menuVenue) : 0, kicker);
             _view.SetPrompt(null, Color.white);
         }
         else
         {
             _view.SetMenu(false, null, Color.white, null);
-            if (venue == NoVenue) GrabPrompt(local);
+            if (local.Gear.ReloadUntil != 0) _view.SetPrompt(null,Color.white);
+            else if (venue==NoVenue && _night.NearbyStop(local,out var stop)>=0)
+            {
+                bool pad=local.GetComponent<PlayerInputReader>().LookFromGamepad;
+                _view.SetPrompt(stop.Prompt(local),stop.Tint,stop.Kind==NightManager.StreetKind.Rivals ? "!" : pad ? "Y" : "E");
+            }
+            else if (local.Armed && venue == NoVenue)
+            {
+                var gear = local.Gear;
+                string action = gear.Kind == WeaponKind.Bat ? "Bat   ·   Tap or hold + drag" :
+                    gear.Rounds == 0 ? "Pistol empty" : $"Pistol   ·   {gear.Rounds}/6   ·   Fire";
+                bool pad = local.GetComponent<PlayerInputReader>().LookFromGamepad;
+                _view.SetPrompt(action + (pad ? "    D-pad right to drop" : "    3 to drop"),UIKit.Amber,pad ? "RT" : "LMB");
+            }
+            else if (venue == NoVenue) GrabPrompt(local);
             else if (_drinkShelf)
             {
-                if (_shelfSlot < 0) _view.SetPrompt("Look at a drink on the shelf", VenueColor(venue), "Aim");
+                if (_shelfSlot < 0) _view.SetPrompt(venue < 0 ? "Look at a drink on the shelf" : "Point at the shelf   ·   E  menu and mixers", VenueColor(venue), "Aim");
                 else
                 {
-                    var info = Drinks.Get(Drinks.Menu[_shelfSlot]);
-                    _view.SetPrompt($"Order {info.Name}  ${info.Price}", new Color(.43f,.9f,.68f),
+                    var slot = _drinkShelf.At(_shelfSlot);
+                    string line;
+                    if (slot.good >= 0)
+                    {
+                        var good = BarGoods.Get(_night.Concept(venue).Goods[slot.good]);
+                        line = $"{good.Name}  ${good.Price}    {_night.WhyNot(venue, slot.good, local) ?? good.Effect}";
+                    }
+                    else
+                    {
+                        var info = Drinks.Get(slot.drink);
+                        string preview = local.Mix.Preview(info,local.Controller.Drunkness.Drunk);
+                        if (venue >= 0) preview = _night.WhyNot(slot.drink, venue, local) ?? Drinks.Hint(info.Move);
+                        line = $"{info.Name}  ${_night.Price(slot.drink, venue, me)}    {preview}";
+                    }
+                    _view.SetPrompt(line, new Color(.43f,.9f,.68f),
                         NetworkPlayer.Local.GetComponent<PlayerInputReader>().LookFromGamepad ? "LT" : "LMB");
                 }
             }
@@ -394,7 +520,7 @@ public class CrawlHUD : MonoBehaviour
         }
 
         if (phase == NightPhase.Briefing) CompassTo(_night.City != null ? _night.City.MeetingOrderPoint : null, VenueName(NightManager.MeetingVenue), 4f, false);
-        else Compass(_night.BarsOpen, me);
+        else Compass(_night.BarsOpen && !_trackHome, me);
     }
 
     /// <summary>The nearest bar you haven't drunk at (or home after last call).</summary>
@@ -408,7 +534,7 @@ public class CrawlHUD : MonoBehaviour
         Transform target = null;
         string label = null;
         float best = float.MaxValue;
-        if (open)
+        if (open && local.Cash >= 4)
         {
             foreach (var bar in city.Bars)
             {
@@ -443,7 +569,7 @@ public class CrawlHUD : MonoBehaviour
         if (local.Grappling)
         {
             _view.SetGuard(local.GetComponent<PlayerInputReader>().LookFromGamepad ?
-                "B  SHOVE   /   RELEASE X TO LET GO" : "F  SHOVE   /   RELEASE R TO LET GO", false);
+                "RT + WHIP VIEW  THROW   /   RELEASE X TO LET GO" : "CLICK + WHIP VIEW  THROW   /   RELEASE R TO LET GO", false);
             return;
         }
         var camera = local.Controller.CameraRig;
@@ -463,12 +589,7 @@ public class CrawlHUD : MonoBehaviour
                 closest = ped;
             }
         }
-        if (closest != null)
-        {
-            text = (text == null ? "" : text + "   /   ") + "THEY COVER " +
-                PedestrianBody.MirrorSide(closest.GuardSide).ToString().ToUpperInvariant();
-        }
-        _view.SetGuard(text, closest != null);
+        _view.SetGuard(text, false);   // guards and health sit over their heads (CombatHud)
     }
 
     bool BalanceWarning(NetworkPlayer local, out string text, out Color color)
@@ -494,6 +615,13 @@ public class CrawlHUD : MonoBehaviour
     void GrabPrompt(NetworkPlayer local)
     {
         var grab = local != null ? local.GetComponent<PlayerGrab>() : null;
+        var item = _night.Nearby(local);
+        if (item.Kind != WeaponKind.None && (!grab || !grab.IsHolding))
+        {
+            string label = item.Kind == WeaponKind.Bat ? "Pick up baseball bat" : $"Pick up pistol   ·   {item.Rounds}/6";
+            _view.SetPrompt(label,UIKit.Amber,local.GetComponent<PlayerInputReader>().LookFromGamepad ? "Right" : "3");
+            return;
+        }
         if (grab != null && grab.Held != null)
             _view.SetPrompt("Throw or release grab to drop", new Color(1f, 0.55f, 0.2f), local.GetComponent<PlayerInputReader>().LookFromGamepad ? "RT" : "LMB");
         else if (grab != null && grab.Target != null)

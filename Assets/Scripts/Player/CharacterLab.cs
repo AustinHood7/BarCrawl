@@ -53,10 +53,10 @@ public class CharacterLab : MonoBehaviour
     static readonly string[] Lights={"Studio","Bar neon","Side light"};
     static readonly string[] Frames={"Full body","Face","Waist","Feet"};
     static readonly AppearanceSlot[] Slots={AppearanceSlot.Body,AppearanceSlot.Face,AppearanceSlot.Eyes,
-        AppearanceSlot.Hair,AppearanceSlot.HairColor,AppearanceSlot.Beard,AppearanceSlot.Stubble,AppearanceSlot.Marks,AppearanceSlot.Hat,AppearanceSlot.Glasses,
+        AppearanceSlot.Hair,AppearanceSlot.HairColor,AppearanceSlot.Beard,AppearanceSlot.Stubble,AppearanceSlot.Marks,AppearanceSlot.Hat,AppearanceSlot.HatColor,AppearanceSlot.Glasses,
         AppearanceSlot.Accessory,AppearanceSlot.Jacket,AppearanceSlot.Top,AppearanceSlot.TopColor,AppearanceSlot.Bottom,
         AppearanceSlot.BottomColor,AppearanceSlot.Shoes};
-    static readonly string[] Labels={"Build","Face","Eyes","Hair","Hair dye","Facial hair","Stubble","Marks","Hat","Glasses","Neck","Shirt","Fabric","Top dye","Legwear","Leg dye","Shoes"};
+    static readonly string[] Labels={"Build","Face","Eyes","Hair","Hair dye","Facial hair","Stubble","Marks","Hat","Hat dye","Glasses","Neck","Shirt","Fabric","Top dye","Legwear","Leg dye","Shoes"};
     public int model, motion, lighting, framing;
     public float yaw, phase;
     public bool paused, fallen;
@@ -217,7 +217,7 @@ public class CharacterLab : MonoBehaviour
             var slot=Slots[i];
             int count=outfit.OptionCount(slot);
             int index=look.Get(slot)%count;
-            if(Row(Labels[i],slot==AppearanceSlot.Hair && look.hat%3!=0?"Under hat":outfit.OptionName(slot,index),ref index,count))
+            if(Row(Labels[i],slot==AppearanceSlot.Hair && PaintedOutfit.HatOn(look)?"Under hat":outfit.OptionName(slot,index),ref index,count))
             {
                 look.Set(slot,index);
                 if(slot==AppearanceSlot.Hair)look.hat=0;

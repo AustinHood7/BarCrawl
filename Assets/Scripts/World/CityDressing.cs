@@ -55,6 +55,7 @@ public static class CityDressing
             Facades();
             Alleys();
             Parks();
+            layout.IndexSolids(_group);
 
             Debug.Log($"CityDressing: {_count} props in {timer.ElapsedMilliseconds} ms");
         }
@@ -97,7 +98,7 @@ public static class CityDressing
         return true;
     }
 
-    static void Take(Vector3 p) => _taken.Add(p);
+    static void Take(Vector3 p) { _taken.Add(p); _L.occupied.Add(p); }
 
     /// <summary>Keep the taxi drop-off, home and the meeting bar's doorstep clear.</summary>
     static bool NearKeyPlace(Vector3 p, float radius)
@@ -125,13 +126,20 @@ public static class CityDressing
             if (j > 0) Crosswalk(c, Vector3.back);
             if (j < _L.blocksZ) Crosswalk(c, Vector3.forward);
 
-            if (!inner || NearKeyPlace(c, 6f)) continue;
+            // Traffic lights wherever two streets meet (not the four outer bends): one hangs over the E-W road, one over
+            // N-S. Cars obey the signal at all of these, so each needs a lamp to look at: try the next corner if one's taken.
+            if ((i == 0 || i == _L.blocksX) && (j == 0 || j == _L.blocksZ)) continue;
+            foreach (bool ew in new[] { true, false })
+                foreach (var (x, z) in ew ? new[] { (1, 1), (-1, -1), (-1, 1), (1, -1) } : new[] { (-1, -1), (1, 1), (-1, 1), (1, -1) })
+                {
+                    var p = c + new Vector3(a * x, h, a * z);
+                    if (!Free(p, 1f) || !_L.ClearAt(p, .2f) || NearKeyPlace(p, 1.2f)) continue;
+                    TrafficLight(p, ew ? new Vector3(0f, 0f, -z) : new Vector3(-x, 0f, 0f), green: ew);
+                    Take(p);
+                    break;
+                }
 
-            // Traffic lights on two diagonal corners: one hangs over the E-W road (green), one over N-S (red).
-            var ne = c + new Vector3(a, h, a);
-            var sw = c + new Vector3(-a, h, -a);
-            if (Free(ne, 1f)) { TrafficLight(ne, Vector3.back, green: true); Take(ne); }
-            if (Free(sw, 1f)) { TrafficLight(sw, Vector3.right, green: false); Take(sw); }
+            if (!inner || NearKeyPlace(c, 6f)) continue;
 
             // Street signs on the other two.
             foreach (var corner in new[] { c + new Vector3(a, h, -a), c + new Vector3(-a, h, a) })
@@ -189,10 +197,10 @@ public static class CityDressing
         // Manholes and steam vents on road segments between intersections.
         for (int i = 0; i <= _L.blocksX; i++)
         for (int j = 0; j < _L.blocksZ; j++)
-            RoadSegment(new Vector3(_L.xs[i], 0f, (_L.zs[j] + _L.zs[j + 1]) * 0.5f), Vector3.forward, _L.zs[j + 1] - _L.zs[j]);
+            if (!_L.closed.Contains((1, i, j))) RoadSegment(new Vector3(_L.xs[i], 0f, (_L.zs[j] + _L.zs[j + 1]) * 0.5f), Vector3.forward, _L.zs[j + 1] - _L.zs[j]);
         for (int j = 0; j <= _L.blocksZ; j++)
         for (int i = 0; i < _L.blocksX; i++)
-            RoadSegment(new Vector3((_L.xs[i] + _L.xs[i + 1]) * 0.5f, 0f, _L.zs[j]), Vector3.right, _L.xs[i + 1] - _L.xs[i]);
+            if (!_L.closed.Contains((0, j, i))) RoadSegment(new Vector3((_L.xs[i] + _L.xs[i + 1]) * 0.5f, 0f, _L.zs[j]), Vector3.right, _L.xs[i + 1] - _L.xs[i]);
 
         // Storm drains along the curbs.
         foreach (var b in _L.blocks)
@@ -230,7 +238,9 @@ public static class CityDressing
                 for (float t = -ht + 1.2f; t <= ht - 1.2f; t += step)
                 {
                     Vector3 p = b.center + n * curb + r * t + Vector3.up * _L.sidewalkHeight;
-                    if (!Chance(chance) || !Free(p, 1.3f) || NearKeyPlace(p, 4f) || NearBar(p, 3.2f)) continue;
+                    if (Mathf.Abs(t)<2f && (b.kind==CityLayout.BlockKind.Park ||
+                        b.hasAlley && Mathf.Abs(Vector3.Dot(b.alleyDir,n))>.5f)) continue;
+                    if (!Chance(chance) || !Free(p, 1.5f) || !_L.ClearAt(p,.55f) || NearKeyPlace(p, 4f) || NearBar(p, 3.2f)) continue;
                     CurbItem(p, n, r, b.kind == CityLayout.BlockKind.Park);
                     Take(p);
                 }
@@ -269,7 +279,8 @@ public static class CityDressing
             placed++;
             Vector3 open = r * end;                                     // the stairs go down away from the corner
             SubwayEntrance(c, open, n, len, wid, rail, globe);
-            for (int k = -1; k <= 1; k++) { Vector3 o = c + r * (k * len * 0.4f); Take(o); _L.occupied.Add(o); }
+            for (int k = -1; k <= 1; k++) { Vector3 o = c + r * (k * len * 0.4f); Take(o); }
+            _L.Reserve(c, (Mathf.Abs(r.x) * len + Mathf.Abs(n.x) * wid) * 0.5f + 0.05f, (Mathf.Abs(r.z) * len + Mathf.Abs(n.z) * wid) * 0.5f + 0.05f);
         }
     }
 
@@ -277,6 +288,12 @@ public static class CityDressing
 
     static void SubwayEntrance(Vector3 c, Vector3 open, Vector3 n, float len, float wid, Material rail, Material globe)
     {
+        // One piece, so the railings stay joined when the street bends.
+        var street = _group;
+        _group = new GameObject("Subway").transform;
+        _group.SetParent(street, false);
+        _group.localPosition = c;
+        c = Vector3.zero;
         float hl = len * 0.5f, hw = wid * 0.5f;
         Vector3 Pt(float a, float b, float y) => c + open * a + n * b + Vector3.up * y;   // a along (+ = open end), b across
 
@@ -321,6 +338,7 @@ public static class CityDressing
         var box = col.AddComponent<BoxCollider>();
         box.size = new Vector3(len + 0.1f, 1.2f, wid + 0.1f);
         _count++;
+        _group = street;
     }
 
     static bool NearBar(Vector3 p, float radius)
@@ -345,13 +363,19 @@ public static class CityDressing
         {
             // A short row of parking meters.
             int k = 1 + _rng.Next(2);
-            for (int i = 0; i < k; i++) BoxCollider(Place("ParkingMeter", p + r * (i * 1.2f), facingStreet, slot => slot == "Paint" ? Mat("MeterPaint", new Color(0.12f, 0.14f, 0.16f), 0.5f) : null));
+            for (int i = 0; i < k; i++)
+            {
+                Vector3 meter = p + r * (i * 1.2f);
+                if (i>0 && (!Free(meter,1.3f) || !_L.ClearAt(meter,.4f))) continue;
+                BoxCollider(Place("ParkingMeter", meter, facingStreet, slot => slot == "Paint" ? Mat("MeterPaint", new Color(0.12f, 0.14f, 0.16f), 0.5f) : null));
+                if (i>0) Take(meter);
+            }
         }
         else if (roll < 0.56)
         {
             go = Place("NewspaperBox", p - n * 0.1f, Quaternion.LookRotation(-n), slot => slot == "Paint" ? PickPaint() : null);
             BoxCollider(go);
-            if (Chance(0.5f)) BoxCollider(Place("NewspaperBox", p - n * 0.1f + r * 0.55f, Quaternion.LookRotation(-n), slot => slot == "Paint" ? PickPaint() : null));
+            if (Chance(0.5f) && Free(p+r*.55f,1.15f)) BoxCollider(Place("NewspaperBox", p - n * 0.1f + r * 0.55f, Quaternion.LookRotation(-n), slot => slot == "Paint" ? PickPaint() : null));
         }
         else if (roll < 0.68)
         {
@@ -406,20 +430,29 @@ public static class CityDressing
             {
                 float t = (i - (bays - 1) * 0.5f) * 3.07f;
                 Vector3 p = f.front + r * t + f.normal * 0.66f + Vector3.up * _L.sidewalkHeight;
+                if (!_L.ClearAt(p,.6f) || !_L.ClearAt(p-r*1.5f,.14f) || !_L.ClearAt(p+r*1.5f,.14f)
+                    || !_L.ClearAt(p+f.normal*.6f-r*1.46f,.1f) || !_L.ClearAt(p+f.normal*.6f+r*1.46f,.1f)) continue;   // room for the outer poles too
                 var sc = Place("Scaffolding", p, Quaternion.LookRotation(f.normal));
-                foreach (var x in new[] { -1.5f, 1.5f })
+                foreach (var x in new[] { -1.46f, 1.46f })
                     foreach (var y in new[] { -0.6f, 0.6f })
                         AddCapsule(sc, new Vector3(x, 2.3f, y), 0.06f, 4.6f);
                 Take(p);
             }
             // Barriers and cones out at the curb.
             Vector3 curb = f.front + f.normal * (_L.sidewalkWidth - 0.45f) + Vector3.up * _L.sidewalkHeight;
-            BoxCollider(Place("Barrier", curb - r * 1.2f, Quaternion.LookRotation(f.normal)));
-            if (f.width > 8f) BoxCollider(Place("Barrier", curb + r * 1.2f, Quaternion.LookRotation(f.normal)));
+            for (int side=-1; side<=1; side+=2)
+            {
+                Vector3 at = curb + r * (1.2f*side);
+                if (side>0 && f.width<=8f || !Free(at,2f) || !_L.ClearAt(at,1.05f)) continue;
+                BoxCollider(Place("Barrier", at, Quaternion.LookRotation(f.normal)));
+                Take(at);
+            }
             int cones = 2 + _rng.Next(4);
             for (int i = 0; i < cones; i++)
             {
                 Vector3 p = curb + f.normal * Range(0.6f, 1.6f) + r * Range(-f.width * 0.5f, f.width * 0.5f) - Vector3.up * _L.sidewalkHeight;
+                if (!Free(p,.8f) || !_L.ClearAt(p,.45f)) continue;
+                Take(p);
                 BoxCollider(Place("TrafficCone", p, Quaternion.Euler(0f, Range(0f, 360f), 0f)));
             }
             Take(curb);
@@ -442,7 +475,8 @@ public static class CityDressing
             {
                 var posts = new List<Vector3>();
                 for (float t = 1.65f; t <= Mathf.Min(half - 0.4f, 3.9f); t += 1.1f) posts.Add(g + r * (t * ropeSide) + n * 1.85f);
-                foreach (var p in posts) BoxCollider(Place("Stanchion", p, Quaternion.identity));
+                while (posts.Count>0 && posts.Exists(p => !Free(p,.9f) || !_L.ClearAt(p,.3f))) posts.RemoveAt(posts.Count-1);
+                foreach (var p in posts) { BoxCollider(Place("Stanchion", p, Quaternion.identity)); Take(p); }
                 for (int i = 0; i + 1 < posts.Count; i++) Rope(posts[i] + Vector3.up * 0.88f, posts[i + 1] + Vector3.up * 0.88f);
             }
 
@@ -452,18 +486,23 @@ public static class CityDressing
                 int tables = half > 4.5f ? 2 : 1;
                 for (int i = 0; i < tables; i++)
                 {
-                    Vector3 p = g + r * (-ropeSide * (2.3f + i * 1.7f)) + n * 1.3f;
-                    if (Vector3.Dot(p - g, r) * -ropeSide > half - 0.4f) break;
+                    Vector3 p = g + r * (-ropeSide * (2.3f + i * 2.25f)) + n * .85f;
+                    if (Vector3.Dot(p - g, r) * -ropeSide > half - 1.05f || !Free(p,1.6f) ||
+                        !_L.ClearAt(p,.47f) || !_L.ClearAt(p-r*.76f,.4f) || !_L.ClearAt(p+r*.76f,.4f)) break;
                     BoxCollider(Place("CafeTable", p, Quaternion.identity));
-                    BoxCollider(Place("CafeChair", p - r * 0.55f, Quaternion.LookRotation(r) * Quaternion.Euler(0f, Range(-15f, 15f), 0f), slot => slot == "Seat" ? BarSeat() : null));
-                    BoxCollider(Place("CafeChair", p + r * 0.55f, Quaternion.LookRotation(-r) * Quaternion.Euler(0f, Range(-15f, 15f), 0f), slot => slot == "Seat" ? BarSeat() : null));
+                    BoxCollider(Place("CafeChair", p - r * 0.76f, Quaternion.LookRotation(r) * Quaternion.Euler(0f, Range(-15f, 15f), 0f), slot => slot == "Seat" ? BarSeat() : null));
+                    BoxCollider(Place("CafeChair", p + r * 0.76f, Quaternion.LookRotation(-r) * Quaternion.Euler(0f, Range(-15f, 15f), 0f), slot => slot == "Seat" ? BarSeat() : null));
                     Take(p);
                 }
             }
 
             // Chalkboard out by the curb.
             Vector3 board = g + r * (ropeSide * Range(1.7f, 2.4f)) + n * 2.45f;
-            BoxCollider(Place("ChalkboardSign", board, Quaternion.LookRotation(r) * Quaternion.Euler(0f, Range(-20f, 20f), 0f)));
+            if (Free(board,1f) && _L.ClearAt(board,.45f))
+            {
+                BoxCollider(Place("ChalkboardSign", board, Quaternion.LookRotation(r) * Quaternion.Euler(0f, Range(-20f, 20f), 0f)));
+                Take(board);
+            }
 
             // String lights sagging along the front.
             Color bulb = Chance(0.6f) ? new Color(1f, 0.82f, 0.55f) : (_L.theme != null && _L.theme.neonColors.Length > 0 ? _L.theme.neonColors[_rng.Next(_L.theme.neonColors.Length)] : Color.white);
@@ -531,8 +570,8 @@ public static class CityDressing
             if (f.hasDoor && !f.isBar && !f.isHome && Chance(0.4f))
             {
                 float side = f.doorOffset > 0f ? -1f : 1f;
-                Vector3 p = f.front + r * (side * (f.width * 0.5f - 0.7f)) + f.normal * 0.55f + Vector3.up * _L.sidewalkHeight;
-                if (Free(p, 1.2f) && !NearKeyPlace(p, 4f)) { BoxCollider(Place("TrashBags", p, Quaternion.Euler(0f, Range(0f, 360f), 0f)), 0.7f); Take(p); }
+                Vector3 p = f.front + r * (side * (f.width * 0.5f - 0.7f)) + f.normal * 0.8f + Vector3.up * _L.sidewalkHeight;
+                if (Free(p, 1.9f) && _L.ClearAt(p,.76f) && !NearKeyPlace(p, 4f)) { BoxCollider(Place("TrashBags", p, Quaternion.Euler(0f, Range(0f, 360f), 0f)), 0.7f); Take(p); }
             }
         }
     }
@@ -562,8 +601,8 @@ public static class CityDressing
             for (int i = 0; i < junk; i++)
             {
                 float side = Chance(0.5f) ? -1f : 1f;
-                Vector3 p = floor + along * Range(-half + 1.5f, half - 1.5f) + across * side * (wall - 0.5f);
-                if (!Free(p, 1.4f)) continue;
+                Vector3 p = floor + along * Range(-half + 1.5f, half - 1.5f) + across * side * (wall - 0.78f);
+                if (!Free(p, 1.85f) || !_L.ClearAt(p,.77f)) continue;
                 double roll = _rng.NextDouble();
                 if (roll < 0.4) BoxCollider(Place("TrashBags", p, Quaternion.Euler(0f, Range(0f, 360f), 0f)), 0.7f);
                 else if (roll < 0.7)
@@ -639,14 +678,14 @@ public static class CityDressing
             {
                 float sx = (q & 1) == 0 ? -1f : 1f, sz = (q & 2) == 0 ? -1f : 1f;
                 Vector3 p = floor + new Vector3(sx * Range(4f, hx - 3f), 0f, sz * Range(4f, hz - 3f));
-                if (Chance(0.5f) && Free(p, 2.5f)) { BoxCollider(Place("PicnicTable", p, Quaternion.Euler(0f, Range(0f, 180f), 0f))); Take(p); }
+                if (Chance(0.5f) && Free(p, 2.5f) && _L.ClearAt(p,1.65f)) { BoxCollider(Place("PicnicTable", p, Quaternion.Euler(0f, Range(0f, 180f), 0f))); Take(p); }
             }
             int bushes = 4 + _rng.Next(5);
             for (int i = 0; i < bushes; i++)
             {
                 Vector3 n = new[] { Vector3.forward, Vector3.back, Vector3.right, Vector3.left }[_rng.Next(4)];
-                Vector3 p = floor + n * (b.HalfAlong(n) - 1.4f) + Right(n) * Range(-b.HalfAcross(n) + 2f, b.HalfAcross(n) - 2f);
-                if (Mathf.Abs(Vector3.Dot(p - floor, Right(n))) < 2.2f || !Free(p, 1.5f)) continue; // keep the path entrances open
+                Vector3 p = floor + n * (b.HalfAlong(n) - 1.85f) + Right(n) * Range(-b.HalfAcross(n) + 2f, b.HalfAcross(n) - 2f);
+                if (Mathf.Abs(Vector3.Dot(p - floor, Right(n))) < 2.2f || !Free(p, 2.5f) || !_L.ClearAt(p,1f)) continue; // keep the path entrances open
                 BoxCollider(Place("Bush", p, Quaternion.Euler(0f, Range(0f, 360f), 0f), slot => slot == "Foliage" ? Foliage() : null), 0.8f);
                 Take(p);
             }
@@ -772,16 +811,7 @@ public static class CityDressing
     {
         string key = $"{name}|{baseColor}|{smoothness}|{emission}|{metallic}";
         if (Mats.TryGetValue(key, out var m) && m != null) return m;
-        m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Dressing_" + name, enableInstancing = true };
-        m.SetColor("_BaseColor", baseColor);
-        m.SetFloat("_Smoothness", smoothness);
-        m.SetFloat("_Metallic", metallic);
-        if (emission.HasValue)
-        {
-            m.EnableKeyword("_EMISSION");
-            m.SetColor("_EmissionColor", emission.Value);
-            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
-        }
+        m = PaintedLook.Make("Dressing_" + name, baseColor, smoothness, emission, emission.HasValue ? .15f : .55f, metallic: metallic);
         Mats[key] = m;
         return m;
     }

@@ -10,6 +10,8 @@ Shader "BarCrawl/PaintedCloth"
         _ShirtTint("Top",Color)=(0,0,0,0)
         _PantsTint("Pants",Color)=(0,0,0,0)
         _SkinBalance("Skin balance",Vector)=(1,1,1,0)
+        _SkinTone("Skin tone, alpha 1 on the skin itself",Vector)=(1,1,1,0)
+        _HatTint("Hat",Color)=(0.6,0.2,0.2,1)
         _FaceMap("Face coordinates",2D)="black" {}
         _Groom("Facial hair, stubble, marks",Vector)=(0,0,0,0)
         _Whiskers("Beard paint",Color)=(1,1,1,1)
@@ -105,7 +107,7 @@ Shader "BarCrawl/PaintedCloth"
                 return paint;
             }
             half _ShirtStyle;
-            half4 _SkinBalance;
+            half4 _SkinBalance, _SkinTone, _HatTint;
             half4 _HairTint, _ShirtTint, _PantsTint, _EyeTint;
             void PaintedSurface(float2 uv, out SurfaceData s)
             {
@@ -115,7 +117,7 @@ Shader "BarCrawl/PaintedCloth"
                 InitializeStandardLitSurfaceData(uv,s);
                 #if defined(_TRIM)
                     // UV.x selects pigment, UV.y varies between hand-cut facets.
-                    s.albedo = (uv.x < 0 ? _HairTint.rgb : s.albedo) * uv.y;
+                    s.albedo = (uv.x < -1 ? _HatTint.rgb : uv.x < 0 ? _HairTint.rgb : s.albedo) * uv.y;
                 #else
                     if (uv.x < -0.05)
                     {
@@ -124,10 +126,13 @@ Shader "BarCrawl/PaintedCloth"
                     }
                     if (exposed)
                     {
-                        s.albedo *= _SkinBalance.rgb;
+                        s.albedo *= _SkinBalance.rgb * _SkinTone.rgb;
                         return;
                     }
                     half4 mask = SAMPLE_TEXTURE2D(_Regions,sampler_Regions,uv);
+                    // The skin mesh carries hair and eyes too: tone only what is neither.
+                    half flesh = _SkinTone.a * (1-mask.a) * (1-mask.r*(1-mask.g));
+                    s.albedo *= lerp(half3(1,1,1),_SkinTone.rgb,flesh);
                     half2 printMasks = mask.rb;
                     mask.rb *= 1-mask.g;
                     half4 weights = mask * half4(_HairTint.a,_ShirtTint.a,_PantsTint.a,_EyeTint.a);

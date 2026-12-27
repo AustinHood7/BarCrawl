@@ -8,8 +8,11 @@ from pathlib import Path
 folder = Path(__file__).resolve().parent
 root = folder.parents[1]
 targets = ("Frat21", "Denim", "Bomber", "Regular")
-required = {"Skin", "Original", "Quiff", "Crop", "Knot", "Hawk", "Curls"}
-required.update(s+str(i) for s in ("Top","Bottom","Shoes") for i in range(len(targets)))
+required = {"Skin", "Original", "HatHair", "Lids"}
+required.update(("Crop","Quiff","Knot","Hawk","Curls","Ponytail"))
+required.update("Hat"+s for s in ("Beanie","Bucket","Cap","Backwards","Cowboy","Cone"))
+required.update("Frame"+s for s in ("Wire","Shades","Thick","Aviator"))
+required.update(s+str(i) for s in ("Top","Bottom","Shoes","Scarf","Chain") for i in range(len(targets)))
 
 def verify(base):
     path = folder / (base+"Fits.blend")
@@ -18,7 +21,7 @@ def verify(base):
     rig, = [o for o in bpy.context.scene.objects if o.type == "ARMATURE"]
     assert len(rig.data.bones) == 66
     parts = {o.name:o for o in bpy.context.scene.objects if o.type == "MESH"}
-    expected=required | {'Borrowed'+str(i) for i in range(len(targets)) if targets[i]!=base}
+    expected=required | {'Borrowed'+str(i) for i in (1,2) if targets[i]!=base}
     assert expected == set(parts), expected.symmetric_difference(parts)
     for image in bpy.data.images:
         if image.source=='FILE' and image.filepath and not image.packed_file:
@@ -30,7 +33,9 @@ def verify(base):
         labels = list(keys.key_blocks.keys()) if keys else []
         if name in ("Skin","Original"):
             assert labels == ["Basis","Square","Hollow","Crooked"], (name,labels)
-        elif name.startswith(("Top","Bottom")):
+        elif name == "Lids":
+            assert labels == ["Basis","Square","Hollow","Crooked","Open"], (name,labels)
+        elif name.startswith(("Top","Bottom","Scarf","Chain")):
             assert labels == ["Basis","Heavy","Lean","Bouncer"], (name,labels)
         assert not keys or all(k.value==0 for k in keys.key_blocks[1:]), (name,[(k.name,k.value) for k in keys.key_blocks])
         obj.hide_set(False)

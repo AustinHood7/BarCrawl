@@ -4,7 +4,11 @@ using UnityEngine.AI;
 
 /// <summary>What the host tells a pedestrian to do (see <see cref="PedestrianNet"/>).
 /// Stagger / Down: they were hit. Watch / Scatter / Film: something happened near them (bystanders).</summary>
-public enum PedReaction : byte { None, Stagger, Down, Watch, Scatter, Film, Block, Counter, Dodge, Pursue, Disengage, Retreat, StopCombo, SeekWeapon }
+public enum PedReaction : byte { None, Stagger, Down, Watch, Scatter, Film, Block, Counter, Dodge, Pursue, Disengage, Retreat, StopCombo, SeekWeapon, Brace,
+    /// <summary>Charge / fall over by themselves / go through a knocked out player's pockets / run with the money / money back / money gone.</summary>
+    Rush, Trip, Frisk, Steal, Recover, Escape,
+    /// <summary>Put the boot in on somebody who's down / half beaten and furious.</summary>
+    Stomp, Enrage }
 
 /// <summary>Who a pedestrian is: decides what they do after a hit and as a bystander. Seeded from the city.</summary>
 public enum PedPersonality : byte { Calm, Timid, Grumpy, Drunk, Filmer }
@@ -28,14 +32,14 @@ public enum PedPersonality : byte { Calm, Timid, Grumpy, Drunk, Filmer }
 /// </summary>
 public partial class PedestrianBody : MonoBehaviour
 {
-    public enum State { Scenery, Stagger, Down, GettingUp, Watch, Flee, Confront, Shove, Returning, Dodge }
+    public enum State { Scenery, Stagger, Down, GettingUp, Watch, Flee, Confront, Shove, Returning, Dodge, Rush, Frisk, Stomp, Roar }
 
     public const ulong NoTarget = ulong.MaxValue;
     static readonly int SpeedId = Animator.StringToHash("Speed");
     const int MaxLimp = 4;            // ragdolls at once; past this, knockdowns use the animated fall
     static int _limpCount;
     public NpcCombatAI Combat { get; private set; }
-    public bool Fighting => Current == State.Confront || Current == State.Shove || Dodging;
+    public bool Fighting => Current == State.Confront || Current == State.Shove || Dodging || Rushing || Frisking || Stomping || Roaring;
     public ulong PursuitTarget => Current == State.Confront ? _target : NoTarget;
     double _lastEvent = double.NegativeInfinity;
     bool _retreatOnRecovery;
@@ -62,6 +66,7 @@ public partial class PedestrianBody : MonoBehaviour
     /// <summary>Set when they arrive back home; PedestrianSystem clears it after re-syncing to the clock.</summary>
     public bool JustReturned { get; set; }
     /// <summary>Host only: when the last reaction started (cooldowns).</summary>
+    internal float LastImpactTime = -99f;
     public float LastEventTime { get; set; } = -99f;
     /// <summary>Head look-at / phone (local, cosmetic).</summary>
     public PedestrianIK IK => _ik;
@@ -83,6 +88,39 @@ public partial class PedestrianBody : MonoBehaviour
         return to.sqrMagnitude < 3.5f * 3.5f && Vector3.Dot(transform.forward, to.normalized) > 0.35f;
     }
 
+    /// <summary>Would this punch land on a raised guard? Same rule the host applies.</summary>
+    public bool Guards(GuardDirection incoming, Vector3 from) =>
+        incoming != GuardDirection.None && GuardSide == incoming && Facing(from);
+
+    float _bruise, _bruisedAt = -99f;
+    /// <summary>Host: punishment an ordinary person has taken in this flurry. A second and a half off clears it.</summary>
+    internal float Bruise(float force, float now)
+    {
+        if (now - _bruisedAt > 1.5f) _bruise = 0f;
+        _bruisedAt = now;
+        return _bruise += force;
+    }
+
+    /// <summary>Seconds a hit rocks them. The host sends it, so everyone sees the same opening.</summary>
+    internal float StaggerTime(bool rocked) =>
+        (Combat?.Profile.staggerSeconds ?? (Personality == PedPersonality.Drunk ? 0.8f : 0.55f)) * (rocked ? 2.3f : 1f);
+
+    // What the host last said about their condition, for the bars over their head.
+    public float ShownHealth { get; private set; } = 1f;
+    public float ShownStun { get; private set; }
+    public float ShownAt { get; private set; } = -99f;
+    internal void ShowCondition(float health, float stun)
+    {
+        ShownHealth = health;
+        ShownStun = stun;
+        ShownAt = Time.time;
+    }
+    public ulong Opponent => _target;
+    /// <summary>0..1 while an attack is loading (fakes too), 0 otherwise. 1 = contact.</summary>
+    public float Telegraph => Stomping ? (_t < BootContact ? Mathf.Clamp(_t / BootContact, 0.01f, 1f) : 0f) : Rushing ? Mathf.Clamp(_t / (RushWind + 0.6f), 0.01f, 1f) : Current != State.Shove || _t >= PunchContact ? 0f :
+        Mathf.Clamp(Feinting ? (FeintTime + _t) / PunchContact : _t / PunchContact, 0.01f, 1f);
+
+    float _swingSeen;
     ulong _watching = NoTarget;
     GuardDirection _opening;
     float _noticedAt, _counterReady;
@@ -96,6 +134,8 @@ public partial class PedestrianBody : MonoBehaviour
     {
         public GuardDirection First, Second, Third, Fake;
         public bool StepIn;
+        /// <summary>A haymaker: slow, goes through a block. Fast: thrown in a rage.</summary>
+        public bool Heavy, Fast;
         public int Count => Third != GuardDirection.None ? 3 : Second != GuardDirection.None ? 2 : 1;
     }
 
@@ -123,6 +163,9 @@ public partial class PedestrianBody : MonoBehaviour
 
     void PreparePunches(PunchPlan plan)
     {
+        _comboHits = 0;
+        _heavy = plan.Heavy;
+        _fast = plan.Fast;
         CounterSide = plan.First;
         _followUp = plan.Second;
         _third = plan.Third;
@@ -137,11 +180,32 @@ public partial class PedestrianBody : MonoBehaviour
     Vector3 _retreat;
     GuardDirection _reply;
     public bool Dodging => Current == State.Dodge;
-    const float CounterRate = 1.45f;
+    float CounterRate => Combat?.Profile.attackRate ?? 1.45f;
+    // The plan carries the pace, so every machine lands the same punch at the same moment.
+    bool _heavy, _fast;
+    static float PaceOf(bool heavy, bool fast) => (heavy ? .6f : 1f) * (fast ? 1.15f : 1f);
+    float Pace => CounterRate * PaceOf(_heavy, _fast);
+    /// <summary>Winding up a haymaker: about a second in which any clean punch stops it.</summary>
+    public bool LoadingHeavy => Current == State.Shove && _heavy && _t < PunchContact;
+    /// <summary>When somebody last hit them out of a haymaker.</summary>
+    public float StoppedHeavyAt { get; private set; } = -99f;
+    internal bool Committed => Current == State.Shove && _t >= (_heavy ? .7f : .24f) && _t < PunchContact;
+    internal bool Exposed => Rushing || Roaring || LoadingHeavy && _t < .7f || Current == State.Shove && _t >= PunchContact || Time.time < _backOffUntil;
+
+    GuardDirection _cover;
+    double _coverUntil;
+    internal void RememberPunch(GuardDirection side, double time)
+    {
+        _cover = side;
+        _coverUntil = time + .63;
+    }
+
+    bool Covering(double now) => _cover != GuardDirection.None && now < _coverUntil;
 
     // Use the shared clock so a remote player's view and the host's block agree.
     GuardDirection ChooseGuard(double now)
     {
+        if (Covering(now)) return _cover;
         double beat = now / (1.45 + 0.75 * Hash01(Id, 7)) + Hash01(Id, 12);
         int phase = (int)beat;
         // Alternate a side guard with high / low cover. Vary the order by fighter.
@@ -157,7 +221,7 @@ public partial class PedestrianBody : MonoBehaviour
         if (SeekingWeapon) return;
         NetworkPlayer opponent = null;
         if (Combat != null && !Combat.Scared(Time.time) && !Hurt && _ik != null &&
-            !Dodging && Current != State.Shove && Current != State.Flee)
+            !Dodging && Current != State.Shove && Current != State.Flee && !Rushing && !Frisking && !Stomping && !Roaring)
         {
             float nearest = float.MaxValue;
             foreach (var player in NetworkPlayer.All)
@@ -172,6 +236,7 @@ public partial class PedestrianBody : MonoBehaviour
         {
             _watching = NoTarget;
             _opening = GuardDirection.None;
+            _swingSeen = 0f;
             return;
         }
         var nm = NetworkManager.Singleton;
@@ -179,13 +244,15 @@ public partial class PedestrianBody : MonoBehaviour
         if (_ik.Guard(choice)) GuardSide = choice;
         if (!nm.IsServer) return;
 
+        if (opponent.ReadSwing != PlayerCombat.SwingRead.BigSwing) _swingSeen = 0f;
+        else if (_swingSeen == 0f) _swingSeen = Time.time;
         Vector3 to = opponent.transform.position - transform.position;
-        if (Time.time < _backOffUntil || !Combat.Ready(Time.time)) return;
+        if (Time.time < _backOffUntil || !Combat.Ready(Time.time) || Covering(nm.ServerTime.Time)) return;
         var net = PedestrianNet.Instance;
         if (net == null || opponent.Controller.IsFallen || Mathf.Abs(to.y) > 1.1f) return;
         float range = Flat(to).magnitude;
         if (Combat.Profile.dodgeHeavySwings && range <= 2.05f && Time.time >= _dodgeReady &&
-            opponent.ReadSwing == PlayerCombat.SwingRead.BigSwing && Clear(-Flat(to).normalized, 0.55f) > 0.25f &&
+            _swingSeen > 0f && Time.time - _swingSeen >= Combat.Profile.dodgeReaction && Clear(-Flat(to).normalized, 0.55f) > 0.25f &&
             ClearSight(opponent))
         {
             net.StartDodge(this, opponent);
@@ -206,6 +273,14 @@ public partial class PedestrianBody : MonoBehaviour
         if (ClearSight(opponent) && !net.TryCounter(this, opponent, side)) _noticedAt = Time.time;
     }
 
+    internal bool CanRiposte(NetworkPlayer player) =>
+        Flat(player.transform.position - transform.position).magnitude <= 1.85f && ClearSight(player);
+
+    const float ChainSkip = .17f;
+    internal float ExchangeSeconds(PunchPlan plan) =>
+        (PunchEnd * plan.Count - ChainSkip * (plan.Count - 1) +
+            (plan.Fake == GuardDirection.None ? 0f : FeintTime)) / (CounterRate * PaceOf(plan.Heavy, plan.Fast));
+
     bool ClearSight(NetworkPlayer player) =>
         !Physics.Linecast(transform.position + Vector3.up * 1.25f,
             player.transform.position + Vector3.up * 0.3f, out var hit,
@@ -213,7 +288,7 @@ public partial class PedestrianBody : MonoBehaviour
             hit.collider.GetComponentInParent<NetworkPlayer>() == player;
 
     // Keep facing the opponent while moving sideways. Reverse early near a wall.
-    void Circle(Vector3 to, float dt)
+    void Circle(Vector3 to, float dt, float room = 1.46f)
     {
         float distance = to.magnitude;
         Vector3 forward = to.normalized;
@@ -224,7 +299,7 @@ public partial class PedestrianBody : MonoBehaviour
             _reverseAt = Time.time + 1.55f + 1.15f * Hash01(Id, Time.frameCount);
         }
         Vector3 tangent = Vector3.Cross(Vector3.up, forward) * _orbitSign;
-        float desired = 1.46f + 0.13f * Mathf.Sin(Time.time * 2f + Id);
+        float desired = room + 0.13f * Mathf.Sin(Time.time * 2f + Id);
         float lateral = 0.82f + 0.24f * Mathf.Sin(Time.time * 3f + Id);
         Vector3 move = tangent * lateral + forward * Mathf.Clamp((distance - desired) * 3f, -1.6f, 1.6f);
         if (Clear(move.normalized, 0.3f) < 0.12f)
@@ -233,6 +308,7 @@ public partial class PedestrianBody : MonoBehaviour
             _reverseAt = Time.time + 1.25f;
             move -= 2f * tangent * lateral;
         }
+        move += Spread();
         MoveFlat(move, move.magnitude, dt, false);
         Face(to, dt, 12f);
     }
@@ -243,7 +319,7 @@ public partial class PedestrianBody : MonoBehaviour
         if (p == null) { StartReturn(); return; }
         Vector3 to = Flat(p.transform.position - transform.position);
         Face(to, dt, 14f);
-        if (_ik != null) _ik.Look(p.transform.position + Vector3.up * 1.5f);
+        if (_ik != null) _ik.Look(p.transform.position + Vector3.up * 0.6f);
         // Commit to a short retreat. A follow-up can still catch the fighter.
         if (_t < 0.24f && to.magnitude < 2.25f)
             MoveFlat(_retreat, 4.2f * (1f - 0.55f * _t / 0.24f), dt, false);
@@ -261,7 +337,7 @@ public partial class PedestrianBody : MonoBehaviour
         Begin(State.Shove, point, target);
         PreparePunches(plan);
         _counterReady = Time.time + 2.6f + Hash01(Id, 17);
-        _t += Mathf.Min(late * CounterRate, 0.24f);
+        _t += Mathf.Min(late * Pace, 0.24f);
         GuardSide = GuardDirection.None;
         SetSpeed(0f);
     }
@@ -272,8 +348,6 @@ public partial class PedestrianBody : MonoBehaviour
     Animator _anim;
     CapsuleCollider _col;
     CharacterRagdoll _rag;
-    CharacterOutfit _outfit;
-    CharacterOutfit.Face _face;
     PedestrianIK _ik;
     float _t, _downTime, _staggerDur, _hold, _delay;
     Vector3 _from, _to, _source;
@@ -295,15 +369,15 @@ public partial class PedestrianBody : MonoBehaviour
     /// <summary>Measured planar velocity (m/s), for the host's position stream.</summary>
     public Vector3 Velocity { get; private set; }
     /// <summary>Off the loop and moving by itself: the host streams this person's position.</summary>
-    public bool SyncsPosition => Dodging || Current == State.Flee || Current == State.Confront || Current == State.Shove
+    public bool SyncsPosition => Dodging || Rushing || Frisking || Stomping || Roaring || Current == State.Flee || Current == State.Confront || Current == State.Shove
                               || Current == State.Watch || Current == State.Returning;
     /// <summary>Path corners of the current flee / confront / return (tests).</summary>
     public int PathCorners => _cornerN;
 
-    public void Init(int id, float drunk, PedPersonality personality, Animator anim, CharacterOutfit outfit, CharacterOutfit.Face face, NpcCombatProfile profile = null)
+    public void Init(int id, float drunk, PedPersonality personality, Animator anim, NpcCombatProfile profile = null)
     {
         Combat = profile == null ? null : new NpcCombatAI(profile);
-        Id = id; Drunk = drunk; Personality = personality; _anim = anim; _outfit = outfit; _face = face;
+        Id = id; Drunk = drunk; Personality = personality; _anim = anim;
         _col = GetComponent<CapsuleCollider>();
         if (_anim != null) { _ik = _anim.GetComponent<PedestrianIK>(); if (_ik == null) _ik = _anim.gameObject.AddComponent<PedestrianIK>(); }
         HomeWorld = transform.position;
@@ -319,7 +393,7 @@ public partial class PedestrianBody : MonoBehaviour
     /// <paramref name="point"/> = where it came from, <paramref name="target"/> = the culprit's client id,
     /// <paramref name="duration"/> = down time (Down) or how long to watch (bystanders); <paramref name="seed"/> = the
     /// event's original duration, which seeds the follow-up so every machine plays the same one.</summary>
-    public void Play(PedReaction reaction, Vector3 impulse, Vector3 point, ulong target, float duration, float seed)
+    public void Play(PedReaction reaction, Vector3 impulse, Vector3 point, ulong target, float duration, float seed, GuardDirection incoming = GuardDirection.None, bool thrown = false)
     {
         impulse.y = 0f;
         float force = impulse.magnitude;
@@ -334,10 +408,18 @@ public partial class PedestrianBody : MonoBehaviour
             _reply = TargetPlayer() is NetworkPlayer p && p.FistRightHand ? GuardDirection.Right : GuardDirection.Left;
             return;
         }
+        if (PlayBrawl(reaction, impulse, point, target, duration)) return;
+        if (reaction == PedReaction.Brace)
+        {
+            CombatFX.Hit(transform, transform.position + Vector3.up * 1.3f, .6f, false, echo: true);
+            _ik?.Recoil(dir, Mathf.InverseLerp(2f, 8f, force) * .8f, incoming);
+            return;
+        }
         if (reaction == PedReaction.Block)
         {
             if (Hurt) return;
-            CombatFX.Hit(transform, transform.position + Vector3.up * 1.4f + transform.forward * 0.32f, 0.4f, false);
+            CombatFX.Block(transform, transform.position + Vector3.up * 1.4f + transform.forward * 0.32f, echo: true);
+            _ik?.Recoil(transform.position - point, 0f, GuardDirection.None);
             if (Current != State.Shove && Combat != null && !Combat.Scared(Time.time)) Pursue(point, target);
             return;
         }
@@ -352,71 +434,87 @@ public partial class PedestrianBody : MonoBehaviour
         }
         if (reaction == PedReaction.StopCombo)
         {
-            if (Current == State.Shove && target == _target) FinishCombo(point);
+            if ((Current == State.Shove || Rushing) && target == _target) FinishCombo(point);
             return;
         }
-        if (reaction == PedReaction.Pursue) { if (!Hurt) Pursue(point, target); return; }
+        if (reaction == PedReaction.Pursue) { Recruit(); if (!Hurt) Pursue(point, target); return; }
         if (reaction == PedReaction.Disengage)
         {
+            Enraged = false;
             if (!Hurt) StartWatch(point, target, duration, false);
             return;
         }
         if (reaction == PedReaction.Retreat && Combat != null)
         {
+            Enraged = false;
             if (Hurt) { _retreatOnRecovery = true; return; }
             _backOffUntil = Time.time + Combat.Profile.retreatSeconds;
-            StartFlee(point, target, 7f);
+            StartPanic(point, target, 6f + 2f * Hash01(Id, 41));
             return;
         }
         if (Dodging && reaction != PedReaction.Stagger && reaction != PedReaction.Down) return;
         _seed = Hash01(Id, Mathf.RoundToInt(seed * 1000f));
+        if (LoadingHeavy && reaction is PedReaction.Stagger or PedReaction.Down) StoppedHeavyAt = Time.time;
         switch (reaction)
         {
             case PedReaction.Stagger:
             {
                 if (Current == State.Down || Current == State.GettingUp) return;
                 Begin(State.Stagger, point, target);
+                bool rocked = duration > StaggerTime(false) * 1.4f;
                 _film = false;
+                _delay = force > 4.5f ? 0.09f : 0.05f;   // hang on the impact before sliding back
+                if (incoming != GuardDirection.None)
+                    CombatFX.Hit(transform, transform.position + Vector3.up * 1.35f, Mathf.InverseLerp(2f, 12f, force), force > 7f, echo: true);
+                GuardSide = GuardDirection.None;
+                _ik?.Recoil(dir, Mathf.InverseLerp(2f, 8f, force), incoming, rocked ? duration : 0f);
                 bool drunk = Personality == PedPersonality.Drunk;
-                _staggerDur = drunk ? 0.8f : 0.55f;
+                _staggerDur = duration;
                 float dist = Mathf.Clamp(force * 0.12f, 0.3f, 0.9f) * (drunk ? 1.5f : 1f);
                 _from = transform.position;
+                if (Combat != null || incoming != GuardDirection.None) dist *= rocked ? .85f : .55f;   // stay in reach of the next punch
+                if (thrown) dist = Mathf.Clamp(force * 0.22f, 1.1f, 2.2f);   // stumbling away from you
                 _to = _from + dir * Clear(dir, dist);
                 if (_anim != null && _anim.layerCount > 1)
                     _anim.CrossFadeInFixedTime(force > 4.5f ? "HitHeavy" : "HitLight", 0.06f, 1, 0f);
                 break;
             }
             case PedReaction.Down:
+            case PedReaction.Trip:
             {
                 if (Current == State.Down || Current == State.GettingUp) return;
                 Begin(State.Down, point, target);
                 _film = false;
+                if (incoming != GuardDirection.None)
+                    CombatFX.Hit(transform, transform.position + Vector3.up * 1.35f, 1f, true, echo: true);
+                if (thrown) CombatFX.Whoosh(transform.position + Vector3.up, true);
                 _downTime = duration;
                 if (_col != null) _col.enabled = false;
-                if (_outfit != null) _outfit.SetFaceOverride(CharacterOutfit.Face.KO);
                 _limp = false;
                 if (_limpCount < MaxLimp && Ragdoll() != null)
                 {
-                    _rag.Limp(dir * Mathf.Clamp(force * 0.5f, 2f, 6f), dir);
+                    _rag.Limp(dir * (thrown ? Mathf.Clamp(force * 0.8f, 4f, 8.5f) : Mathf.Clamp(force * 0.62f, 2.6f, 7.5f)), dir);
                     _limp = _rag.Active;
                     if (_limp) _limpCount++;
                 }
                 if (!_limp && _anim != null)
                 {
-                    transform.rotation = Quaternion.LookRotation(-dir);   // animated fall away from the hit
-                    _anim.CrossFadeInFixedTime("Fall", 0.12f);
+                    bool trip = reaction == PedReaction.Trip;
+                    transform.rotation = Quaternion.LookRotation(trip ? dir : -dir);   // away from the hit, or flat on their face
+                    _anim.CrossFadeInFixedTime(trip ? "FallTrip" : "Fall", 0.12f);
                 }
                 break;
             }
             case PedReaction.Watch:
             case PedReaction.Film:
-                if (Hurt || Current == State.Confront || Current == State.Shove || Current == State.Flee) return;
+                if (Hurt || Fighting || Current == State.Flee) return;
                 StartWatch(point, target, duration, reaction == PedReaction.Film);
                 _delay = 0.1f + 0.35f * _seed;   // not everyone turns on the same frame
                 break;
             case PedReaction.Scatter:
-                if (Hurt || Current == State.Confront || Current == State.Shove) return;
-                StartFlee(point, target, 3f + 2f * _seed);
+                if (Hurt || Fighting) return;
+                if (Personality == PedPersonality.Drunk) StartPanic(point, target, 3f + 2f * _seed);
+                else StartFlee(point, target, 3f + 2f * _seed);
                 _delay = 0.05f + 0.25f * _seed;
                 break;
         }
@@ -434,13 +532,14 @@ public partial class PedestrianBody : MonoBehaviour
     /// <summary>What they do once they're back on their feet (or after a stagger): by personality.</summary>
     void FollowUp(bool knocked)
     {
+        if (KeepRunning()) return;
         if (Combat != null)
         {
             StartWatch(_source, _target, 1.5f, false);
             if (_retreatOnRecovery)
             {
                 _retreatOnRecovery = false;
-                StartFlee(_source, _target, 7f);
+                StartPanic(_source, _target, 6f);
             }
             else if (Host && Combat.Scared(Time.time))
                 PedestrianNet.Instance.SendCombatAction(this, PedReaction.Retreat, _target, _source);
@@ -558,6 +657,8 @@ public partial class PedestrianBody : MonoBehaviour
 
     void Pursue(Vector3 point, ulong target)
     {
+        if (Loot > 0) return;
+        EndPanic();
         _seekUntil = 0f;
         Begin(State.Confront, point, target);
         _repath = 0f;
@@ -567,13 +668,17 @@ public partial class PedestrianBody : MonoBehaviour
 
     void UpdatePursuit()
     {
-        if (Combat == null || !Combat.Engaged || !Host || Hurt || Dodging || Current == State.Shove) return;
+        if (Combat == null || !Combat.Engaged || !Host || Hurt || Dodging || Current == State.Shove || Rushing || Frisking || Stomping || Roaring || Loot > 0) return;
         var p = TargetPlayer();
-        bool valid = p != null && p.IsSpawned && p.OwnerClientId == Combat.Target && !p.Controller.IsFallen;
+        // Knocking you over doesn't end it. They wait for you to get up. Knocked out does.
+        bool valid = p != null && p.IsSpawned && p.OwnerClientId == Combat.Target && !p.KnockedOut;
+        if (valid && Floored(p)) PedestrianNet.Instance.Hold(p.OwnerClientId, 0.8f);
         float range = valid ? Vector3.Distance(transform.position, p.transform.position) : float.MaxValue;
         if (!Combat.Continue(Time.time, range, valid))
             PedestrianNet.Instance.SendCombatAction(this, PedReaction.Disengage, _target, _source);
-        else if (Current != State.Confront && Combat.Ready(Time.time))
+        else if (!PedestrianNet.Calm && range < 9f && Combat.Snaps(Time.time, Hash01(Id, Mathf.RoundToInt(Time.time * 10f))))
+            PedestrianNet.Instance.SendCombatAction(this, PedReaction.Enrage, _target, p.transform.position);
+        else if (Current != State.Confront && (Combat.Ready(Time.time) || Prone(p) && Time.time >= _backOffUntil))
             PedestrianNet.Instance.SendCombatAction(this, PedReaction.Pursue, _target, p.transform.position);
     }
 
@@ -604,7 +709,7 @@ public partial class PedestrianBody : MonoBehaviour
         if (Current == State.Scenery) return;
         float dt = Time.deltaTime;
         if (_delay > 0f) { _delay -= dt; return; }
-        float phaseStep = Current == State.Shove ? dt * CounterRate : dt;
+        float phaseStep = Current == State.Shove ? dt * Pace : dt;
         _t += phaseStep;
         Step(phaseStep);
         if (Current != State.Scenery) NetCorrect(dt);
@@ -613,9 +718,11 @@ public partial class PedestrianBody : MonoBehaviour
     }
 
     /// <summary>Client: the host's position for this person (while they're off their loop).</summary>
-    public void NetPose(Vector3 pos, Vector3 vel, float age, ulong pursuit, double time)
+    public void NetPose(Vector3 pos, Vector3 vel, float age, ulong pursuit, double time, int loot = 0)
     {
         if (time < _lastEvent) return;
+        Carry(loot);
+        if (pursuit != NoTarget) Recruit();
         // Repair a missed pursuit event after joining or a locally longer ragdoll.
         if (Combat != null && !Hurt && pursuit != NoTarget &&
             (Current != State.Confront || _target != pursuit))
@@ -635,7 +742,7 @@ public partial class PedestrianBody : MonoBehaviour
         Vector3 want = _netPos + _netVel * (Time.time - _netAt);
         Vector3 err = Flat(want - transform.position);
         if (err.magnitude > 4f) { transform.position = new Vector3(want.x, transform.position.y, want.z); return; }
-        transform.position += err * (1f - Mathf.Exp(-5f * dt));
+        transform.position += err * (1f - Mathf.Exp((Fighting ? -10f : -5f) * dt));
     }
 
     void Step(float dt)
@@ -675,15 +782,27 @@ public partial class PedestrianBody : MonoBehaviour
             case State.GettingUp:
                 if (_t < 1.3f) break;
                 if (_anim != null) _anim.CrossFadeInFixedTime("Locomotion", 0.25f);
-                if (_outfit != null) _outfit.SetFaceOverride(_face);
                 if (_col != null) _col.enabled = true;
                 FollowUp(knocked: true);
                 break;
             case State.Watch:
                 Watch(dt);
                 break;
+            case State.Rush:
+                RushStep(dt);
+                break;
+            case State.Frisk:
+                FriskStep(dt);
+                break;
+            case State.Stomp:
+                StompStep(dt);
+                break;
+            case State.Roar:
+                RoarStep(dt);
+                break;
             case State.Flee:
             {
+                if (_panic) { PanicStep(dt); break; }
                 float speed = Personality == PedPersonality.Drunk ? 2.2f : 3.2f;
                 Vector3 to = Flat(_to - transform.position);
                 if (to.magnitude < 0.15f || _t > 7f) { StartWatch(_source, _target, 1.2f + _seed, false); break; }
@@ -699,14 +818,33 @@ public partial class PedestrianBody : MonoBehaviour
                 var p = TargetPlayer();
                 Vector3 to = p != null ? Flat(p.transform.position - transform.position) : Vector3.zero;
                 if (p == null || Combat == null) { StartReturn(); break; }
-                if (_ik != null) _ik.Look(p.transform.position + Vector3.up * 1.6f);
+                if (_ik != null) _ik.Look(p.transform.position + Vector3.up * 0.6f);
                 var profile = Combat.Profile;
                 if (SeekWeapon(dt)) break;
+                if (!Host && Time.time - _netAt < 0.5f)
+                {
+                    // The host decides who circles and who steps in. Follow that instead of fighting it.
+                    Face(to, dt, 12f);
+                    if (_netVel.sqrMagnitude > 0.04f) MoveFlat(_netVel, _netVel.magnitude, dt, false);
+                    else SetSpeed(0f);
+                    break;
+                }
+                if (Host && Floored(p) && to.magnitude < 3.2f)
+                {
+                    if (!TryStomp(p, to, dt)) Circle(to, dt, 1.9f);   // stand over them
+                    break;
+                }
+                if (Host && TryRush(p, to)) break;
+                if (Host && to.magnitude < 2.6f && !PedestrianNet.Instance.HasOpening(p.OwnerClientId))
+                {
+                    Circle(to, dt);
+                    break;
+                }
                 if (to.magnitude <= profile.strikeDistance + WeaponStats.ExtraReach && ClearSight(p))
                 {
                     Face(to, dt, 12f);
                     SetSpeed(0f);
-                    if (Host && Combat.Engaged && Combat.Ready(Time.time) && Facing(p.transform.position) &&
+                    if (Host && Combat.Engaged && Combat.Ready(Time.time) && !Covering(NetworkManager.Singleton.ServerTime.Time) && Facing(p.transform.position) &&
                         Mathf.Abs(p.transform.position.y - transform.position.y) <= 1.1f)
                     {
                         var side = (GuardDirection)(1 + ((Id * 3 + _punchIndex) & 3));
@@ -714,7 +852,7 @@ public partial class PedestrianBody : MonoBehaviour
                     }
                     break;
                 }
-                float speed = to.magnitude > 3f ? profile.chaseSpeed : 1.8f;
+                float speed = to.magnitude > 3f ? profile.chaseSpeed : profile.closeSpeed;
                 if (CityNavMesh.Ready && to.magnitude > 2f)
                 {
                     if ((_repath -= dt) <= 0f) { _repath = 0.5f; SetPath(p.transform.position, 30f); }
@@ -727,8 +865,14 @@ public partial class PedestrianBody : MonoBehaviour
             {
                 var p = TargetPlayer();
                 if (p == null) { StartWatch(_source, _target, 1f, false); break; }
+                if (Host && _t < .55f && Prone(p))
+                {
+                    // You're already down. Forget the swing, there's a better way to do this.
+                    PedestrianNet.Instance.SendCombatAction(this, PedReaction.StopCombo, _target, p.transform.position);
+                    break;
+                }
                 Vector3 to = Flat(p.transform.position - transform.position);
-                if (_ik != null) _ik.Look(p.transform.position + Vector3.up * 1.6f);
+                if (_ik != null) _ik.Look(p.transform.position + Vector3.up * 0.6f);
                 if (Feinting)
                 {
                     // Load and start to extend, then pull back. Never run contact logic here.
@@ -740,29 +884,38 @@ public partial class PedestrianBody : MonoBehaviour
                     SetSpeed(0f);
                     break;
                 }
-                if (_ik != null) _ik.Punch(CounterSide, _t, _chained || _feint != GuardDirection.None, _followUp != GuardDirection.None);
+                if (_ik != null) _ik.Punch(CounterSide, _t, _chained || _feint != GuardDirection.None, _followUp != GuardDirection.None, _heavy);
+                // Everyone hears the swing leave, a beat before it lands. Feints stay silent.
+                if (_t >= PunchRelease && _t - dt < PunchRelease)
+                    CombatFX.Whoosh(transform.position + Vector3.up * 1.4f + transform.forward * 0.3f, Armed || _heavy);
                 // Commit to the line of attack once the hand starts forward.
-                if (_t < PunchRelease)
+                if (_t < .55f)
                 {
                     Face(to, dt, 12f);
                     if (_t < (_stepIn ? 0.60f : 0.48f) && to.magnitude > 1.05f)
-                        MoveFlat(to, _stepIn ? 3.25f : 1.55f, dt / CounterRate, false);
+                        MoveFlat(to, _stepIn ? 3.25f : 1.55f, dt / Pace, false);
                     else SetSpeed(0f);
                 }
                 if (_t >= PunchContact && _t - dt < PunchContact)
                 {
-                    if (Host && Combat != null && p.IsSpawned && !p.Controller.IsFallen &&
+                    if (Host && Combat != null && p.IsSpawned && !p.Controller.IsFallen && !p.Controller.IsGettingUp &&
                         Mathf.Abs(p.transform.position.y - transform.position.y) <= 1.1f &&
-                        to.magnitude < Combat.Profile.reach + WeaponStats.ExtraReach && ClearSight(p) &&
-                        Vector3.Dot(to.normalized, transform.forward) > 0.65f)
+                        to.magnitude < Combat.Profile.reach + WeaponStats.ExtraReach + (_heavy ? .15f : 0f) && ClearSight(p) &&
+                        Vector3.Dot(to.normalized, transform.forward) > (Armed ? .65f : .81f))
+                    {
                         Strike(p, to.normalized);
+                        _comboHits++;
+                        Combat?.Press(Time.time);
+                        if (Current != State.Shove) break;   // that was the knockout
+                    }
+                    else _comboHits = 0;
                 }
                 if (_t > PunchEnd)
                 {
                     // Cancel on every peer if the target escaped after the last punch.
                     if (Host && _followUp != GuardDirection.None && Combat != null &&
-                        !Combat.CanFollowUp(to.magnitude, p.IsSpawned && !p.Controller.IsFallen,
-                            Facing(p.transform.position), ClearSight(p)))
+                        (_comboHits == 0 || !Combat.CanFollowUp(to.magnitude, p.IsSpawned && !p.Controller.IsFallen && !p.Controller.IsGettingUp,
+                            Facing(p.transform.position), ClearSight(p))))
                     {
                         PedestrianNet.Instance.SendCombatAction(this, PedReaction.StopCombo, _target, p.transform.position);
                         break;
@@ -774,7 +927,7 @@ public partial class PedestrianBody : MonoBehaviour
                         _third = GuardDirection.None;
                         _chained = true;
                         _stepIn = false;
-                        _t -= PunchEnd;
+                        _t = _t - PunchEnd + ChainSkip;
                     }
                     else FinishCombo(p.transform.position);
                 }
@@ -786,11 +939,14 @@ public partial class PedestrianBody : MonoBehaviour
         }
     }
 
+    bool _whiffed;
     void FinishCombo(Vector3 point)
     {
+        // A haymaker that hits nothing takes them with it: off balance, wide open, and they know it.
+        _whiffed = Host && Current == State.Shove && _heavy && _comboHits == 0;
         Combat?.Rest(Time.time);
         StartWatch(point, _target, 3f, false);
-        _backOffUntil = Time.time + 0.43f;
+        _backOffUntil = Time.time + (_whiffed ? 0.95f : 0.43f);
         _reverseAt = _backOffUntil;
         _counterReady = Mathf.Max(_counterReady, _backOffUntil + 0.9f);
     }
@@ -805,7 +961,7 @@ public partial class PedestrianBody : MonoBehaviour
         {
             Face(to, dt, 12f);
             if (_ik != null) _ik.Look(subject + Vector3.up * 1.3f);
-            if (dist < 1.95f) MoveFlat(-to, 2.15f, dt, false);
+            if (dist < 1.95f && !_whiffed) MoveFlat(-to, 2.15f, dt, false);
             else SetSpeed(0f);
             return;
         }
@@ -854,6 +1010,7 @@ public partial class PedestrianBody : MonoBehaviour
     void Arrive()
     {
         Current = State.Scenery;
+        Dismiss();
         JustReturned = true;
         transform.rotation = HomeRotation;
         SetSpeed(0f);
@@ -863,7 +1020,11 @@ public partial class PedestrianBody : MonoBehaviour
     public void ResetNow()
     {
         _retreatOnRecovery = false;
+        Loot = 0;
+        EndPanic();
         ReleaseWeapon();
+        LastImpactTime = _bruisedAt = ShownAt = -99f;
+        _cover = GuardDirection.None;
         if (Combat != null) Combat = new NpcCombatAI(Combat.Profile);
         _counterReady = _dodgeReady = _reverseAt = _backOffUntil = 0f;
         _watching = NoTarget;
@@ -871,7 +1032,6 @@ public partial class PedestrianBody : MonoBehaviour
         GuardSide = GuardDirection.None;
         if (_limp && _rag != null) { _rag.GetUp(); _limpCount = Mathf.Max(0, _limpCount - 1); _limp = false; }
         if (_col != null) _col.enabled = true;
-        if (_outfit != null) _outfit.SetFaceOverride(_face);
         if (_anim != null) _anim.Play("Locomotion", 0, 0f);
         _film = false;
         _cornerN = 0;
@@ -894,11 +1054,25 @@ public partial class PedestrianBody : MonoBehaviour
         if (len < 0.001f) { SetSpeed(0f); return; }
         dir /= len;
         float step = Mathf.Min(len, speed * dt);
-        // Stop at walls, cars and the like (a NavMesh path already keeps clear of the static ones).
+        Vector3 move = dir;
+        // Stop at walls, cars and the like (a NavMesh path already keeps clear of the static ones), then slip along
+        // them, so nobody runs on the spot against a bin with the way round it wide open.
         if (walls && Physics.SphereCast(transform.position + Vector3.up * 0.9f, 0.25f, dir, out var hit, step + 0.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
             && hit.collider != _col && hit.collider.attachedRigidbody == null)
+        {
+            float want = step;
             step = Mathf.Max(0f, hit.distance - 0.3f);
-        Vector3 p = transform.position + dir * step;
+            Vector3 n = Flat(hit.normal);
+            if (step < want * 0.5f && n.sqrMagnitude > 0.01f)
+            {
+                n.Normalize();
+                Vector3 along = dir - n * Vector3.Dot(dir, n);
+                if (along.sqrMagnitude < 0.04f) along = Vector3.Cross(Vector3.up, n) * ((Id & 1) == 0 ? 1f : -1f);   // head on: pick a side
+                move = along.normalized;
+                step = Mathf.Min(want, Clear(move, want));
+            }
+        }
+        Vector3 p = transform.position + move * step;
         p.y = Mathf.MoveTowards(transform.position.y, Ground(p, transform.position.y), 1.5f * dt);
         transform.position = p;
         if (face) Face(dir, dt, 8f);

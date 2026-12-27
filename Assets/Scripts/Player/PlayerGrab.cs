@@ -76,7 +76,7 @@ public class PlayerGrab : MonoBehaviour
         if (!IsLocal || _pc == null || !_pc.enabled) { Target = null; return; }
         RestoreCollisionsIfDue();
 
-        bool canAct = !_pc.IsFallen && !_pc.Rolling && !_pc.InputBlocked && Cursor.lockState == CursorLockMode.Locked;
+        bool canAct = (!_net || !_net.Armed) && !_pc.IsFallen && !_pc.Dashing && !_pc.InputBlocked && Cursor.lockState == CursorLockMode.Locked;
         if (!IsHolding)
         {
             Vector3 hit = default;
@@ -165,8 +165,8 @@ public class PlayerGrab : MonoBehaviour
         if (toss && prop.IsOwner)
         {
             var cam = Camera.main;
-            Vector3 dir = cam != null ? cam.transform.forward : transform.forward;
-            float speed = throwSpeed / Mathf.Sqrt(Mathf.Max(1f, prop.Mass)) * Mathf.Lerp(1f, 0.75f, _drunk.Drunk);
+            Vector3 dir = _drunk.SwayAim(cam != null ? cam.transform.forward : transform.forward, 12f);
+            float speed = throwSpeed * (1f + .32f * _drunk.Level(Trait.Rowdy)) / Mathf.Sqrt(Mathf.Max(1f, prop.Mass)) * Mathf.Lerp(1f, 0.7f, _drunk.Impaired);
             prop.Body.linearVelocity += (dir + Vector3.up * 0.15f).normalized * speed;
             prop.MarkHeld();
             if (_drunk.Drunk > 0.05f) _drunk.ApplyImpulse(dir * (0.25f * prop.Mass * _drunk.Drunk), false);   // put your weight into it
@@ -182,7 +182,7 @@ public class PlayerGrab : MonoBehaviour
         var body = _held.Body;
         var cam = Camera.main;
         float dt = Time.fixedDeltaTime;
-        float d = _drunk.Drunk;
+        float d = _drunk.Impaired;
 
         Vector3 chest = transform.position + Vector3.up * chestHeight;
         Vector3 aim = cam != null ? cam.transform.forward : transform.forward;
