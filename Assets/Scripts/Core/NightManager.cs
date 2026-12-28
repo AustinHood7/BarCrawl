@@ -152,6 +152,7 @@ public partial class NightManager : NetworkBehaviour
                     }
                 _night.Value = MakeNight(1, opening, core: false);
             }
+            LoadHouse();
         }
         GenerateCityIfNeeded();
         ApplyPhase(_phase.Value);
@@ -173,6 +174,7 @@ public partial class NightManager : NetworkBehaviour
         _spawnSlots.Clear();
         _generatedFor = default;
         if (city != null) city.Clear();
+        BuildHouse(false);
         SetPhaseUI(null);
     }
 
@@ -199,6 +201,7 @@ public partial class NightManager : NetworkBehaviour
         _generatedFor = n;
         ClearStops();
         if (IsServer) { _encounters.Clear(); ResetChaos(); }
+        BuildHouse(n.Core);
         city.Generate(n.Seed, n.Theme, n.Bars);
         if (IsServer)
         {
@@ -331,6 +334,7 @@ public partial class NightManager : NetworkBehaviour
         var info = Drinks.Get(drink);
         if (!VenueOpen(venue, player.OwnerClientId)) return venue == MeetingVenue || BarsOpen ? "Closed" : "Closed: last call has been";
         if (venue != MeetingVenue && info.Alcoholic && HasDrunkAt(venue, player.OwnerClientId)) return "One per bar. Next bar!";
+        if (Core && venue == MeetingVenue && info.Alcoholic && player.Pregamed) return "One before you go. The bars pay";
         if (additive != Mixer.Plain && (Core || !info.Alcoholic || venue == MeetingVenue || (byte)additive > (byte)Mixer.Jellybeans))
             return "Mixer unavailable";
         if (player.Cash < Price(drink, venue, player.OwnerClientId, additive)) return "Not enough cash";
@@ -414,8 +418,11 @@ public partial class NightManager : NetworkBehaviour
         int themeCount = city != null ? city.ThemeCount : 1;
         if (!keepTheme && theme < 0) theme = UnityEngine.Random.Range(0, themeCount);
         int seed;
-        do seed = UnityEngine.Random.Range(1, int.MaxValue); while (seed == _night.Value.Seed);
-        return new NightInfo { Seed = seed, Theme = theme, Number = number, Quota = quota, Bars = Mathf.Min(quota + extraBars, 12), Core = simple };
+        int bars = Mathf.Min(quota + extraBars, 12);
+        // Until the crew has its moose, every Core Mode city has a pub with one on the wall.
+        bool pub = simple && !_house.Value.Has(Trophy.Moose);
+        do seed = UnityEngine.Random.Range(1, int.MaxValue); while (seed == _night.Value.Seed || pub && !BarConcept.Any(seed, bars, BarKind.Pub));
+        return new NightInfo { Seed = seed, Theme = theme, Number = number, Quota = quota, Bars = bars, Core = simple };
     }
 
     int NextTheme(int current)
@@ -434,6 +441,7 @@ public partial class NightManager : NetworkBehaviour
             bool over = CrawlOver;   // Core Mode only: start again from nothing
             _crewBonus.Value = NextCrewBonus;
             if (over) foreach (var player in ServerPlayers()) player.ServerNewCrawl();
+            if (over) ServerHouseLost();
             // Next night: a new city, a bigger quota.
             var n = _night.Value;
             _night.Value = MakeNight(over ? 1 : n.Number + 1, NextTheme(n.Theme));
@@ -451,6 +459,10 @@ public partial class NightManager : NetworkBehaviour
             _runStart.Value = NetworkManager.ServerTime.Time;
         }
         _phase.Value = phase;
+        if (!Core) return;
+        // The house is somewhere else: out through its door is the taxi, and at sunrise everybody ends up back in it.
+        if (phase == NightPhase.Run) ServerTeleportAllToSpawns();
+        else if (phase == NightPhase.Home) ServerEndNightAtHouse();
     }
 
     IEnumerable<NetworkPlayer> ServerPlayers()
@@ -467,6 +479,9 @@ public partial class NightManager : NetworkBehaviour
     {
         foreach (var player in ServerPlayers())
         {
+            // Changing the city from the house: nobody has to move.
+            if (AtHouse && _phase.Value == NightPhase.Briefing && House.Contains(player.transform.position)) continue;
+            if (AtHouse) { ServerPutInHouse(player); continue; }
             Transform sp = ServerClaimSpawnPoint(player.OwnerClientId);
             if (sp != null) player.TeleportRpc(sp.position, sp.rotation, city && city.HasCity ? city.Seed : 0);
         }
@@ -475,16 +490,23 @@ public partial class NightManager : NetworkBehaviour
     /// <summary>The spawn point for a client, claiming the lowest free slot the first time.</summary>
     public Transform ServerClaimSpawnPoint(ulong clientId)
     {
+        int slot = SlotOf(clientId);
+        if (AtHouse) return House.Spawn(slot);
+        if (city != null && city.HasCity && city.SpawnPoints.Count > 0)
+            return city.SpawnPoints[slot % city.SpawnPoints.Count];
+        if (spawnPoints == null || spawnPoints.Length == 0) return null;
+        return spawnPoints[slot % spawnPoints.Length];
+    }
+
+    int SlotOf(ulong clientId)
+    {
         if (!_spawnSlots.TryGetValue(clientId, out int slot))
         {
             slot = 0;
             while (_spawnSlots.ContainsValue(slot)) slot++;
             _spawnSlots[clientId] = slot;
         }
-        if (city != null && city.HasCity && city.SpawnPoints.Count > 0)
-            return city.SpawnPoints[slot % city.SpawnPoints.Count];
-        if (spawnPoints == null || spawnPoints.Length == 0) return null;
-        return spawnPoints[slot % spawnPoints.Length];
+        return slot;
     }
 
     void ServerOnClientConnected(ulong clientId)
@@ -506,6 +528,7 @@ public partial class NightManager : NetworkBehaviour
         player.ServerResetHealth();
         player.ServerSetMix(player.ServerWake());   // last night's house powers, if you got home sloshed enough
         player.ServerClearGoods();
+        player.Pregamed = false;
         player.Cash = StartingCash + player.WalletBonus + _crewBonus.Value;
     }
 
@@ -545,6 +568,7 @@ public partial class NightManager : NetworkBehaviour
         player.ServerSetMix(mix);
         player.DrinkRpc(drink, additive);
         if (!info.Alcoholic) player.ServerHeal(30f);
+        else if (Core && venue == MeetingVenue) player.Pregamed = true;
         if (stop)
         {
             _drinks.Add(new DrinkRecord { Client = clientId, Bar = venue, Reward = NextReward(clientId,additive,venue) });
@@ -581,6 +605,9 @@ public partial class NightManager : NetworkBehaviour
                 _drinks[i] = record;
             }
             if (payout > 0) player.ServerBank(payout);
+            // The door takes you straight into the house in Core Mode: whoever you have by the ankle comes in with you.
+            if (Core && player.DragVictim is NetworkPlayer friend && friend != null) ServerPlayerReachedHome(friend.OwnerClientId);
+            ServerBringIn(player, payout);
             Debug.Log($"NightManager: player {clientId} made it home ({_home.Count}/{NetworkManager.ConnectedClientsIds.Count}).");
         }
         ServerCheckRunComplete();

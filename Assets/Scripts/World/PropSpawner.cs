@@ -137,6 +137,19 @@ public class PropSpawner : MonoBehaviour
             Vector3 p = f.front + f.normal * R(L.sidewalkWidth * 0.55f, L.sidewalkWidth - 0.5f) + along * R(-f.width * 0.4f, f.width * 0.4f) + Vector3.up * walk;
             if (Place(p, Pick(PropKind.TrafficCone, PropKind.Plank, PropKind.Bottle, PropKind.Crate, PropKind.CafeChair, PropKind.Pipe), R(0f, 360f))) i++;
         }
+        // Core Mode: the trophy the crew doesn't have yet, on the wall of tonight's pub.
+        var night = NightManager.Instance;
+        if (night != null && night.MooseBar >= 0)
+        {
+            var wall = night.City.Bars[night.MooseBar].TrophyWall;
+            var go = Instantiate(prefab, wall.position, wall.rotation);
+            var moose = go.GetComponent<GrabbableProp>();
+            moose.Setup(PropKind.MooseHead);
+            var no = go.GetComponent<NetworkObject>();
+            no.Spawn(true);
+            moose.HangUp();
+            _spawned.Add(no);
+        }
         Debug.Log($"PropSpawner: {_spawned.Count} grabbable props");
     }
 }

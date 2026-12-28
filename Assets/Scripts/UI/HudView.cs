@@ -160,7 +160,8 @@ public class HudView : MonoBehaviour
     }
 
     HudMode _mode = HudMode.Hidden;
-    Fade _briefing, _clock, _quota, _feed, _wallet, _compass, _routeFade, _prompt, _toast, _menu, _results, _hints;
+    Fade _briefing, _clock, _quota, _feed, _wallet, _compass, _routeFade, _prompt, _toast, _menu, _results, _hints, _house;
+    TextMeshProUGUI _houseTop, _houseLine, _houseHint;
 
     // Briefing
     TextMeshProUGUI _bNight, _bCity, _bTagline, _bMeet, _bHostNote;
@@ -221,6 +222,7 @@ public class HudView : MonoBehaviour
         BuildRun();
         BuildOrdering();
         BuildResults();
+        BuildHouse();
         SetMode(HudMode.Hidden);
         Snap();
     }
@@ -288,6 +290,28 @@ public class HudView : MonoBehaviour
         v.anchorMin = v.anchorMax = v.pivot = UIKit.Center;
         v.anchoredPosition = new Vector2(190f, 0f);
         L(hints, "View", "first / third person", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(330f, 0f), new Vector2(240f, 34f));
+    }
+
+    // Core Mode, at home: tonight and what to go after next, in two lines out of the way.
+    void BuildHouse()
+    {
+        var bar = UIKit.Panel(_root, "House", UIKit.Good, 0.16f, 20).At(UIKit.Top, new Vector2(0f, -24f), new Vector2(860f, 92f));
+        _house = AddFade(bar, new Vector2(0f, 30f));
+        _houseTop = L(bar, "Night", "", UIKit.Face.Display, 32f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -10f), new Vector2(820f, 38f));
+        _houseLine = L(bar, "Next", "", UIKit.Face.Body, 24f, UIKit.Amber, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -48f), new Vector2(820f, 32f));
+        _houseHint = L(bar, "Hint", "", UIKit.Face.Body, 20f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Bottom, new Vector2(0f, -32f), new Vector2(400f, 28f));
+    }
+
+    /// <summary>While this is on, the briefing card stays away.</summary>
+    public void SetHouse(bool on, string top, string line, string hint)
+    {
+        Show(_house, on);
+        if (!on) return;
+        Show(_briefing, false);
+        Show(_hints, false);
+        _houseTop.text = top;
+        _houseLine.text = line;
+        _houseHint.text = hint;
     }
 
     void BuildRun()
@@ -506,6 +530,7 @@ public class HudView : MonoBehaviour
     {
         _mode = mode;
         Show(_briefing, mode == HudMode.Briefing);
+        Show(_house, false);
         Show(_hints, mode == HudMode.Briefing);
         bool run = mode == HudMode.Run;
         Show(_clock, run);
@@ -514,7 +539,7 @@ public class HudView : MonoBehaviour
         Show(_feed, run);
         Show(_routeFade, run);
         var wielder = NetworkPlayer.Local;
-        _weaponSight.gameObject.SetActive((run || mode == HudMode.Briefing) && wielder && wielder.Armed &&
+        _weaponSight.gameObject.SetActive((run || mode == HudMode.Briefing) && wielder && (wielder.Armed || wielder.CarriesPlunger) &&
             !wielder.Controller.InputBlocked && !wielder.Controller.OrderPointingAt.HasValue && !wielder.Controller.IsFallen);
         Show(_results, mode == HudMode.Results);
         bool walking = mode == HudMode.Briefing || run;
@@ -552,7 +577,7 @@ public class HudView : MonoBehaviour
         _bStat[2].text = d.lastCall;
         _bStat[3].text = d.sunrise;
         _bMeet.text = $"Meet at <color=#FFC45C>{d.meetingBar}</color> by the taxi. Earn at bars and bring the cash home.";
-        if (d.core) _bMeet.text = $"Meet at <color=#FFC45C>{d.meetingBar}</color>. Get as drunk as you dare. Get everyone home.";
+        if (d.core) _bMeet.text = "Leave through the <color=#FFC45C>front door</color>. Get as drunk as you dare. Get everyone home.";
         _bDifferent.root.gameObject.SetActive(d.isHost);
         _bLayout.root.gameObject.SetActive(d.isHost);
         _bHostNote.gameObject.SetActive(!d.isHost);

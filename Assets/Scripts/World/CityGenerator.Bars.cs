@@ -205,6 +205,7 @@ public partial class CityGenerator
         bool dance = bar.Kind == BarKind.Club;
         float room = half - (dance ? 1.2f : .62f);
         var tall = new List<(int side, float a, float b)>();
+        (int side, float z)? mantel = null;
         var pieces = new Queue<string>(Dealt(style.floorPieces));
         // The first piece is the one the place is known for: give it the first pick of a wall.
         var first = style.floorPieces[0];
@@ -247,6 +248,7 @@ public partial class CityGenerator
                     if (pool) Person(new Vector3(x, y, z + along * .5f + .42f), Vector3.back, 60);
                 }
                 if (b.max.y > 1.3f) tall.Add((side, z + along * .5f, z - along * .5f));
+                if (piece == "Int_PFireplace") mantel ??= (side, z);
                 next[k] -= along + (table ? .15f : .28f);
                 turnTo = 1 - k;
                 break;
@@ -284,6 +286,21 @@ public partial class CityGenerator
             Person(new Vector3(x - .8f, y + .03f, z + .45f), new Vector3(1f, 0f, -.4f), 201); Person(new Vector3(x + .8f, y + .03f, z + .1f), Vector3.left, 201); Person(new Vector3(x - .7f, y + .03f, z - .8f), new Vector3(.8f, 0f, .7f), 201);
         }
         else if (style.roof != null) KitAt(inside, style.roof, new Vector3(cx, H - .06f, -2.6f), Quaternion.identity, Vector3.one, fallback);
+
+        // Core Mode: something worth stealing hangs over the fireplace (PropSpawner puts it there). No RNG, so the room stays the same.
+        if (bar.Kind == BarKind.Pub && CoreMode.On)
+        {
+            var at = mantel ?? (where == -1 ? 1 : -1, -2.1f);
+            if (mantel == null) tall.Add((at.side, at.z + .7f, at.z - .7f));
+            venue.TrophyWall = new GameObject("TrophyWall").transform;
+            venue.TrophyWall.SetParent(row, false);
+            venue.TrophyWall.SetLocalPositionAndRotation(new Vector3(cx + at.side * (half - skin - .02f), 2.36f, at.z), Quaternion.Euler(0f, at.side > 0 ? -90f : 90f, 0f));
+            // A picture light, so you see it from the door.
+            var spot = new GameObject("TrophyLight").AddComponent<Light>();
+            spot.transform.SetParent(venue.TrophyWall, false);
+            spot.transform.localPosition = new Vector3(0f, .55f, 1.3f);
+            spot.type = LightType.Point; spot.color = new Color(1f, .82f, .56f); spot.intensity = 5f; spot.range = 3f; spot.shadows = LightShadows.None;
+        }
 
         // Walls: whatever fits between the tall pieces.
         float[] hang = { -.75f, -.75f };

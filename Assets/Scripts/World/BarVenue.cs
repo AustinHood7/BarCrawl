@@ -20,6 +20,8 @@ public class BarVenue : MonoBehaviour
     Transform _orderPoint;
     /// <summary>The drinks and goods behind the counter.</summary>
     public DiveDrinkShelf Shelf { get; internal set; }
+    /// <summary>Core Mode pubs: where the moose head hangs (front = into the room).</summary>
+    public Transform TrophyWall { get; internal set; }
 
     /// <summary>The doorway the local player is standing in (null if none).</summary>
     public static BarVenue LocalCurrent { get; private set; }

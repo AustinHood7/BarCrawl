@@ -68,6 +68,7 @@ public partial class NightManager
     void CoreModeRpc(bool on, RpcParams args = default)
     {
         if (args.Receive.SenderClientId != NetworkManager.ServerClientId || !CanSwitchCore || on == Core) return;
+        foreach (var player in ServerPlayers()) player.ServerLosePlunger();
         _night.Value = MakeNight(1, _night.Value.Theme, keepTheme: true, core: on);
         TickCrew();
     }

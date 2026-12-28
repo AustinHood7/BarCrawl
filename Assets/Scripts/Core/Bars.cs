@@ -80,7 +80,8 @@ public sealed class BarConcept
         return Cache.TryGetValue(venue, out var made) ? made : Cache[venue] = new BarConcept(seed, venue, core);
     }
 
-    BarConcept(int seed, int venue, bool core)
+    /// <summary>What sort of place a bar is, without making it. Doesn't depend on Core Mode.</summary>
+    static BarKind KindAt(int seed, int venue)
     {
         int n = Kinds.Length;
         // A shuffled deck per eight bars: no two alike until every kind has turned up.
@@ -88,7 +89,20 @@ public sealed class BarConcept
         var shuffle = new Random(seed ^ 0x6B1D ^ (venue / n) * 7919);
         for (int i = 0; i < n; i++) deck[i] = i;
         for (int i = n - 1; i > 0; i--) { int j = shuffle.Next(i + 1); (deck[i], deck[j]) = (deck[j], deck[i]); }
-        Kind = (BarKind)deck[venue % n];
+        return (BarKind)deck[venue % n];
+    }
+
+    /// <summary>Is there one of these among a city's first <paramref name="bars"/> bars?</summary>
+    public static bool Any(int seed, int bars, BarKind kind)
+    {
+        for (int i = 0; i < bars; i++) if (KindAt(seed, i) == kind) return true;
+        return false;
+    }
+
+    BarConcept(int seed, int venue, bool core)
+    {
+        int n = Kinds.Length;
+        Kind = KindAt(seed, venue);
 
         var r = new Random(seed * 31 + venue * 1009 + 17);
         // The nights are dealt too, so every city has some of each and always a quiet one or two.

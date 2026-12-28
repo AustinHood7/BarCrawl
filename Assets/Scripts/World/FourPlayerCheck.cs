@@ -938,6 +938,133 @@ public class FourPlayerCheck : MonoBehaviour
         Application.Quit(ok ? 0 : 1);
     }
 
+    // Host and one guest (-house), about 40 s. The guest wakes up in the house, has the one drink, sees the garage repaired,
+    // builds a plunger gun, pulls the host over with it, leaves the moose at the door and is pulled in out cold.
+    IEnumerator HouseCheck(bool host, NetworkManager nm)
+    {
+        float limit = Time.realtimeSinceStartup + 75f;
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity || NetworkPlayer.All.Count < 2) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        var input = me.GetComponent<PlayerInputReader>();
+        PedestrianNet.Calm = true;
+        input.MoveOverride = Vector2.zero; input.LookDegreesOverride = Vector2.zero;
+        bool good = true; string role = host ? "host" : "guest";
+        void Expect(bool ok, string what) { good &= ok; Debug.Log($"HouseCheck {role} {(ok ? "ok  " : "FAIL")} {what}"); }
+        yield return new WaitForSecondsRealtime(1.5f);
+        if (host) night.SetCoreMode(true);
+        while ((!night.Core || night.House == null || night.City.Seed != night.Night.Seed) && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1.5f);
+        Expect(night.House != null && NetworkPlayer.All.TrueForAll(p => night.House.Contains(p.transform.position)), $"both in the house, moose bar {night.MooseBar}, seed {night.Night.Seed}");
+        Expect((NetworkPlayer.All[0].transform.position - NetworkPlayer.All[1].transform.position).magnitude > 1f, "each on their own spot");
+        void At(HouseSpot spot, Vector3 look) => me.Controller.Teleport(night.House.At(spot) + Vector3.up * 1.05f, Quaternion.LookRotation(look));
+
+        var guest = NetworkPlayer.All.Find(p => p.OwnerClientId != NetworkManager.ServerClientId);
+        var first = NetworkPlayer.All.Find(p => p.OwnerClientId == NetworkManager.ServerClientId);
+        if (!host)
+        {
+            At(HouseSpot.Door, Vector3.back);
+            yield return new WaitForSecondsRealtime(.6f);
+            night.UseHouse(HouseSpot.Door);
+            yield return new WaitForSecondsRealtime(.4f);
+            Expect(night.CurrentPhase == NightPhase.Briefing, "a guest can't start the night");
+            At(HouseSpot.Keg, Vector3.left);
+            yield return new WaitForSecondsRealtime(.6f);
+            night.UseHouse(HouseSpot.Keg); night.UseHouse(HouseSpot.Keg);
+        }
+        while (!guest.Pregamed && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1f);
+        Expect(guest.Pregamed && !first.Pregamed && guest.Controller.Drunkness.Drunk < .3f, $"one drink for the guest, drunk {guest.Controller.Drunkness.Drunk:0.00}");
+
+        if (host)
+        {
+            // As after a good first night.
+            var state = (NetworkVariable<NightManager.HouseState>)typeof(NightManager).GetField("_house", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(night);
+            state.Value = new NightManager.HouseState { Fund = 200, Trophies = 1 };
+            At(HouseSpot.Bench, Vector3.forward);
+            yield return new WaitForSecondsRealtime(.6f);
+            night.UseHouse(HouseSpot.Bench);
+        }
+        while (!night.HouseNow.Garage && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(.5f);
+        Expect(night.HouseNow.Garage && night.HouseNow.Fund == 100, $"garage repaired for two, ${night.HouseNow.Fund} left");
+        if (!host)
+        {
+            At(HouseSpot.Bench, Vector3.forward);
+            yield return new WaitForSecondsRealtime(.6f);
+            night.UseHouse(HouseSpot.Bench);
+        }
+        while (!guest.CarriesPlunger && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(.3f);
+        Expect(guest.CarriesPlunger && !first.OwnsPlunger && night.HouseNow.Fund == 40, $"the guest has a plunger gun, ${night.HouseNow.Fund} left");
+        if (host)
+        {
+            At(HouseSpot.Door, Vector3.back);
+            yield return new WaitForSecondsRealtime(.6f);
+            night.UseHouse(HouseSpot.Door);
+        }
+        while (night.CurrentPhase != NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(.8f);
+        Expect(NetworkPlayer.All.TrueForAll(p => !night.House.Contains(p.transform.position)) && !night.HouseNow.Has((Trophy)1), "both in the city");
+
+        // The guest pulls the host in, standing and then out cold.
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(0f, 299.5f, 0f); floor.transform.localScale = new Vector3(60f, 1f, 60f);
+        var stuck = new System.Collections.Generic.List<NetworkPlayer.Stuck>();
+        guest.Plunged += w => stuck.Add(w);
+        yield return new WaitForSecondsRealtime(.5f);
+        me.Controller.Teleport(new Vector3(0f, 301.03f, host ? 9f : 0f), Quaternion.Euler(0f, host ? 180f : 0f, 0f));
+        yield return new WaitForSecondsRealtime(1.2f);
+        float Apart() => Vector3.ProjectOnPlane(first.transform.position - guest.transform.position, Vector3.up).magnitude;
+        var plunge = typeof(NetworkPlayer).GetMethod("Plunge", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        if (!host) plunge.Invoke(me, new object[] { (first.transform.position - me.transform.position - Vector3.up * .3f).normalized });
+        while (stuck.Count < 1 && Time.realtimeSinceStartup < limit) yield return null;
+        Expect(guest.PlungerAim.HasValue, "the gun is up on this screen");
+        yield return new WaitForSecondsRealtime(1.6f);
+        Expect(stuck.Count == 1 && stuck[0] == NetworkPlayer.Stuck.Friend && Apart() < 3f, $"a standing friend from 9 m to {Apart():0.0} m");
+        if (host)
+        {
+            me.Controller.Teleport(new Vector3(0f, 301.03f, 9f), Quaternion.Euler(0f, 180f, 0f));
+            yield return new WaitForSecondsRealtime(.4f);
+            me.TakeDamage(60f); me.TakeDamage(60f);
+        }
+        while (!first.KnockedOut && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1.8f);
+        float from = Apart();
+        if (!host)
+        {
+            while (me.PlungeWait > 0f) yield return null;
+            var body = first.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Hips).position;
+            plunge.Invoke(me, new object[] { (body - me.transform.position - Vector3.up * .45f).normalized });
+        }
+        while (stuck.Count < 2 && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1.6f);
+        Expect(stuck.Count == 2 && stuck[1] == NetworkPlayer.Stuck.Friend && Apart() < from - 2.5f, $"out cold, slid from {from:0.0} m to {Apart():0.0} m ({string.Join(",", stuck)})");
+
+        // Through the door like that, then the guest: the night ends and both are on their feet at home.
+        if (host) { night.ServerPlayerReachedHome(me.OwnerClientId); yield return new WaitForSecondsRealtime(1f); night.ServerPlayerReachedHome(guest.OwnerClientId); }
+        while (night.CurrentPhase == NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1.2f);
+        bool up = true;
+        foreach (var p in NetworkPlayer.All)
+        {
+            var hips = p.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Hips).position;
+            bool ok = night.House.Contains(p.transform.position) && !p.Controller.IsFallen && !p.KnockedOut && (hips - p.transform.position).magnitude < 1f;
+            if (!ok) Debug.Log($"HouseCheck {role} player {p.OwnerClientId}: at {p.transform.position}, fallen {p.Controller.IsFallen}, out {p.KnockedOut}, hips {(hips - p.transform.position).magnitude:0.0} m off");
+            up &= ok;
+        }
+        Expect(up, "both on their feet at home");
+        if (host) { night.CompleteHome(); yield return new WaitForSecondsRealtime(.5f); night.StartNextNight(); }
+        while (night.CurrentPhase != NightPhase.Briefing && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1.5f);
+        Expect(night.Night.Number == 1 && !guest.OwnsPlunger && !guest.Pregamed && night.HouseNow.Fund == 0 && night.HouseNow.Garage && night.HouseNow.Plunger, "crawl lost: money and gun gone, garage and recipe kept");
+        Debug.Log($"HouseCheck {role} pass={good}");
+        yield return new WaitForSecondsRealtime(host ? 3f : .5f);
+        nm.Shutdown();
+        yield return new WaitForSecondsRealtime(.6f);
+        Application.Quit(good ? 0 : 1);
+    }
+
     IEnumerator Run(bool host)
     {
         Application.runInBackground = true;
@@ -946,6 +1073,7 @@ public class FourPlayerCheck : MonoBehaviour
         yield return null;
         var nm = NetworkManager.Singleton;
         nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", Port(), "127.0.0.1");
+        NightManager.ThrowawayHouse = true;
         bool started = host ? nm.StartHost() : nm.StartClient();
         Debug.Log($"SpawnCheck started={started} host={host}");
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-bat")>=0)
@@ -956,6 +1084,11 @@ public class FourPlayerCheck : MonoBehaviour
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-bars")>=0)
         {
             yield return BarsCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-house")>=0)
+        {
+            yield return HouseCheck(host,nm);
             yield break;
         }
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-drag2")>=0)

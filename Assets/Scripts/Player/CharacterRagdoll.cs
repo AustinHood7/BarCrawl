@@ -430,6 +430,15 @@ public class CharacterRagdoll : MonoBehaviour
         if (_getUp.Begin(seconds, drunk)) _blend = -1f;
     }
 
+    /// <summary>Back into the Animator's hands at once, without getting up: the player is somewhere else now.</summary>
+    public void Snap()
+    {
+        if (!_built) return;
+        _getUp.Stop();
+        Recover();
+        _blend = -1f;
+    }
+
     /// <summary>Re-attach the skeleton and blend from the limp pose into whatever the Animator plays next.</summary>
     public void GetUp() => Recover();
 
@@ -458,6 +467,7 @@ public class CharacterRagdoll : MonoBehaviour
         if (Rising) { _getUp.Step(Time.deltaTime, _pc != null && !_pc.IsFallen); return; }
         if (_blend < 0f) return;
         // The Animator has posed the body; ease from the captured ragdoll pose into it.
+        if ((_capPos[0] - _bones[0].position).sqrMagnitude > 25f) { _blend = -1f; return; }   // taken somewhere else meanwhile
         _blend += Time.deltaTime / Mathf.Max(0.01f, blendTime);
         float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_blend));
         for (int i = 0; i < _bones.Length; i++)

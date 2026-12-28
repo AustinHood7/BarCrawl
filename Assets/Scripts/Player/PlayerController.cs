@@ -1264,6 +1264,15 @@ public class PlayerController : MonoBehaviour
     }
 
     /// <summary>Owner-side teleport (spawn points, run start).</summary>
+    /// <summary>Owner: on your feet this instant, wherever the body lies (a new night, or carried into the house).</summary>
+    internal void StandUp()
+    {
+        HeldDown = false;
+        if (!_isFallen) return;
+        if (Ragdoll != null) Ragdoll.Snap();
+        FinishGetUp();
+    }
+
     public void Teleport(Vector3 position, Quaternion rotation)
     {
         _firstTap = -1f;

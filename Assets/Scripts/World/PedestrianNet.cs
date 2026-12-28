@@ -633,6 +633,27 @@ public class PedestrianNet : MonoBehaviour
         }
     }
 
+    /// <summary>Host: somebody took something off the wall. Whoever is in there and can walk comes after them.</summary>
+    internal void Robbed(ulong thief, Vector3 at)
+    {
+        var player = PlayerOf(thief);
+        if (Calm || _peds == null || player == null || player.KnockedOut) return;
+        _crew.Clear();
+        foreach (var b in _peds.Bodies)
+            if (b != null && b.Id < 20000 && !b.Hurt && b.CanJoin && (b.Combat == null || !b.Combat.Engaged && !b.Combat.Scared(Time.time)) &&
+                (b.transform.position - at).sqrMagnitude < 18f * 18f) _crew.Add(b);
+        _crew.Sort((a, b) => (a.transform.position - at).sqrMagnitude.CompareTo((b.transform.position - at).sqrMagnitude));
+        int most = NetworkPlayer.All.Count >= 3 ? 3 : 2;
+        for (int i = 0; i < _crew.Count && i < most; i++)
+        {
+            var b = _crew[i];
+            b.Recruit();
+            b.Combat.Provoke(thief, 0f, Time.time);
+            b.LastEventTime = Time.time;
+            SendCombatAction(b, PedReaction.Pursue, thief, player.transform.position, CombatShouts.Robbed);
+        }
+    }
+
     /// <summary>One of theirs just hit the pavement. Somebody may decide it isn't worth it.</summary>
     void Unnerve(PedestrianBody down, ulong culprit)
     {

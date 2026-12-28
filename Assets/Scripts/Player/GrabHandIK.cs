@@ -103,7 +103,7 @@ public class GrabHandIK : MonoBehaviour
 
     bool Equipped => _net && _net.Armed && !_net.Controller.IsFallen && !PointAt.HasValue;
     Vector3? PointAt => _net && _net.IsOwner && _net.Controller && _prop == null && !_fist && !_tow.HasValue
-        ? _net.Controller.OrderPointingAt : null;
+        ? _net.Controller.OrderPointingAt : _net && _prop == null && !_fist && !_tow.HasValue ? _net.PlungerAim : null;
 
     Vector3 RightGrip => Equipped ? _net.WeaponPose(_net.Gear).position : PointAt is Vector3 point && _right != null
         ? _right.upper.position + (point - _right.upper.position).normalized * ((_right.upperLen + _right.lowerLen) * .89f)

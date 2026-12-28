@@ -107,7 +107,8 @@ public class PlayerInputReader : MonoBehaviour
     public bool PunchPressed => !PunchOverride.HasValue && !RightPunchOverride.HasValue && (Pressed(_leftPunch) || Pressed(_rightPunch));
     public bool ShoveOverride { get; set; }
     public bool ShovePressed => ShoveOverride || Pressed(_shove);
-    public bool GrabPressed => Pressed(_grab);
+    internal bool GrabPressOverride { get; set; }
+    public bool GrabPressed => GrabPressOverride || Pressed(_grab);
     public bool GrabHeld => GrabOverride ?? IsHeld(_grab);
 #if UNITY_EDITOR || BARCRAWL_SPAWN_CHECK
     internal bool InteractOverride { get; set; }

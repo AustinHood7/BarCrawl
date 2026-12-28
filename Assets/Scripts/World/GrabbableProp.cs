@@ -3,7 +3,7 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>What a grabbable prop is. The byte value is synced: only append.</summary>
-public enum PropKind : byte { Bottle, Plank, Pipe, TrafficCone, Crate, CafeChair, Stool }
+public enum PropKind : byte { Bottle, Plank, Pipe, TrafficCone, Crate, CafeChair, Stool, MooseHead }
 
 /// <summary>
 /// A loose physics prop you can grab, swing around and smash things with (R.E.P.O.-style).
@@ -38,6 +38,7 @@ public class GrabbableProp : NetworkBehaviour
         new Spec { name = "Crate",        model = "Street/Crate", mass = 6f, health = 28f, hitScale = 0.9f, fragility = 0.6f },
         new Spec { name = "Chair",        model = "Street/CafeChair", mass = 5f, health = 40f, hitScale = 1f, fragility = 0.45f },
         new Spec { name = "Bar stool",    model = "Interior/Int_Stool", mass = 4.5f, health = 50f, hitScale = 1f, fragility = 0.4f },
+        new Spec { name = "Moose head",   model = "Interior/Int_HMoose", mass = 7f, health = 9999f, hitScale = 1.1f, fragility = 0f },
     };
 
     [Header("Impacts")]
@@ -119,6 +120,42 @@ public class GrabbableProp : NetworkBehaviour
         foreach (var c in Colliders) if (c != null) c.enabled = current < 0;
         if (current < 0 && _visual != null)
             _visual.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+    }
+
+    bool _hung;   // host: still on the wall it was made for
+
+    /// <summary>Host, right after Spawn: hang it up. It stays put until somebody takes it.</summary>
+    internal void HangUp()
+    {
+        _hung = true;
+        Body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+        Body.isKinematic = true;
+    }
+
+    // Host: off the wall, and everybody in the room saw who did it.
+    void TakeDown(ulong who)
+    {
+        if (!_hung) return;
+        _hung = false;
+        Body.isKinematic = false;
+        Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+        if (PedestrianNet.Instance != null) PedestrianNet.Instance.Robbed(who, transform.position);
+    }
+
+    /// <summary>Host: something pulled this out of wherever it was (the plunger gun). Flies as if that player had thrown it.</summary>
+    internal void Yank(ulong who, Vector3 velocity)
+    {
+        if (!IsServer || !IsSpawned || Broken) return;
+        TakeDown(who);
+        if (NpcHolder >= 0) DropFromNpc();
+        _holder.Value = NoHolder;
+        if (!IsOwner) NetworkObject.RemoveOwnership();
+        Body.isKinematic = false;
+        Body.WakeUp();
+        Body.linearVelocity = velocity;
+        Body.angularVelocity = Random.insideUnitSphere * 4f;
+        _lastHolder = who;
+        _lastHeldTime = Time.time;
     }
 
     internal bool TryEquip(PedestrianBody fighter)
@@ -293,6 +330,7 @@ public class GrabbableProp : NetworkBehaviour
         if (Broken || NpcHolder >= 0 || (NightManager.Instance &&
             NightManager.Instance.Equipped(who).Kind != global::WeaponKind.None)) return;
         if (_holder.Value != NoHolder && _holder.Value != who && NetworkManager.ConnectedClients.ContainsKey(_holder.Value)) return;
+        TakeDown(who);
         if (OwnerClientId != who) NetworkObject.ChangeOwnership(who);
         _holder.Value = who;
     }

@@ -94,6 +94,7 @@ public sealed class CoreReview : MonoBehaviour
         yield return new WaitForSecondsRealtime(1.5f);
         var nm = NetworkManager.Singleton;
         nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
+        NightManager.ThrowawayHouse = true;
         nm.StartHost();
         float limit = Time.realtimeSinceStartup + 40f;
         while (!(NightManager.Instance && NightManager.Instance.City && NightManager.Instance.City.HasCity && NetworkPlayer.Local) && Time.realtimeSinceStartup < limit) yield return null;
@@ -135,7 +136,7 @@ public sealed class CoreReview : MonoBehaviour
                 if (c.Menu.Distinct().Count() != 4 || c.Goods.Distinct().Count() != c.Goods.Length || c.Goods.Length != 2 || c.Menu[3] != DrinkType.Water) bad++;
             }
         foreach (var d in Drinks.MenuFor(night.Night.Seed, NightManager.MeetingVenue)) pours.Add(d);
-        Expect(pours.Count == 11 && doubles == 0 && bad == 0 && !goods.Any(g => !CoreMode.Sells(g)), $"{pours.Count} drinks ({string.Join(", ", pours)}), goods {string.Join(", ", goods)}, {bad} odd shelves, {doubles} doubles nights");
+        Expect(pours.Count == 15 && doubles == 0 && bad == 0 && !goods.Any(g => !CoreMode.Sells(g)), $"{pours.Count} drinks ({string.Join(", ", pours)}), goods {string.Join(", ", goods)}, {bad} odd shelves, {doubles} doubles nights");
 
         // Out.
         night.StartRun();

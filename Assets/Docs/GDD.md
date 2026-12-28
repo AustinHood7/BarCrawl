@@ -50,14 +50,31 @@ A switch for the host in the first briefing (off by default). **Get as drunk as 
 
 | | Full game | Core Mode |
 |---|---|---|
-| Drinks | 24, with traits, mixes and mixers | Lager, IPA, Whiskey, Fireball, Champagne, Margarita, water. One effect each. |
-| House powers | 8 | Volcano, Road Rash, El Luchador, Moon Juice |
+| Drinks | 24, with traits, mixes and mixers | A strong one, an easy one, the bar's own special and water. One effect each. |
+| House powers | 8 | 8, each poured in one kind of bar |
+| Where the night starts | At the taxi | In the crew's house (below) |
+| Before the crawl | As much as you like | One drink |
 | Fighting | Whips, finishers, moves, slide kick, block, haymaker, bat, pistol | Click to punch, F to shove (nobody blocks a shove), grab and click to throw, dodge |
 | Streets | Food, rivals, dice, dealers, mystery cans; crew chaos | Food and rivals; muggers stay |
 | Night | 15 minutes (12 + 3) | 9 minutes (7 to last call, 2 to get home) |
 | Target | One for the whole crew | Per player: 2 / 3 / 4 / 5 / 6 stops' worth, then +$100 a night. It drops when somebody leaves and never rises for a late joiner. |
 | Dragged home knocked out | Plain pay, no powers kept | Full pay for how drunk you are, powers kept. The HUD shows what a friend on the ground is worth. |
 | Target missed | You lose the $5 bonus | The crawl is over: back to night 1 with empty banks. Lifetime records stay. |
+
+**The crew's house.** A rough first version of the hub: a living room and a garage. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick another city. The map lists every bar with its special, items and house night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
+
+**What the house is for.** Money that gets home goes to your bank and to the crew's money. The crew's money pays for things in the garage. The first chain:
+
+1. A pub in tonight's city has a moose head on the wall. Taking it down brings two or three people after you.
+2. Get it through your front door and it hangs over the fireplace for good.
+3. With the moose up, $50 per player repairs the garage.
+4. The garage builds the **plunger gun** ($60 the first time, $30 after that). Q / LB fires a plunger on a rope that yanks props, strangers and friends to you, out cold or not. 14 m range, 2.4 s between shots, and drink spoils the aim like for every weapon.
+
+The strip at the top of the screen and the sign over the workbench always name the next thing to go for.
+
+**What you can lose.** Miss the target and the crew's money and every plunger gun you were carrying are gone. A gun left on the workbench is safe, and so is one brought home on a night that meets the target. Whoever is still out at sunrise wakes up at home without theirs. The moose, the garage and knowing how to build things stay, also between sessions, saved by the host. The crew's money lasts as long as the host's session, a plunger gun until its owner leaves.
+
+Planned, not built: a shopping trolley, a fire extinguisher, a bat, a megaphone and a buddy rope, upgrades for each, more rooms and trophies, clothes to unlock, cities worth choosing between.
 
 Shops still sell knuckles, jackets, shoes, salts, money belts and sandwiches. The locker keeps its contents but stays shut. The numbers are first guesses and need playtests.
 
