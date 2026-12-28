@@ -85,7 +85,7 @@ public static class Drinks
         DrinkMove.ExtraLife => "Extra life: one knockout doesn't count",
         DrinkMove.FlyingPress => "Flying press: Dodge in air into somebody",
         DrinkMove.LowGravity => "Low gravity: jumps float",
-        _ => "Clear move / dilute traits"
+        _ => CoreMode.On ? "Sobers you up a little" : "Clear move / dilute traits"
     };
 
     public static readonly DrinkType[] Shelf =
@@ -177,6 +177,13 @@ public struct DrinkMix : Unity.Netcode.INetworkSerializeByMemcpy, System.IEquata
     public DrinkMix Pour(Drinks.Info d, Mixer additive = Mixer.Plain)
     {
         var next = this;
+        if (CoreMode.On)
+        {
+            // One effect per drink, no traits. Water only sobers you up.
+            if (IsPower(d.Move)) next = next.WithPower(d.Move);
+            else if (d.Move != DrinkMove.None) next.Move = d.Move;
+            return next;
+        }
         if (IsPower(d.Move)) next = next.WithPower(d.Move);   // joins the others; your bottle move stays
         else next.Move = d.Move;
         next.Additive = d.Alcoholic ? additive : Mixer.Plain;
@@ -210,6 +217,7 @@ public struct DrinkMix : Unity.Netcode.INetworkSerializeByMemcpy, System.IEquata
         string text = "";
         for (int i = PowerCount - 1; i >= 0; i--) text += (PowerCount > 3 ? Drinks.Hint(Power(i)).Split(':')[0] + (i > 0 && i % 2 == 1 ? "\n" : "   ") : Drinks.Hint(Power(i)) + "\n");
         if (PowerCount > 3) text = text.TrimEnd() + "\n";
+        if (CoreMode.On) return Move == DrinkMove.None ? text : text + Drinks.Hint(Move);
         if (Empty) return text;
         if (Move != DrinkMove.None) text += Drinks.Hint(Move) + "\n";
         if (Additive != Mixer.Plain) text += Drinks.MixName(Additive) + " · " + Drinks.Effect(Move,Additive) + "\n";
@@ -227,6 +235,7 @@ public struct DrinkMix : Unity.Netcode.INetworkSerializeByMemcpy, System.IEquata
     {
         var next = Pour(info);
         float after = Mathf.Clamp01(drunk + info.Strength);
+        if (CoreMode.On) return $"{after*100f:0}% drunk   {info.Action}";
         string prefix = $"{after*100f:0}% drunk   {info.Blurb}";
         if (after >= Threshold)
         {

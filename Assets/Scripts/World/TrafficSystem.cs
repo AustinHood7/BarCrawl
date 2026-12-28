@@ -625,7 +625,9 @@ public class TrafficSystem : MonoBehaviour
         foreach (var c in _cars)
         {
             if (c.speed < minHitSpeed) continue;
-            Vector3 rel = p - c.pos; rel.y = 0f;
+            Vector3 rel = p - c.pos;
+            if (rel.y > 4f) continue;   // far above the road
+            rel.y = 0f;
             Vector3 right = Vector3.Cross(Vector3.up, c.fwd);
             float f = Vector3.Dot(rel, c.fwd), l = Vector3.Dot(rel, right);
             if (Mathf.Abs(f) > HalfLength + 0.4f || Mathf.Abs(l) > HalfWidth + 0.4f) continue;

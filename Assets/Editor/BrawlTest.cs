@@ -47,6 +47,10 @@ static class BrawlTest
     static void RunHaul() { SessionState.SetBool(Key + ".Haul", true); RunStakes(); }
     static bool Haul => SessionState.GetBool(Key + ".Haul", false);
 
+    [MenuItem("BarCrawl/Test/Brawl Floor")]   // the second half of Stakes: boot, roll, snapping, robbery (the editor's memory grows all through a run)
+    static void RunFloor() { SessionState.SetBool(Key + ".Floor", true); RunStakes(); }
+    static bool Floor => SessionState.GetBool(Key + ".Floor", false);
+
     static void Enter(bool robbery)
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
@@ -90,6 +94,7 @@ static class BrawlTest
         SessionState.SetBool(Key, false);
         SessionState.SetBool(Key + ".Stakes", false);
         SessionState.SetBool(Key + ".Haul", false);
+        SessionState.SetBool(Key + ".Floor", false);
         PedestrianNet.Calm = false;
         Debug.Log("Brawl " + why);
         if (EditorApplication.isPlaying) EditorApplication.delayCall += EditorApplication.ExitPlaymode;
@@ -102,7 +107,7 @@ static class BrawlTest
         yield return 2f;
         if (NetworkManager.Singleton.IsListening) throw new InvalidOperationException("Another test is already using this Play session");
         var nm = NetworkManager.Singleton;
-        nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
+        nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", 7793, "127.0.0.1");   // not the usual port: other editors may be hosting
         nm.StartHost();
         while (!NetworkPlayer.Local || !PedestrianSystem.Instance || !PedestrianSystem.Instance.Bodies.Any() || !CityNavMesh.Ready) yield return null;
         yield return 3f;
@@ -323,6 +328,8 @@ static class BrawlTest
         }
         float Loading(PedestrianBody b) => b.LoadingHeavy ? b.Telegraph : 1f;
 
+        if (Floor) goto floor;
+
         // 8. A haymaker goes through a block.
         PedestrianNet.Calm = true;
         brute = Pick(b => b.Combat != null, 1.45f, out spot);
@@ -406,6 +413,7 @@ static class BrawlTest
         Expect(owed > 11f && back is > 2f and < 8f && hurt == 0 && me.Health <= low + owed + 0.1f, $"grit: owed {owed:0.0}, one punch gave {back:0.0}, ended on {me.Health:0} (never more than was owed), hit again {hurt}x");
         foreach (var x in Settle()) yield return x;
 
+    floor:
         // 13. Stay on the floor and they put the boot in.
         PedestrianNet.Calm = false;
         brute = Pick(b => b.Combat != null, 1.7f, out spot);

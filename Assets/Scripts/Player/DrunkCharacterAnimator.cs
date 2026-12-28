@@ -106,7 +106,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
     private static readonly int DrunkId = Animator.StringToHash("Drunk");
     private static readonly int AnimSpeedId = Animator.StringToHash("AnimSpeed");
 
-    private bool _wasFallen, _wasGettingUp;
+    private bool _wasFallen, _wasGettingUp, _standing;
     private CharacterRagdoll _ragdoll;
     bool Ragdolled => _ragdoll != null && _ragdoll.enabled && _ragdoll.Active;
     /// <summary>Set by GrabHandIK while the hands hold a prop: the procedural balance arms stand down.</summary>
@@ -364,7 +364,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
         if (stopped != _wasHitStopped) { animator.speed = stopped ? 0.03f : 1f; _wasHitStopped = stopped; }
         float d = _drunk.Drunk;
         if (_eyes == null) _eyes = animator.GetComponent<PaintedOutfit>();
-        if (_eyes != null) _eyes.Droop = _pc.IsFallen ? 1f : 0.55f * Mathf.InverseLerp(0.3f, 1f, d);
+        if (_eyes != null) _eyes.Droop = _pc.IsFallen && !_pc.IsGettingUp ? 1f : 0.55f * Mathf.InverseLerp(0.3f, 1f, d);
         bool fallen = _pc.IsFallen;
         bool gettingUp = _pc.IsGettingUp;
 
@@ -407,17 +407,21 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _pc.StridePaceMultiplier = pace;
 
         // Falls / get-up are driven directly (no transition spaghetti in the controller).
+        if (fallen && !_wasFallen) _standing = false;
         if (fallen && !_wasFallen && !Ragdolled)
         {
             string state = fallStates[Random.Range(0, fallStates.Length)];
             animator.CrossFadeInFixedTime(state, 0.12f);
         }
+        // CharacterRagdoll works the body up from wherever it's lying (GetUpMotion); the clips only have to be standing by then.
+        bool rising = _ragdoll != null && _ragdoll.Rising;
         if (gettingUp && !_wasGettingUp)
         {
-            // GetUp state has negative speed: start at the end and play backwards.
-            animator.CrossFade(getUpState, 0.2f, 0, 1f);
+            if (rising) animator.CrossFadeInFixedTime("Locomotion", 0.1f);
+            else animator.CrossFade(getUpState, 0.2f, 0, 1f);   // negative speed: start at the end and play backwards
+            _standing = rising;
         }
-        if (!fallen && _wasFallen)
+        if (!fallen && _wasFallen && !_standing)
         {
             animator.CrossFadeInFixedTime("Locomotion", 0.25f);
         }

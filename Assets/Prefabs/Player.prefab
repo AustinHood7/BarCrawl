@@ -425,7 +425,7 @@ MonoBehaviour:
   cameraShakeIntensity: 0.06
   ragdollStillTime: 1
   ragdollMinDownTime: 2.5
-  ragdollMinDownTimeWasted: 4.5
+  ragdollMinDownTimeWasted: 3.6
   tripChance: 0.6
   tripMinDrunk: 0.4
   tripSpeed: 3

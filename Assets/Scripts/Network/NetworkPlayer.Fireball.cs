@@ -75,6 +75,7 @@ public partial class NetworkPlayer
     {
         if (!IsSpawned) return;
         TickBat();
+        StepDrag();
         if (!IsServer || !FireInFlight) return;
         var shot = _shot.Value;
         float step = Mathf.Min(ShotRange - _travelled, ShotSpeed * Time.fixedDeltaTime);

@@ -27,7 +27,7 @@ Think of the structure of Lethal Company or R.E.P.O. (a new generated map each n
 | Players | 1–4 online co-op is the core experience | Every system must answer "who owns this, and how is it synced?" Solo must still work. |
 | Health | HP is separate from balance | Balance = short-term staggers and knockdowns. HP = damage over the whole night. |
 | Unconscious | HP 0 = unconscious, not dead | Teammates can drag or carry you to the finish. |
-| Fail state | Arrest, team wipe or blackout ends the night with a funny **scar** | Never a game over. "Scars tell a story, they don't block progress." |
+| Fail state | Arrest, team wipe or blackout ends the night with a funny **scar** | Never a game over. "Scars tell a story, they don't block progress." **Exception: Core Mode**, where a missed target ends the crawl (§3). |
 
 ---
 
@@ -43,6 +43,23 @@ Each **Crawl** = several nights that escalate in difficulty and reward. Each **N
    - Drunk movement is the core skill, and it gets harder with every bar: the early bars are easy to reach, the last ones are a stagger. Police, NPCs, hazards and events fire along the way.
 3. **Home** — finish the nightly routine (brush teeth, find bed, set alarm). Harder when more intoxicated, worth more.
 4. **Score** — crew earnings secured vs target, individual earnings banked or lost, lifetime earnings and the next wallet bonus.
+
+### Core Mode
+
+A switch for the host in the first briefing (off by default). **Get as drunk as you dare. Get everyone home.** The same city, drinks and drunk movement with everything that isn't about that left out, to find out whether the short version is the better game. Nothing is deleted; with the switch off the game is unchanged.
+
+| | Full game | Core Mode |
+|---|---|---|
+| Drinks | 24, with traits, mixes and mixers | Lager, IPA, Whiskey, Fireball, Champagne, Margarita, water. One effect each. |
+| House powers | 8 | Volcano, Road Rash, El Luchador, Moon Juice |
+| Fighting | Whips, finishers, moves, slide kick, block, haymaker, bat, pistol | Click to punch, F to shove (nobody blocks a shove), grab and click to throw, dodge |
+| Streets | Food, rivals, dice, dealers, mystery cans; crew chaos | Food and rivals; muggers stay |
+| Night | 15 minutes (12 + 3) | 9 minutes (7 to last call, 2 to get home) |
+| Target | One for the whole crew | Per player: 2 / 3 / 4 / 5 / 6 stops' worth, then +$100 a night. It drops when somebody leaves and never rises for a late joiner. |
+| Dragged home knocked out | Plain pay, no powers kept | Full pay for how drunk you are, powers kept. The HUD shows what a friend on the ground is worth. |
+| Target missed | You lose the $5 bonus | The crawl is over: back to night 1 with empty banks. Lifetime records stay. |
+
+Shops still sell knuckles, jackets, shoes, salts, money belts and sandwiches. The locker keeps its contents but stays shut. The numbers are first guesses and need playtests.
 
 ### Bars
 
@@ -230,7 +247,13 @@ Hits, shoves, collisions and hard landings all push the balance model, which is 
 | At zero | Stagger → knockdown (get back up) | **Unconscious** (stays down) |
 | Drunk modifier | Drunker = wobblier, knocked over more easily | Drunker = takes *less* damage ("liquid courage") but heals less |
 
-**Built so far:** 100 HP. Fighters' punches and cars cost HP. Friends knock you over but never cost you HP. At 0 you are out for 6 seconds and wake with 50. Water and energy drinks give back 30, street food 40, and a new night refills it. Being drunk cuts the damage you take by up to 30%. The rest of this section is the plan.
+**Built so far:** 100 HP. Fighters' punches and cars cost HP. Friends knock you over but never cost you HP. At 0 you are out for 6 seconds and wake with 50. Water and energy drinks give back 30, street food 40, and a new night refills it. Being drunk cuts the damage you take by up to 30%.
+
+**Going down with friends around:** the first knockout of a night lasts 10 seconds, and a friend can shake you awake with Interact. From the second one you are out cold for 25 seconds and nobody can wake you. Your friends can wait it out or drag you.
+
+**Dragging:** hold Grab beside a knocked-out friend and walk. You haul them by the nearest wrist or ankle at about half speed, and the weight pulls at your balance, more so when you're drunk. A second friend can take another limb, which is faster. Falling or staggering lets go. As long as somebody drags you, you stay under; once your time is up, Jump gets you back on your feet. Getting dragged through the front door counts as home and pays your earnings, but without the bonus for being drunk and without keeping any house powers.
+
+The rest of this section is the plan.
 
 - A knockdown deals a small HP hit; falling from height deals more. Hits on a downed player deal bonus damage, so protect your friends.
 
@@ -379,6 +402,7 @@ Defined in `Assets/Input/BarCrawlControls.inputactions` (rebindable; keyboard/mo
 | Haymaker or equipped Fireball | F | B / Circle |
 | Grab a prop with hands down, either fist button throws it | Hold R | Hold X / Square |
 | Clinch a nearby opponent with a fist raised | Hold R | Hold X / Square |
+| Drag a knocked-out friend | Hold R and walk | Hold X / Square and walk |
 | Grab a person with hands down, then press a fist and whip to throw | Hold R | Hold X / Square |
 | Slide kick, while sprinting | Left Ctrl | RB / R1 |
 | Shove from the clinch | F | B / Circle |

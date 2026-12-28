@@ -71,14 +71,16 @@ public sealed class BarConcept
 
     static readonly Dictionary<int, BarConcept> Cache = new();
     static int _cached;
+    static bool _cachedCore;
 
     public static BarConcept At(int seed, int venue)
     {
-        if (_cached != seed) { Cache.Clear(); _cached = seed; }
-        return Cache.TryGetValue(venue, out var made) ? made : Cache[venue] = new BarConcept(seed, venue);
+        bool core = CoreMode.On;
+        if (_cached != seed || _cachedCore != core) { Cache.Clear(); _cached = seed; _cachedCore = core; }
+        return Cache.TryGetValue(venue, out var made) ? made : Cache[venue] = new BarConcept(seed, venue, core);
     }
 
-    BarConcept(int seed, int venue)
+    BarConcept(int seed, int venue, bool core)
     {
         int n = Kinds.Length;
         // A shuffled deck per eight bars: no two alike until every kind has turned up.
@@ -93,11 +95,17 @@ public sealed class BarConcept
         var nights = new[] { HouseNight.HappyHour, HouseNight.BigTipper, HouseNight.Doubles, HouseNight.OnTheHouse, HouseNight.None };
         int turn = (int)((uint)seed % (uint)nights.Length);
         Night = nights[(venue * 2 + turn) % nights.Length];
+        if (core && Night == HouseNight.Doubles) Night = HouseNight.None;   // no traits to pour twice
 
         var k = Kinds[(int)Kind];
         Name = k.names[(int)((uint)seed % 3 + (uint)(venue / n)) % 3];
-        Menu = new[] { k.strong[r.Next(k.strong.Length)], k.easy[r.Next(k.easy.Length)], k.special, DrinkType.Water };
+        Menu = core ? CoreMode.Menu(k.special, r) : new[] { k.strong[r.Next(k.strong.Length)], k.easy[r.Next(k.easy.Length)], k.special, DrinkType.Water };
         var pool = new List<BarGood>(k.goods);
+        if (core)
+        {
+            pool.RemoveAll(g => !CoreMode.Sells(g));
+            if (pool.Count < GoodSlots) pool.Add(BarGood.Sandwich);
+        }
         Goods = new BarGood[GoodSlots];
         for (int i = 0; i < GoodSlots; i++) { int j = r.Next(pool.Count); Goods[i] = pool[j]; pool.RemoveAt(j); }
     }

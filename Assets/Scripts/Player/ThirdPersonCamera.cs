@@ -316,11 +316,15 @@ public class ThirdPersonCamera : MonoBehaviour
         float d = _drunk != null ? _drunk.Drunk : 0f;
         bool fallen = _player != null && _player.IsFallen;
         if (_input != null && _input.ToggleViewPressed) FirstPerson = !firstPerson;
-        bool fp = firstPerson && !fallen && !_showcase && (_player == null || !_player.IsGettingUp);
+        // Back behind your eyes for the last push up off your knees, so you rise with the view instead of cutting to it.
+        bool nearlyUp = _player != null && _player.GetUpProgress > 0.68f;
+        bool fp = firstPerson && !_showcase && (!fallen || nearlyUp);
         if (fp != _fpActive)
         {
             _fpActive = fp;
-            ShowBody(!fp);
+            _swoop = fp && nearlyUp ? 0f : 1f;
+            _swoopFrom = transform.position; _swoopLook = transform.rotation;
+            if (!fp || _swoop >= 1f) ShowBody(!fp);
             _cam.nearClipPlane = fp ? fpNearClip : _baseNear;
             _eye = target.position + Vector3.up * eyeHeight;
             if (!fp) { _pivot = target.position + Vector3.up * pivotHeight; _currentDistance = Mathf.Min(_currentDistance, 0.8f); }
@@ -462,13 +466,24 @@ public class ThirdPersonCamera : MonoBehaviour
         Vector3 pos = _eye;
         _shake = Mathf.MoveTowards(_shake, 0f, shakeDecay * _shake * dt + 0.01f * dt);
         if (_shake > 0.001f) pos += (look * new Vector3(Random.Range(-1f, 1f), Random.Range(-1f, 1f), 0f)) * (_shake * 0.5f * motionScale);
-        transform.SetPositionAndRotation(pos, look * Quaternion.Euler(0f, 0f, _roll));
+        if (_swoop < 1f)
+        {
+            _swoop = Mathf.MoveTowards(_swoop, 1f, dt / 0.4f);
+            float k = Mathf.SmoothStep(0f, 1f, _swoop);
+            transform.SetPositionAndRotation(Vector3.Lerp(_swoopFrom, pos, k), Quaternion.Slerp(_swoopLook, look * Quaternion.Euler(0f, 0f, _roll), k));
+            if (k > 0.6f) ShowBody(false);   // before you're inside your own head
+        }
+        else transform.SetPositionAndRotation(pos, look * Quaternion.Euler(0f, 0f, _roll));
 
         float speed = 0f;
         if (_targetRb != null) { Vector3 v = _targetRb.linearVelocity; v.y = 0f; speed = v.magnitude; }
         float sprint01 = _player != null ? _player.Sprint01(speed) : 0f;
         _cam.fieldOfView = Mathf.Lerp(_cam.fieldOfView, _baseFov + sprint01 * sprintFovKick + (_drunk != null ? _drunk.Wasted * wastedFov * motionScale : 0f), 1f - Mathf.Exp(-fovSmoothing * dt));
     }
+
+    float _swoop = 1f;   // 0..1 from the fall view back into your eyes
+    Vector3 _swoopFrom;
+    Quaternion _swoopLook;
 
     float _pullT, _dartIn = 1f;
     /// <summary>

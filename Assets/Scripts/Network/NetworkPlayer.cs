@@ -107,7 +107,7 @@ public partial class NetworkPlayer : NetworkBehaviour
     {
         if (!IsServer) return;
         _mix.Value = value;
-        if (value.Empty)
+        if (value.Empty && !(CoreMode.On && value.Move != DrinkMove.None))   // Core Mode drinks carry no traits
         {
             _shot.Value = default;
             _reloadAt.Value = 0;
@@ -122,7 +122,7 @@ public partial class NetworkPlayer : NetworkBehaviour
 
     // How sloshed you were at your front door (Sloshed.Tier + 1, 0 = not home). Decides the pay and what you keep.
     readonly NetworkVariable<byte> _homeTier = new();
-    public int HomeTier => _homeTier.Value - 1;
+    public int HomeTier => _homeTier.Value >= Hauled ? _homeTier.Value - Hauled : _homeTier.Value - 1;
     /// <summary>House powers you'll wake up with. Everyone can read it off the replicated mix and tier.</summary>
     public DrinkMix Tomorrow => HomeTier < 0 ? default : Mix.Morning(Sloshed.Kept(HomeTier));
     DrinkMix _wokeWith;   // host only: survives a city reroll during the briefing
@@ -131,7 +131,12 @@ public partial class NetworkPlayer : NetworkBehaviour
         if (HomeTier >= 0) { _wokeWith = Tomorrow; _homeTier.Value = 0; }
         return _wokeWith;
     }
-    internal void ServerHome(int tier) => _homeTier.Value = (byte)(tier + 1);
+    internal void ServerHome(int tier, bool hauled = false) => _homeTier.Value = (byte)(hauled ? Hauled + tier : tier + 1);
+    const byte Hauled = 200;   // + tier (always 0 outside Core Mode)
+    /// <summary>Dragged through the front door by a friend: paid, but no bonus and no powers (Core Mode: paid in full).</summary>
+    public bool HauledHome => _homeTier.Value >= Hauled;
+    /// <summary>Host, Core Mode: the crew missed the target. The next crawl starts from nothing (lifetime records stay).</summary>
+    internal void ServerNewCrawl() { _bank.Value = 0; _homeTier.Value = 0; _wokeWith = default; }
     /// <summary>The night is on: what you woke up with is only yours again if you make it home again.</summary>
     internal void ServerSetOut() { _wokeWith = default; _homeTier.Value = 0; }
     const string BankKey = "BarCrawl.LifetimeEarnings.v1";
@@ -338,6 +343,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         TickHealth();
         TickGear();
         TickGrip();
+        TickDrag();
         if (FireInFlight) DrawFireball();
         if (IsOwner) OwnerUpdate();
         else RemoteUpdate();

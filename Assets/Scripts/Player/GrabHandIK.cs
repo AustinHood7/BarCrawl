@@ -45,6 +45,7 @@ public class GrabHandIK : MonoBehaviour
     Arm _right, _left;
     float _w, _wLeft;
     bool _fist, _fistRight;
+    Vector3? _tow;   // the wrist or ankle of a friend being dragged
     BoxingHands _hands;
     float _grip, _leftCurl, _rightCurl;
     internal FirstPersonBody ViewArms { get; set; }
@@ -90,29 +91,31 @@ public class GrabHandIK : MonoBehaviour
         if (_net != null && _net.IsSpawned)
             foreach (var p in GrabbableProp.All)
                 if (p != null && p.IsHeld && p.HolderId == _net.OwnerClientId && !p.Broken) { _prop = p; break; }
-        _fist = _prop == null && _net != null && _net.IsSpawned && _net.FistUp;
+        _tow = _prop == null && _net != null ? _net.DragPoint : null;
+        _fist = _prop == null && !_tow.HasValue && _net != null && _net.IsSpawned && _net.FistUp;
         _fistRight = _fist && _net.FistRightHand;
         float fistBlend = blendSpeed * 2.5f;   // fists snap up
-        _w = Mathf.MoveTowards(_w, Equipped || PointAt.HasValue || _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? 1f : 0f, (_fist ? fistBlend : blendSpeed) * Time.deltaTime);
-        _wLeft = Mathf.MoveTowards(_wLeft, (_prop != null && _prop.Mass >= twoHandedMass) || (_fist && (!_fistRight || _net.BothFistsUp)) ? 1f : 0f, (_fist ? fistBlend : blendSpeed) * Time.deltaTime);
+        _w = Mathf.MoveTowards(_w, Equipped || PointAt.HasValue || _prop != null || _tow.HasValue || (_fist && (_fistRight || _net.BothFistsUp)) ? 1f : 0f, (_fist ? fistBlend : blendSpeed) * Time.deltaTime);
+        _wLeft = Mathf.MoveTowards(_wLeft, (_prop != null && _prop.Mass >= twoHandedMass) || _tow.HasValue || (_fist && (!_fistRight || _net.BothFistsUp)) ? 1f : 0f, (_fist ? fistBlend : blendSpeed) * Time.deltaTime);
         if (Equipped) _wLeft = WeaponModel.Window(_net.ReloadProgress(_net.Gear),0,.19f,.82f,1);
         if (_drunkAnim != null) _drunkAnim.ArmsBusy = (!PointAt.HasValue && _w > 0.01f) || _wLeft > 0.01f;
     }
 
     bool Equipped => _net && _net.Armed && !_net.Controller.IsFallen && !PointAt.HasValue;
-    Vector3? PointAt => _net && _net.IsOwner && _net.Controller && _prop == null && !_fist
+    Vector3? PointAt => _net && _net.IsOwner && _net.Controller && _prop == null && !_fist && !_tow.HasValue
         ? _net.Controller.OrderPointingAt : null;
 
     Vector3 RightGrip => Equipped ? _net.WeaponPose(_net.Gear).position : PointAt is Vector3 point && _right != null
         ? _right.upper.position + (point - _right.upper.position).normalized * ((_right.upperLen + _right.lowerLen) * .89f)
-        : _fist ? (_fistRight ? _net.FistWorld : _net.OffHandGuard) : _prop.transform.TransformPoint(_prop.GrabLocal);
-    bool HasTarget => Equipped || _prop != null || _fist || PointAt.HasValue;
+        : _tow ?? (_fist ? (_fistRight ? _net.FistWorld : _net.OffHandGuard) : _prop.transform.TransformPoint(_prop.GrabLocal));
+    bool HasTarget => Equipped || _prop != null || _tow.HasValue || _fist || PointAt.HasValue;
 
     Vector3 LeftGrip
     {
         get
         {
             if (Equipped) return WeaponModel.SupportGrip(_net.WeaponPose(_net.Gear),_net.ReloadProgress(_net.Gear)).position;
+            if (_tow is Vector3 limb) return limb + Vector3.up * 0.05f - transform.right * 0.09f;
             if (_fist) return _fistRight ? _net.OffHandGuard : _net.FistWorld;
             Vector3 grip = RightGrip;
             Vector3 toCentre = _prop.Body.worldCenterOfMass - grip;
@@ -156,9 +159,9 @@ public class GrabHandIK : MonoBehaviour
             if (_fistRight || _net.BothFistsUp) AimElbow(_right, true, _w);
             if (!_fistRight || _net.BothFistsUp) AimElbow(_left, false, _wLeft);
         }
-        if (_right != null) Reach(_right, Equipped || PointAt.HasValue || _prop != null || (_fist && (_fistRight || _net.BothFistsUp)) ? RightGrip : (Vector3?)null, _w, dt, !_fist);
+        if (_right != null) Reach(_right, Equipped || PointAt.HasValue || _prop != null || _tow.HasValue || (_fist && (_fistRight || _net.BothFistsUp)) ? RightGrip : (Vector3?)null, _w, dt, !_fist);
         if (_right != null && PointAt is Vector3 target) _hands?.PointRight(_right.hand,target);
-        if (_left != null) Reach(_left, ((_prop != null || Equipped) && _wLeft > 0f) || (_fist && (!_fistRight || _net.BothFistsUp)) ? LeftGrip : (Vector3?)null, _wLeft, dt, !_fist);
+        if (_left != null) Reach(_left, ((_prop != null || _tow.HasValue || Equipped) && _wLeft > 0f) || (_fist && (!_fistRight || _net.BothFistsUp)) ? LeftGrip : (Vector3?)null, _wLeft, dt, !_fist);
         if (Equipped && _net.Gear.ReloadUntil != 0)
         {
             var gear = _net.Gear;

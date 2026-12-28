@@ -44,7 +44,7 @@ public partial class NightManager
         _gear.Clear();
         _takenAmmo.Value = 0;
         _sold.Value = 0;
-        if (!city.MeetingDoor) return;
+        if (Core || !city.MeetingDoor) return;
         for (int i = 0; i < 2; i++)
         {
             Vector3 at = city.MeetingDoor.TransformPoint(i == 0 ? -1.03f : 1.03f, -.54f, -.47f);
@@ -151,6 +151,7 @@ public partial class NightManager
 
     void IssueGear(NetworkPlayer player)
     {
+        if (Core) return;   // the locker keeps what's in it
         if (player.Armed || player.Grappling || player.FistUp || _gear.Count >= Slots)
         {
             player.ClearLoadout();
@@ -189,7 +190,7 @@ public partial class NightManager
 
     void UpdateAmmo()
     {
-        bool running = CurrentPhase == NightPhase.Run && city;
+        bool running = CurrentPhase == NightPhase.Run && city && !Core;
         for (int i=0; i<boxes.Length; i+=2)
         {
             if (!running || i >= city.Bars.Count || (_takenAmmo.Value & (1<<i)) != 0)

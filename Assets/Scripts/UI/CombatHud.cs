@@ -176,9 +176,9 @@ public class CombatHud : MonoBehaviour
         _gritText = UIKit.Label(_self, "Grit", "HIT BACK TO RECOVER", UIKit.Face.Display, 24f, UIKit.Amber, TextAlignmentOptions.Left);
         _gritText.rectTransform.At(UIKit.TopLeft, new Vector2(18f, 32f), new Vector2(320f, 30f));
 
-        _help = UIKit.Node("Help", _root).At(UIKit.Center, new Vector2(0f, -92f), new Vector2(420f, 60f));
+        _help = UIKit.Node("Help", _root).At(UIKit.Center, new Vector2(0f, -92f), new Vector2(900f, 60f));
         _helpText = UIKit.Label(_help, "Text", "", UIKit.Face.Display, 32f, UIKit.Good, TextAlignmentOptions.Center);
-        _helpText.rectTransform.At(UIKit.Top, Vector2.zero, new Vector2(420f, 38f));
+        _helpText.rectTransform.At(UIKit.Top, Vector2.zero, new Vector2(900f, 38f));
         _helpBar = new Bar(_help, "Bar", UIKit.Good, UIKit.Bottom, Vector2.zero, new Vector2(240f, 12f));
         _help.gameObject.SetActive(false);
 
@@ -407,8 +407,10 @@ public class CombatHud : MonoBehaviour
                     against++;
                     robbed |= b.Frisking;
                 }
-                string trouble = robbed ? "IS GETTING ROBBED" : p.KnockedOut ? "IS OUT COLD  ·  GET THEM UP" : against >= 2 ? $"VS {against}" : null;
+                string trouble = robbed ? "IS GETTING ROBBED" : p.DraggedBy != null ? null : p.OutCold ? "IS OUT COLD  ·  DRAG THEM" : p.KnockedOut ? "IS DOWN  ·  GET THEM UP" : against >= 2 ? $"VS {against}" : null;
                 float distance = Vector3.Distance(p.transform.position, _me.transform.position);
+                // In Core Mode they are the loot: say what going back for them is worth.
+                if (trouble != null && p.KnockedOut && CoreMode.On && NightManager.Instance.Worth(p) is > 0 and var worth) trouble += $"  ·  ${worth}";
                 if (trouble != null && distance > 5f)
                     Point(ref used, p.transform.position + Vector3.up * 1.4f, $"{NameOf(p.OwnerClientId)} {trouble}  ·  {distance:0} M", UIKit.Bad, cam);
             }
@@ -482,11 +484,18 @@ public class CombatHud : MonoBehaviour
             _beatAt = now + Mathf.Lerp(0.55f, 0.95f, hp / 0.3f);
             CombatFX.Heartbeat(cam.transform.position, Mathf.Lerp(0.8f, 0.4f, hp / 0.3f));
         }
-        var friend = _me.HelpTarget;
+        var towed = _me.DragVictim;
+        var friend = towed != null ? towed : _me.HelpTarget;
         if (_help.gameObject.activeSelf != (friend != null)) _help.gameObject.SetActive(friend != null);
         if (friend != null)
         {
-            _helpText.text = $"HOLD {(_input.LookFromGamepad ? "Y" : "E")}  ·  GET {NameOf(friend.OwnerClientId)} UP";
+            bool y = _input.LookFromGamepad;
+            string who = NameOf(friend.OwnerClientId), wake = $"HOLD {(y ? "Y" : "E")}  ·  GET {who} UP", drag = $"HOLD {(y ? "X" : "R")}  ·  DRAG";
+            if (CoreMode.On && night != null && night.CurrentPhase == NightPhase.Run && night.Worth(friend) is > 0 and var haul) who += $" (${haul})";
+            _helpText.text = towed != null ? $"DRAGGING {who}{(towed.OutCold ? "" : $"     {wake}")}"
+                : !friend.OutCold ? _me.Armed ? wake : $"{wake}     {drag}"
+                : $"{who} IS OUT COLD     {(_me.Armed ? "PUT YOUR WEAPON AWAY TO DRAG" : drag)}";
+            if (_helpBar.root.gameObject.activeSelf == friend.OutCold) _helpBar.root.gameObject.SetActive(!friend.OutCold);
             _helpBar.Snap(_me.HelpProgress);
         }
 
@@ -530,10 +539,11 @@ public class CombatHud : MonoBehaviour
         if (threatened && _hintLeft > 0f) _hintLeft -= dt;
         bool pad = _input.LookFromGamepad;
         _hintText.text = pad ? "LT / RT + WHIP VIEW  PUNCH     LB  BLOCK     B  HEAVY     X  GRAB     RB  DODGE" : "LMB / RMB + WHIP VIEW  PUNCH     Q  BLOCK     F  HEAVY     R  GRAB     CTRL  DODGE";
+        if (CoreMode.On) _hintText.text = pad ? "LT / RT  PUNCH     B  SHOVE     X  GRAB     RB  DODGE" : "LMB / RMB  PUNCH     F  SHOVE     R  GRAB     CTRL  DODGE";
         var opening = _combat.Opening;
         bool teach = threatened && opening != PlayerCombat.Move.None && _learned[(int)opening] < 2;
         if (teach) _hintText.text = opening == PlayerCombat.Move.Superman ? "PUNCH + WHIP DOWN     SUPERMAN PUNCH" : $"PUNCH + WHIP NOW     {MoveName(opening)}";
-        else if (threatened && !_me.Grappling && _me.Controller.IntendedSpeed > 4.5f && _learned[(int)PlayerCombat.Move.Slide] < 2)
+        else if (!CoreMode.On && threatened && !_me.Grappling && _me.Controller.IntendedSpeed > 4.5f && _learned[(int)PlayerCombat.Move.Slide] < 2)
         {
             teach = true;
             _hintText.text = pad ? "RB WHILE SPRINTING     SLIDE KICK" : "CTRL WHILE SPRINTING     SLIDE KICK";
@@ -547,8 +557,16 @@ public class CombatHud : MonoBehaviour
         _wasOut = _me.KnockedOut;
         Fade(_koGroup, _me.KnockedOut, dt, 5f);
         if (_me.KnockedOut)
-            _koText.text = $"KNOCKED OUT\n<size=44><color=#BDB2D6>back up in {Mathf.Max(1, Mathf.CeilToInt(_me.KnockoutLength - (now - _koAt)))}{(_me.KnockoutLength > NetworkPlayer.KnockoutSeconds ? ", sooner if a friend helps" : "")}</color></size>" +
+        {
+            var by = _me.DraggedBy;
+            int left = Mathf.Max(1, Mathf.CeilToInt(_me.KnockoutLength - (now - _koAt)));
+            string what = _me.CanComeTo ? $"{(_input.LookFromGamepad ? "A" : "SPACE")} to get up, or enjoy the ride"
+                : by != null ? $"{NameOf(by.OwnerClientId)} is dragging you"
+                : _me.OutCold ? $"back up in {left}, unless a friend drags you home"
+                : $"back up in {left}{(_me.KnockoutLength > NetworkPlayer.KnockoutSeconds ? ", sooner if a friend helps" : "")}";
+            _koText.text = $"{(_me.OutCold ? "OUT COLD" : "KNOCKED OUT")}\n<size=44><color=#BDB2D6>{what}</color></size>" +
                 (_pocketNote.Length > 0 ? $"\n<size=40><color=#FFC247>{_pocketNote}</color></size>" : "");
+        }
     }
 
     static void Fade(CanvasGroup g, bool on, float dt, float speed) => g.alpha = Mathf.MoveTowards(g.alpha, on ? 1f : 0f, dt * speed);
@@ -580,7 +598,7 @@ public class CombatHud : MonoBehaviour
             if ((np.transform.position - _me.transform.position).sqrMagnitude > 400f) continue;
             var plate = Claim(np);
             if (plate == null) break;
-            plate.name.text = np.KnockedOut ? "KNOCKED OUT" : "";
+            plate.name.text = np.OutCold ? "OUT COLD" : np.KnockedOut ? "KNOCKED OUT" : "";
             plate.name.color = UIKit.Text;
             plate.health.fill.color = UIKit.Good;
             plate.health.Set(np.Health / NetworkPlayer.MaxHealth, dt);

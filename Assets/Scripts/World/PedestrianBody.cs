@@ -348,6 +348,7 @@ public partial class PedestrianBody : MonoBehaviour
     Animator _anim;
     CapsuleCollider _col;
     CharacterRagdoll _rag;
+    const float GetUpSeconds = 1.3f;
     PedestrianIK _ik;
     float _t, _downTime, _staggerDur, _hold, _delay;
     Vector3 _from, _to, _source;
@@ -491,7 +492,7 @@ public partial class PedestrianBody : MonoBehaviour
                 _downTime = duration;
                 if (_col != null) _col.enabled = false;
                 _limp = false;
-                if (_limpCount < MaxLimp && Ragdoll() != null)
+                if (Ragdoll() != null && _limpCount < MaxLimp)   // built while still upright, limp or not: it also does the getting up
                 {
                     _rag.Limp(dir * (thrown ? Mathf.Clamp(force * 0.8f, 4f, 8.5f) : Mathf.Clamp(force * 0.62f, 2.6f, 7.5f)), dir);
                     _limp = _rag.Active;
@@ -762,27 +763,27 @@ public partial class PedestrianBody : MonoBehaviour
             {
                 bool settled = !_limp || _rag.HipsVelocity.sqrMagnitude < 0.16f;
                 if (_t < _downTime || (!settled && _t < _downTime + 3f)) break;
-                if (_limp)
+                bool rising = false;
+                if (_rag != null && _rag.enabled)
                 {
-                    // Stand up where the body ended up, facing hips → head (as players do).
-                    Vector3 hips = _rag.HipsPosition, head = _rag.HeadPosition;
-                    Vector3 at = hips;
-                    at.y = Ground(hips, transform.position.y);
-                    transform.position = at;
-                    Vector3 f = Flat(head - hips);
-                    if (f.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(f.normalized);
-                    _rag.GetUp();
-                    _limpCount = Mathf.Max(0, _limpCount - 1);
-                    _limp = false;
+                    // Stand up where the body ended up, from the way it's lying (as players do). Pose first: the root moves under it.
+                    Vector3 at = _rag.HipsPosition, f = Flat(_rag.StandDirection);
+                    at.y = Ground(at, transform.position.y);
+                    _rag.GetUp(GetUpSeconds, Personality == PedPersonality.Drunk ? 0.5f : 0.15f);
+                    rising = _rag.Rising;
+                    if (rising || _limp) transform.position = at;
+                    if ((rising || _limp) && f.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(f.normalized);
                 }
-                if (_anim != null) _anim.CrossFade("GetUp", 0.2f, 0, 1f);   // the clip runs backwards from its end
+                if (_limp) { _limpCount = Mathf.Max(0, _limpCount - 1); _limp = false; }
+                if (_anim != null && rising) { SetSpeed(0f); _anim.CrossFadeInFixedTime("Locomotion", 0.1f); }
+                else if (_anim != null) _anim.CrossFade("GetUp", 0.2f, 0, 1f);   // the clip runs backwards from its end
                 Current = State.GettingUp;
                 _t = 0f;
                 break;
             }
             case State.GettingUp:
-                if (_t < 1.3f) break;
-                if (_anim != null) _anim.CrossFadeInFixedTime("Locomotion", 0.25f);
+                if (_t < GetUpSeconds) break;
+                if (_anim != null && !_anim.GetCurrentAnimatorStateInfo(0).IsName("Locomotion")) _anim.CrossFadeInFixedTime("Locomotion", 0.25f);
                 if (_col != null) _col.enabled = true;
                 FollowUp(knocked: true);
                 break;

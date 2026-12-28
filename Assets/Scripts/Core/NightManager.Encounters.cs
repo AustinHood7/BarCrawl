@@ -113,8 +113,10 @@ public partial class NightManager
             for (int i=0;i<sites.Count;i++)
             {
                 var site=sites[i];
+                var kind=site.kind>=0 ? (StreetKind)site.kind : RouteKind(Night.Seed,i);
+                if (Core && !CoreMode.Has(kind)) continue;
                 _encounters.Add(new StreetStop { Seed=Night.Seed, Tier=ChaosLevel, Position=site.position, Facing=site.facing,
-                    Kind=site.kind>=0 ? (StreetKind)site.kind : RouteKind(Night.Seed,i), Offer=((i^Night.Seed)&1)==0 ? Mixer.SparkDust : Mixer.Jellybeans });
+                    Kind=kind, Offer=((i^Night.Seed)&1)==0 ? Mixer.SparkDust : Mixer.Jellybeans });
             }
         }
         if (CurrentPhase!=NightPhase.Run || ClockMinutes>=SunriseMinutes)

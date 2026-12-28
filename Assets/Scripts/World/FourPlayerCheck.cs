@@ -413,7 +413,7 @@ public class FourPlayerCheck : MonoBehaviour
                 hurt |= Mathf.Approximately(other.Health, 80f);
                 cover |= other.BothFistsUp;
                 fist |= other.FistUp && !other.BothFistsUp;
-                if (other.transform.position.x > 5f && !swung)
+                if (other.transform.position.x > 5f && other.transform.position.y > 290f && !swung)
                 {
                     Pin();
                     bruised |= npc.ShownHealth < 0.99f;
@@ -423,7 +423,8 @@ public class FourPlayerCheck : MonoBehaviour
                 grabbed |= NetworkPlayer.HolderOf(me.transform) == other;
                 thrown |= grabbed && combat.LastTakenImpulse > 6f;
                 slid |= other.Controller.SlideKicking;
-                if (other.transform.position.x > 9f && !kicked) PinSecond();
+                // Only once the guest is up here: placed early, this one joins the first fight as a friend.
+                if (other.transform.position.x > 9f && other.transform.position.y > 290f && !kicked) PinSecond();
                 out_ |= other.KnockedOut;
                 down |= other.KnockedOut && other.Controller.IsFallen;
                 awake |= out_ && !other.KnockedOut && !other.Controller.IsFallen && Mathf.Approximately(other.Health, NetworkPlayer.WakeHealth);
@@ -608,6 +609,335 @@ public class FourPlayerCheck : MonoBehaviour
         }
     }
 
+    // Host and one guest (-drag). The guest is knocked out three times: helped up the first time, out cold after that.
+    // The host drags them over a kerb sober and blackout drunk, they get up by themselves, and at last go in at home.
+    // Without -nographics the host saves Logs/drag_*.png. With -core the host waits for the guest and switches Core Mode on:
+    // the target counts both, a body pays what its owner would have earned walking in, and the target drops when they leave.
+    IEnumerator DragCheck(bool host, NetworkManager nm)
+    {
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        bool core = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-core") >= 0;
+        if (host)
+        {
+            if (core)
+            {
+                while (NetworkPlayer.All.Count < 2) yield return null;
+                yield return new WaitForSecondsRealtime(1f);
+                int was = night.Night.Seed;
+                night.SetCoreMode(true);
+                while (night.Night.Seed == was || night.City.Seed != night.Night.Seed) yield return null;
+                yield return new WaitForSecondsRealtime(1f);
+            }
+            // -seed N walks the same streets again.
+            var args = System.Environment.GetCommandLineArgs();
+            int s = System.Array.IndexOf(args, "-seed");
+            if (s >= 0)
+            {
+                var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(night);
+                var n = night.Night; n.Seed = int.Parse(args[s + 1]); n.Theme = int.Parse(args[s + 2]); state.Value = n;
+                while (night.City.Seed != n.Seed) yield return null;
+                yield return new WaitForSecondsRealtime(1f);
+            }
+            while (!night.Planned) yield return null;
+            night.StartRun();
+        }
+        while (night.CurrentPhase != NightPhase.Run || NetworkPlayer.All.Count < 2 || !CityNavMesh.Ready) yield return null;
+        int bothGoal = night.MoneyGoal;
+        bool agreed = CoreMode.On == core && (!core || night.Crew == 2 && bothGoal == 2 * NightManager.Target(night.Night.Quota));
+        Debug.Log($"DragCheck {(agreed ? "ok  " : "FAIL")} core={CoreMode.On} crew={night.Crew} target=${bothGoal} menu={string.Join(",", BarConcept.At(night.Night.Seed, 0).Menu)}");
+        void Slab(Vector3 at, Vector3 size)
+        {
+            var c = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            c.transform.position = at; c.transform.localScale = size;
+            foreach (var r in FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+                if (r.sharedMaterial && r.sharedMaterial.shader.name == "Universal Render Pipeline/Lit" && r.gameObject != c) { c.GetComponent<MeshRenderer>().sharedMaterial = r.sharedMaterial; break; }
+        }
+        Slab(new Vector3(0f, 299.5f, 0f), new Vector3(120f, 1f, 120f));
+        Slab(new Vector3(0f, 300.075f, 8f), new Vector3(120f, .15f, 6f));   // a pavement across the way
+        void Place(Vector3 at, float yaw)
+        {
+            var turn = Quaternion.Euler(0f, yaw, 0f);
+            me.Controller.Teleport(at, turn);
+            me.GetComponent<Unity.Netcode.Components.NetworkTransform>().Teleport(at, turn, me.transform.localScale);
+        }
+        var input = me.GetComponent<PlayerInputReader>();
+        var drunk = me.GetComponent<DrunkPhysics>();
+        void Walk(Vector3 way)
+        {
+            var yaw = me.Controller.CameraRig ? me.Controller.CameraRig.YawRotation : me.transform.rotation;
+            var v = Quaternion.Inverse(yaw) * way;
+            input.MoveOverride = new Vector2(v.x, v.z);
+        }
+        yield return new WaitForSecondsRealtime(3f);
+        Place(new Vector3(host ? 1.2f : 0f, 301.03f, 0f), 0f);
+        drunk.SetSobriety(1f);
+        yield return new WaitForSecondsRealtime(1f);
+        var home = FindFirstObjectByType<RunFinishTrigger>();
+        Vector3 door = home.transform.TransformPoint(home.GetComponent<SphereCollider>().center), start = door;
+        float edge = home.GetComponent<SphereCollider>().radius * home.transform.lossyScale.x;
+        for (int a = 0; a < 360; a += 15)   // the same open spot on both machines
+        {
+            Vector3 dir = Quaternion.Euler(0f, a, 0f) * Vector3.forward, at = door + dir * (edge + 3.5f) + Vector3.down;
+            if (!CityNavMesh.Sample(at, .5f, out var ground)) continue;
+            Vector3 zone = new Vector3(door.x, ground.y + .75f, door.z) + dir * (edge * .7f);
+            // Both ways: a sweep that starts inside a house passes out through its walls.
+            Vector3 from = ground + Vector3.up * .75f, inner = new Vector3(door.x, from.y, door.z);
+            if (Physics.SphereCast(from, .4f, -dir, out _, Vector3.Distance(from, zone), Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            if (Physics.Linecast(inner, from, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) continue;
+            start = ground; break;
+        }
+        Debug.Log($"DragCheck home={door} edge={edge:0.0} start={start}");
+        float limit = Time.realtimeSinceStartup + 95f;
+        if (host)
+        {
+            var guest = NetworkPlayer.All.Find(p => !p.IsOwner);
+            var rag = guest.GetComponentInChildren<CharacterRagdoll>();
+            bool ok = agreed;
+            void Expect(bool good, string what) { ok &= good; Debug.Log($"DragCheck {(good ? "ok  " : "FAIL")} {what}"); }
+            Camera eye = null; RenderTexture rt = null;
+            var view = FindFirstObjectByType<ThirdPersonCamera>();
+            void Shot(string name, Vector3 from, bool eyes = false)
+            {
+                if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return;
+                if (!eye) { eye = new GameObject("eye").AddComponent<Camera>(); eye.enabled = false; rt = new RenderTexture(1100, 700, 24); eye.targetTexture = rt; eye.fieldOfView = 50f; var l = new GameObject("sun").AddComponent<Light>(); l.type = LightType.Directional; l.intensity = 1.2f; l.transform.rotation = Quaternion.Euler(50f, 30f, 0f); }
+                Vector3 mid = (me.transform.position + rag.HipsPosition) * .5f;
+                eye.transform.position = mid + from; eye.transform.LookAt(mid + Vector3.down * .3f);
+                eye.fieldOfView = eyes ? 75f : 50f;
+                if (eyes) eye.transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
+                eye.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0); tex.Apply();
+                RenderTexture.active = null;
+                System.IO.File.WriteAllBytes($"Logs/drag_{name}.png", tex.EncodeToPNG());
+                Destroy(tex);
+            }
+            foreach (var a in FindObjectsByType<Animator>(FindObjectsSortMode.None)) a.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            IEnumerator Until(System.Func<bool> done, float most) { float end = Time.realtimeSinceStartup + most; while (!done() && Time.realtimeSinceStartup < end) yield return null; }
+
+            // Down once: a friend can shake you awake.
+            yield return Until(() => guest.KnockedOut, 15f);
+            yield return new WaitForSecondsRealtime(1f);
+            bool first = guest.KnockedOut && !guest.OutCold;
+            Place(guest.transform.position + Vector3.right * 1.2f, 270f);
+            input.InteractOverride = true;
+            yield return Until(() => !guest.KnockedOut, 4f);
+            input.InteractOverride = false;
+            Expect(first && !guest.KnockedOut, $"first knockout: helped up {!guest.KnockedOut}");
+            {
+                // How it looks from here: worked up off the floor in one piece, no snaps, and standing where they are.
+                var body = guest.GetComponentInChildren<Animator>();
+                body.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+                var parts = new[] { HumanBodyBones.Hips, HumanBodyBones.Head, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot };
+                var last = new Vector3[parts.Length];
+                float fast = 0f, low = 9f, sees = 0f, until = Time.realtimeSinceStartup + 8f;
+                bool primed = false;
+                while (guest.Controller.IsFallen && Time.realtimeSinceStartup < until)
+                {
+                    yield return new WaitForEndOfFrame();
+                    if (!rag.Rising) { primed = false; continue; }
+                    sees += Time.deltaTime;
+                    for (int i = 0; i < parts.Length; i++)
+                    {
+                        Vector3 p = body.GetBoneTransform(parts[i]).position;
+                        if (primed) fast = Mathf.Max(fast, (p - last[i]).magnitude / Mathf.Max(Time.deltaTime, 1f / 60f));
+                        last[i] = p;
+                    }
+                    low = Mathf.Min(low, last[0].y - 300f);
+                    primed = true;
+                }
+                yield return new WaitForSecondsRealtime(.35f);
+                float tall = body.GetBoneTransform(HumanBodyBones.Head).position.y - 300f;
+                float apart = Vector3.ProjectOnPlane(body.GetBoneTransform(HumanBodyBones.Hips).position - guest.transform.position, Vector3.up).magnitude;
+                Expect(sees > 1f && low < .4f && fast < 8f && tall > 1.1f && apart < .35f,
+                    $"their get-up seen from here: {sees:0.0} s, from {low:0.00} m, fastest {fast:0.0} m/s, head {tall:0.00} m, {apart:0.00} m off their root");
+            }
+
+            // Down again: out cold. Nobody wakes you, but they can take you along.
+            yield return Until(() => guest.KnockedOut, 15f);
+            float since = Time.realtimeSinceStartup;
+            yield return new WaitForSecondsRealtime(1.2f);
+            Place(new Vector3(guest.transform.position.x + 1.1f, 301.03f, guest.transform.position.z), 0f);
+            yield return new WaitForSecondsRealtime(.3f);
+            input.InteractOverride = true;
+            yield return new WaitForSecondsRealtime(2f);
+            input.InteractOverride = false;
+            Expect(guest.OutCold, "second knockout: out cold, shaking them does nothing");
+            foreach (float sobriety in new[] { 1f, 0f })
+            {
+                drunk.SetSobriety(sobriety);
+                if (view) view.FirstPerson = false;
+                Vector3 from = guest.transform.position;
+                input.GrabOverride = true;
+                yield return Until(() => me.Dragging, 1.5f);
+                bool got = me.Dragging;
+                float apart = 0f, astray = 0f, reach = 0f, top = 0f, hitch = 0f; int drops = 0; bool held = got;
+                for (float t = 0f, shot = 1.6f; t < 6.5f; t += Time.deltaTime)
+                {
+                    Walk(sobriety > 0f ? Vector3.forward : Vector3.back);
+                    if (held && !me.Dragging) { drops++; input.GrabOverride = false; yield return null; input.GrabOverride = true; }
+                    held = me.Dragging; hitch = Mathf.Max(hitch, Time.unscaledDeltaTime);
+                    if (t > 1f) { float off = Vector3.ProjectOnPlane(rag.HipsPosition - guest.transform.position, Vector3.up).magnitude; apart = Mathf.Max(apart, off); if (off > 1.2f) astray += Time.deltaTime; top = Mathf.Max(top, me.Controller.Velocity.magnitude); }
+                    if (me.DragPoint is Vector3 limb) reach = Mathf.Max(reach, Vector3.Distance(limb, me.transform.position));
+                    if (t > shot) { Shot($"{(sobriety > 0f ? "sober" : "wasted")}_{shot:0}", new Vector3(3.4f, 1.6f, sobriety > 0f ? .6f : -.6f), shot > 4f); shot += 1.7f; if (shot > 4f && view) view.FirstPerson = true; }
+                    yield return null;
+                }
+                input.MoveOverride = Vector2.zero;
+                float moved = Vector3.ProjectOnPlane(guest.transform.position - from, Vector3.up).magnitude;
+                Expect(got && moved > (sobriety > 0f ? 6f : 3.5f) && apart < 2.2f && astray < 1f && guest.KnockedOut,
+                    $"dragged {(sobriety > 0f ? "sober" : "blackout drunk")}: {moved:0.0} m in 6.5 s, top {top:0.0} m/s, let go {drops}x, my copy of the body up to {apart:0.0} m off ({astray:0.0} s past 1.2 m), arm {reach:0.0} m, longest frame {hitch * 1000f:0} ms");
+                input.GrabOverride = false;
+                yield return new WaitForSecondsRealtime(.4f);
+                Expect(!me.Dragging && me.Controller.Burden > .99f, "let go");
+            }
+            drunk.SetSobriety(1f);
+            Place(new Vector3(guest.transform.position.x + 1.1f, 301.03f, guest.transform.position.z), 0f);
+            yield return new WaitForSecondsRealtime(.3f);
+            input.GrabOverride = true;
+            yield return Until(() => Time.realtimeSinceStartup > since + NetworkPlayer.ColdSeconds - .6f, 30f);
+            bool under = guest.KnockedOut && me.Dragging;
+            yield return Until(() => !guest.KnockedOut, 6f);   // the guest presses jump once they may
+            float outFor = Time.realtimeSinceStartup - since;
+            yield return new WaitForSecondsRealtime(.4f);
+            Expect(under && !guest.KnockedOut && !me.Dragging && outFor > NetworkPlayer.ColdSeconds - 1f, $"got up by themselves after {outFor:0} s, in tow until then {under}");
+            input.GrabOverride = false;
+
+            // In at the front door, unconscious.
+            yield return Until(() => guest.KnockedOut && (guest.transform.position - start).sqrMagnitude < 25f, 15f);
+            var ledger = (NetworkList<NightManager.DrinkRecord>)typeof(NightManager).GetField("_drinks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(night);
+            ledger.Add(new NightManager.DrinkRecord { Client = guest.OwnerClientId, Bar = 900, Reward = 100 });
+            yield return new WaitForSecondsRealtime(1.3f);
+            Vector3 outward = Vector3.ProjectOnPlane(start - door, Vector3.up).normalized;
+            Place(guest.transform.position - outward * 1.1f, Quaternion.LookRotation(-outward).eulerAngles.y);
+            int bank = guest.Bank, tier = core ? Sloshed.Tier(guest.Controller.Drunkness.Drunk) : 0, due = Sloshed.Pay(100, tier);
+            if (core) Expect(tier > 0 && night.Worth(guest) == due, $"the body is worth ${night.Worth(guest)} ({Sloshed.Name(tier)})");
+            yield return new WaitForSecondsRealtime(.3f);
+            input.GrabOverride = true;
+            float began = Time.realtimeSinceStartup; bool shotDoor = false;
+            float said = 0f;
+            while (!night.IsHome(guest.OwnerClientId) && Time.realtimeSinceStartup < began + 14f)
+            {
+                if (Time.realtimeSinceStartup > said) { said = Time.realtimeSinceStartup + 1f; Debug.Log($"DragCheck host step seed={night.Night.Seed} theme={night.Night.Theme} me={me.transform.position} root={guest.transform.position} hips={rag.HipsPosition} head={rag.HeadPosition} limp={rag.Active} hand={me.DragPoint} burden={me.Controller.Burden:0.00} v={me.Controller.Velocity.magnitude:0.0}");
+                    if (said < began + 1.5f || me.Controller.Burden < .3f)
+                        foreach (var c in Physics.OverlapBox(guest.transform.position + Vector3.down * .5f, new Vector3(1.5f, .8f, 1.8f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
+                            if (!c.attachedRigidbody) Debug.Log($"DragCheck host near {c.name} ({c.GetType().Name}, in {(c.transform.parent ? c.transform.parent.name : "")}) {c.bounds.min}..{c.bounds.max}"); }
+                Vector3 to = Vector3.ProjectOnPlane(door - me.transform.position, Vector3.up);
+                Walk(to.magnitude > .5f ? to.normalized : -outward);
+                if (!shotDoor && Time.realtimeSinceStartup > began + 1.5f) { shotDoor = true; Shot("home", outward * 3f + Vector3.up * 2f + Vector3.Cross(outward, Vector3.up) * 2.5f); }
+                yield return null;
+            }
+            input.MoveOverride = Vector2.zero; input.GrabOverride = false;
+            yield return new WaitForSecondsRealtime(.3f);
+            Expect(night.IsHome(guest.OwnerClientId) && guest.HauledHome && guest.HomeTier == tier && guest.Bank - bank == due,
+                $"dragged home in {Time.realtimeSinceStartup - began:0.0} s: home {night.IsHome(guest.OwnerClientId)}, hauled {guest.HauledHome}, paid ${guest.Bank - bank} of $100");
+            limit = Time.realtimeSinceStartup + 12f;
+            while (NetworkPlayer.All.Count > 1 && Time.realtimeSinceStartup < limit) yield return null;
+            if (core)
+            {
+                yield return new WaitForSecondsRealtime(.3f);
+                Expect(night.CurrentPhase != NightPhase.Run || night.Crew == 1 && night.MoneyGoal == bothGoal / 2, $"they left: crew {night.Crew}, target ${night.MoneyGoal}, {night.CurrentPhase}");
+            }
+            Debug.Log($"DragCheck host pass={ok}");
+            Application.Quit(ok ? 0 : 1);
+        }
+        else
+        {
+            var other = NetworkPlayer.All.Find(p => !p.IsOwner);
+            bool towed = false, stuck = false; float off = 0f, hitch = 0f;
+            var rag = me.GetComponentInChildren<CharacterRagdoll>();
+            void Out() { me.TakeDamage(60f); me.TakeDamage(60f); }
+            yield return new WaitForSecondsRealtime(2f);
+            Out();
+            while (!me.KnockedOut && Time.realtimeSinceStartup < limit) yield return null;
+            while ((me.KnockedOut || me.Controller.IsFallen) && Time.realtimeSinceStartup < limit) yield return null;
+            yield return new WaitForSecondsRealtime(.5f);
+            Out();
+            while (!me.KnockedOut && Time.realtimeSinceStartup < limit) yield return null;
+            while (me.KnockedOut && Time.realtimeSinceStartup < limit)
+            {
+                towed |= other.Dragging && other.DragVictim == me && me.DraggedBy == other && rag.Towed;
+                if (towed) hitch = Mathf.Max(hitch, Time.unscaledDeltaTime);
+                stuck |= !me.Controller.IsFallen || me.Controller.IsGettingUp;
+                off = Mathf.Max(off, Vector3.ProjectOnPlane(rag.HipsPosition - me.transform.position, Vector3.up).magnitude);
+                if (me.CanComeTo) input.JumpOverride = true;
+                yield return null;
+            }
+            float woke = Time.realtimeSinceStartup;
+            while (me.Controller.IsFallen && Time.realtimeSinceStartup < limit) yield return null;
+            float up = Time.realtimeSinceStartup - woke;
+            yield return new WaitForSecondsRealtime(.5f);
+            Place(start + Vector3.up * 1.03f, 0f);
+            yield return new WaitForSecondsRealtime(.6f);
+            drunk.SetSobriety(.2f);   // walking in like this would have paid double
+            Out();
+            float said = 0f;
+            while (!night.IsHome(me.OwnerClientId) && Time.realtimeSinceStartup < limit)
+            {
+                if (Time.realtimeSinceStartup > said) { said = Time.realtimeSinceStartup + 1f; Debug.Log($"DragCheck guest step root={me.transform.position} hips={rag.HipsPosition} head={rag.HeadPosition} limp={rag.Active} towed={rag.Towed} fallen={me.Controller.IsFallen} rag={me.Controller.FallRagdolls}"); }
+                yield return null;
+            }
+            yield return new WaitForSecondsRealtime(.8f);
+            bool ok = towed && !stuck && off < 1.7f && up < 6f && me.HauledHome && (core ? me.HomeTier > 0 : me.HomeTier == 0) && agreed;
+            Debug.Log($"DragCheck guest pass={ok} towed={towed} gotUpEarly={stuck} bodyOff={off:0.0} upAfter={up:0.0} s hauled={me.HauledHome} tier={me.HomeTier} longestFrame={hitch * 1000f:0} ms");
+            nm.Shutdown();
+            yield return new WaitForSecondsRealtime(.6f);
+            Application.Quit(ok ? 0 : 1);
+        }
+    }
+
+    // Host and two guests (-drag2): both guests drag the host, a limb each. The host waits until both are here.
+    IEnumerator DragTogetherCheck(bool host, NetworkManager nm)
+    {
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        float limit = Time.realtimeSinceStartup + 60f;
+        while (NetworkPlayer.All.Count < 3 && Time.realtimeSinceStartup < limit) yield return null;
+        if (host) night.StartRun();
+        while (night.CurrentPhase != NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(0f, 299.5f, 0f);
+        floor.transform.localScale = new Vector3(120f, 1f, 120f);
+        yield return new WaitForSecondsRealtime(3f);
+        var at = new Vector3(host ? 0f : me.OwnerClientId == 1 ? 1.2f : -1.2f, 301.03f, 0f);
+        me.Controller.Teleport(at, Quaternion.identity);
+        me.GetComponent<Unity.Netcode.Components.NetworkTransform>().Teleport(at, Quaternion.identity, me.transform.localScale);
+        yield return new WaitForSecondsRealtime(1f);
+        var victim = NetworkPlayer.All.Find(p => p.OwnerClientId == NetworkManager.ServerClientId);
+        if (host) { me.TakeDamage(60f); me.TakeDamage(60f); }
+        while (!victim.KnockedOut && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1.3f);
+        var input = me.GetComponent<PlayerInputReader>();
+        Vector3 from = victim.transform.position;
+        int both = 0, clash = 0, frames = 0; bool alive = true; float held = 0f;
+        for (float t = 0f; t < 6.5f; t += Time.deltaTime)
+        {
+            if (!host)
+            {
+                input.GrabOverride = true;
+                var yaw = me.Controller.CameraRig ? me.Controller.CameraRig.YawRotation : me.transform.rotation;
+                var v = Quaternion.Inverse(yaw) * Vector3.forward;
+                input.MoveOverride = t > .8f ? new Vector2(v.x, v.z) : Vector2.zero;
+            }
+            var hold = NetworkPlayer.All.FindAll(p => p.DragVictim == victim);
+            if (hold.Count == 2) { both++; held += Time.deltaTime; }
+            if (both > 0) frames++;   // from when both have hold: the machines start at different moments
+            if (hold.Count == 2 && hold[0].DragPoint is Vector3 a && hold[1].DragPoint is Vector3 b && (a - b).sqrMagnitude < .0001f) clash++;
+            alive &= victim.KnockedOut;
+            yield return null;
+        }
+        input.MoveOverride = Vector2.zero; input.GrabOverride = false;
+        float moved = Vector3.ProjectOnPlane(victim.transform.position - from, Vector3.up).magnitude;
+        bool ok = both > frames * .9f && held > 4f && clash == 0 && alive && moved > held * 1.6f;
+        Debug.Log($"DragTogetherCheck {(host ? "host" : "guest")} pass={ok} both held {100 * both / Mathf.Max(1, frames)}% of the time once on ({held:0.0} s), same limb {clash}x, moved {moved:0.0} m");
+        yield return new WaitForSecondsRealtime(host ? 4f : 1.5f);
+        nm.Shutdown();
+        yield return new WaitForSecondsRealtime(.6f);
+        Application.Quit(ok ? 0 : 1);
+    }
+
     IEnumerator Run(bool host)
     {
         Application.runInBackground = true;
@@ -626,6 +956,16 @@ public class FourPlayerCheck : MonoBehaviour
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-bars")>=0)
         {
             yield return BarsCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-drag2")>=0)
+        {
+            yield return DragTogetherCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-drag")>=0)
+        {
+            yield return DragCheck(host,nm);
             yield break;
         }
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-boxing")>=0)

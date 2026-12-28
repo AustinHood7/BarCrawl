@@ -452,7 +452,7 @@ public class PlayerController : MonoBehaviour
         // Steady walking pace the animation keys its stride tempo off (no lean/drift wobble).
         IntendedSpeed = _currentSpeed * runBonus * Mathf.Clamp01(inputMag) * staggerSpeed;
 
-        Vector3 targetControl = moveDir * (_currentSpeed * runBonus * speedMul * StridePaceMultiplier * ActionSpeedMultiplier
+        Vector3 targetControl = moveDir * (_currentSpeed * runBonus * speedMul * StridePaceMultiplier * ActionSpeedMultiplier * Burden
                                            * staggerSpeed);
 
         float accel = hasInput
@@ -510,6 +510,7 @@ public class PlayerController : MonoBehaviour
         Vector3 targetDrift = _drunk.LeanWorld * (leanDriftSpeed * (1f + wastedDrift * _drunk.Wasted) * Mathf.Max(d, 0.5f * _drunk.Trip) * driftShare
                                                   * Mathf.Lerp(1f, staggerDriftMultiplier * _drunk.StaggerIntensity, _staggerBlend));
         targetDrift *= 1f + .6f * _drunk.Level(Trait.Wobbly) + (_drunk.Combo(Trait.Loose,Trait.Wobbly) ? .25f : 0f);
+        targetDrift *= Mathf.Lerp(0.35f, 1f, Burden);   // dead weight holds your lurches back too
         _driftVel = Vector3.Lerp(_driftVel, targetDrift, 1f - Mathf.Exp(-driftResponse * dt));
 
         // Idle: never let the drift carry you past the radius (only the outward part is removed).
@@ -555,7 +556,7 @@ public class PlayerController : MonoBehaviour
                 basis * (_groundDash || dash ? Vector3.forward : Vector3.back);
             if (_groundDash) _dodgeDirection = _drunk.SwayAim(_dodgeDirection, 20f).normalized;   // drunk: you dash where you sway
             _sliding = !_groundDash && !dash && _drunk.Mix.Move == DrinkMove.IceSlide;
-            _slideKick = !_groundDash && !dash && sprinting && ctrlSpeed > sprintSpeed * .55f &&
+            _slideKick = !CoreMode.On && !_groundDash && !dash && sprinting && ctrlSpeed > sprintSpeed * .55f &&
                 Vector3.Dot(_controlVel / ctrlSpeed, _dodgeDirection) > .6f;
             if (_slideKick) _dodgeDirection = _drunk.SwayAim(_dodgeDirection, 18f).normalized;
             _dodgeRemaining = _sliding ? SlideDuration : _slideKick ? KickDuration : _groundDash ? DashDuration : DodgeDuration;
@@ -794,10 +795,14 @@ public class PlayerController : MonoBehaviour
 
         if (!tumbleOnFall)
         {
-            // Animated fall: face the way we're falling so the fall clip goes the right way.
-            _facingYaw = _facingTarget = Mathf.Atan2(FallDirection.x, FallDirection.z) * Mathf.Rad2Deg;
+            // Animated fall: face the way we're falling so the fall clip goes the right way. A ragdoll goes over
+            // from how it stands: hit in the face, you land on your back.
+            if (!FallRagdolls)
+            {
+                _facingYaw = _facingTarget = Mathf.Atan2(FallDirection.x, FallDirection.z) * Mathf.Rad2Deg;
+                _rb.MoveRotation(Quaternion.Euler(0f, _facingYaw, 0f));
+            }
             _facingVel = 0f;
-            _rb.MoveRotation(Quaternion.Euler(0f, _facingYaw, 0f));
             _controlVel = _driftVel = _lastControlVel = Vector3.zero; RunUp = 0f; _wasIdle = false;
             return;
         }
@@ -826,7 +831,17 @@ public class PlayerController : MonoBehaviour
     Vector3 _stepIn, _stepVel;
 
     /// <summary>Knocked out: no getting up before this many seconds have passed.</summary>
-    internal void StayDown(float seconds) => _stayDownUntil = Time.time + seconds;
+    internal void StayDown(float seconds)
+    {
+        _stayDownUntil = Time.time + seconds;
+        if (!_isFallen || tumbleOnFall) return;
+        // Already on the floor, or halfway up: go limp from there.
+        _isGettingUp = _rolled = false;
+        _fallTimer = _stillTimer = 0f;
+        FallRagdolls = true;
+    }
+    /// <summary>Owner: knocked out. Nothing gets you up until the host says so.</summary>
+    internal bool HeldDown { get; set; }
 
     // ── on the floor in a fight ──
     bool _rolled;
@@ -836,7 +851,7 @@ public class PlayerController : MonoBehaviour
     public bool Rolling => _rolled && Time.time < _rollUntil + 0.15f;
 
     /// <summary>Down, awake and in a fight: Dodge rolls you out from under them and gets you up sooner.</summary>
-    public bool CanRoll => _isFallen && !_isGettingUp && !_rolled && !tumbleOnFall && Time.time >= _stayDownUntil &&
+    public bool CanRoll => _isFallen && !_isGettingUp && !_rolled && !tumbleOnFall && !HeldDown && Time.time >= _stayDownUntil &&
         _fallTimer >= 0.3f + 0.45f * _drunk.Impaired && NetworkPlayer.Local != null && NetworkPlayer.Local.Controller == this && NetworkPlayer.Local.Threatened;
 
     void Roll()
@@ -870,7 +885,8 @@ public class PlayerController : MonoBehaviour
     void FixedUpdateFallen()
     {
         // Out cold: hold the clock that starts the get-up.
-        if (_isGettingUp || Time.time >= _stayDownUntil) _fallTimer += Time.fixedDeltaTime;
+        bool outCold = HeldDown || Time.time < _stayDownUntil;
+        if (_isGettingUp || !outCold) _fallTimer += Time.fixedDeltaTime;
 
         var rag = Ragdoll;
         if (!tumbleOnFall && rag != null && FallRagdolls)
@@ -882,20 +898,20 @@ public class PlayerController : MonoBehaviour
                 Vector3 to = rag.HipsPosition - _rb.position; to.y = 0f;
                 Vector3 v = _rb.linearVelocity;
                 Vector3 h = Vector3.ClampMagnitude(to * 8f, 10f);
+                // Dragged round a corner or over a kerb the upright capsule got stuck on: put it back over the body.
+                if (outCold && to.magnitude > 1.6f && Physics.Raycast(rag.HipsPosition + Vector3.up * 0.4f, Vector3.down, out var under, 3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                {
+                    _rb.position = under.point + Vector3.up * (_capsule.height * 0.5f - _capsule.center.y + 0.03f);
+                    h = Vector3.zero;
+                }
                 _rb.linearVelocity = new Vector3(h.x, v.y, h.z);
                 _stillTimer = rag.HipsVelocity.magnitude < 0.35f ? _stillTimer + Time.fixedDeltaTime : 0f;
                 float minDown = Mathf.Lerp(ragdollMinDownTime, ragdollMinDownTimeWasted, Mathf.InverseLerp(0.4f, 1f, Drunk));
-                if (RolledOut || (_stillTimer >= ragdollStillTime && _fallTimer >= minDown) || _fallTimer >= minDown + 3f)
+                if (!outCold && (RolledOut || (_stillTimer >= ragdollStillTime && _fallTimer >= minDown) || _fallTimer >= minDown + 3f))
                 {
                     // Keep the collision-resolved capsule position. Snapping to the hips can put
                     // the capsule inside a wall and eject it on the far side during get-up.
-                    Vector3 p = rag.HipsPosition;
-                    Vector3 along = rag.HeadPosition - p; along.y = 0f;
-                    if (along.sqrMagnitude > 0.01f)
-                    {
-                        _facingYaw = _facingTarget = Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg;
-                        _rb.rotation = Quaternion.Euler(0f, _facingYaw, 0f);
-                    }
+                    _lying = rag.HipsPosition; _turned = false;
                     _rb.linearVelocity = new Vector3(0f, v.y, 0f);
                     _isGettingUp = true; _fallTimer = 0f; _stillTimer = 0f;
                 }
@@ -904,7 +920,8 @@ public class PlayerController : MonoBehaviour
             {
                 Vector3 v = _rb.linearVelocity;
                 _rb.linearVelocity = new Vector3(0f, v.y, 0f);
-                if (_fallTimer >= getUpDuration) FinishGetUp();
+                FaceWayUp(rag);
+                if (_fallTimer >= GetUpTime) FinishGetUp();
             }
             return;
         }
@@ -918,11 +935,24 @@ public class PlayerController : MonoBehaviour
 
             if (!_isGettingUp)
             {
-                if (RolledOut || _fallTimer >= ragdollSettleTime) { _isGettingUp = true; _fallTimer = 0f; }
+                if (!outCold && (RolledOut || _fallTimer >= ragdollSettleTime))
+                {
+                    _isGettingUp = true; _fallTimer = 0f;
+                    _turned = false;
+                    if (rag != null) _lying = rag.HipsPosition;
+                }
             }
-            else if (_fallTimer >= getUpDuration)
+            else
             {
-                FinishGetUp();
+                // The fall clip left the body lying away from the root: stand up over there, not back here.
+                if (rag != null)
+                {
+                    Vector3 to = _lying - _rb.position; to.y = 0f;
+                    Vector3 go = Vector3.ClampMagnitude(to * 6f, 3f);
+                    _rb.linearVelocity = new Vector3(go.x, v.y, go.z);
+                    FaceWayUp(rag);
+                }
+                if (_fallTimer >= GetUpTime) FinishGetUp();
             }
             return;
         }
@@ -942,6 +972,21 @@ public class PlayerController : MonoBehaviour
             Quaternion.Euler(0f, _getUpStartRot.eulerAngles.y, 0f), smooth));
 
         if (progress >= 1f) FinishGetUp();
+    }
+
+    Vector3 _lying;
+    bool _turned;
+
+    // Face down you stand up facing past your head, from your back facing past your feet. Only once the ragdoll has
+    // taken the body over: before that, turning the root would swing the body on the floor round with it.
+    void FaceWayUp(CharacterRagdoll rag)
+    {
+        if (_turned || !rag.Rising) return;
+        _turned = true;
+        Vector3 way = rag.RiseDirection;
+        _facingYaw = _facingTarget = Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg;
+        _facingVel = 0f;
+        _rb.rotation = Quaternion.Euler(0f, _facingYaw, 0f);
     }
 
     void BeginGetUp()
@@ -1183,7 +1228,7 @@ public class PlayerController : MonoBehaviour
         DashPhase = fallen ? 0 : dashPhase;
         SlidePhase = fallen ? 0 : slidePhase;
         _dodgeDirection = direction;
-        if (fallen && !_isFallen) FallRagdolls = ragdoll;
+        if (fallen) FallRagdolls = ragdoll;   // a knockout can turn a clip fall limp
         _isFallen = fallen;
         _isGettingUp = gettingUp;
         IntendedSpeed = intendedSpeed;
@@ -1201,6 +1246,8 @@ public class PlayerController : MonoBehaviour
 
     /// <summary>Set by actions (punching) to slow you down while they play.</summary>
     public float ActionSpeedMultiplier { get; set; } = 1f;
+    /// <summary>What dragging somebody leaves of your speed (1 = nothing in tow).</summary>
+    public float Burden { get; set; } = 1f;
 
     /// <summary>Rough time in the air for a full jump, for matching the jump animation.</summary>
     public float ExpectedAirTime
@@ -1248,7 +1295,10 @@ public class PlayerController : MonoBehaviour
     public bool FallRagdolls { get; private set; }
     public float WalkSpeed => walkSpeed;
     public float SprintSpeed => sprintSpeed;
-    public float GetUpDuration => getUpDuration;
+    /// <summary>Seconds from the floor to standing: quick sober, two tries when wasted. The same on every machine.</summary>
+    public float GetUpTime => getUpDuration * Mathf.Lerp(1f, 1.6f, _drunk.Impaired);
+    /// <summary>Owner: 0..1 through getting up (0 while lying there).</summary>
+    public float GetUpProgress => _isGettingUp ? Mathf.Clamp01(_fallTimer / GetUpTime) : 0f;
     public bool IsGrounded => _isGrounded;
     public DrunkPhysics Drunkness => _drunk;
     /// <summary>0 at walk speed, 1 at full sprint.</summary>

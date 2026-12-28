@@ -24,6 +24,9 @@ public class HudView : MonoBehaviour
         public int night, quota, barsInTown;
         public string city, tagline, lastCall, sunrise, meetingBar;
         public bool isHost, cursorLocked;
+        /// <summary>Tonight's target in dollars (0 = the plain one for this quota). Core Mode: see CoreMode.</summary>
+        public int goal, crewSize;
+        public bool core, canSwitch;
     }
 
     public struct RunData
@@ -32,7 +35,8 @@ public class HudView : MonoBehaviour
         public float drunk;
         public bool home, trackHome;
         public string city, clock, next, chaosName;
-        public int chaos, chaosLevel;
+        public int chaos, chaosLevel, goal;
+        public bool core;
         public bool lastCallPassed;
         /// <summary>Run progress 0..1 (start → sunrise) and where last call falls on that line.</summary>
         public float progress, lastCallMark;
@@ -49,14 +53,18 @@ public class HudView : MonoBehaviour
         public int night, bars, quota, playersHome, secured, carried, lifetime, bonus;
         /// <summary>How sloshed you got home (Sloshed.Tier; -1 = you didn't) and the powers you keep.</summary>
         public int tier;
+        public bool hauled;   // dragged in by a friend
         public string kept;
         public bool client, banked;
         public string city, title, button;
-        public bool met;
+        public bool met, core, over;
+        public int goal;
         public ResultRow[] rows; // null for clients (only the host knows everyone)
     }
 
-    public event Action DifferentCity, NewLayout, StartRun, ToggleRoute, CycleMixer, ResultsButton;
+    static int Goal(int goal, int quota) => goal > 0 ? goal : NightManager.Target(quota);
+
+    public event Action SwitchCore, DifferentCity, NewLayout, StartRun, ToggleRoute, CycleMixer, ResultsButton;
     public event Action<int> BuyClicked;
 
     // ─────────────────────────── animation ───────────────────────────
@@ -157,7 +165,7 @@ public class HudView : MonoBehaviour
     // Briefing
     TextMeshProUGUI _bNight, _bCity, _bTagline, _bMeet, _bHostNote;
     readonly TextMeshProUGUI[] _bStat = new TextMeshProUGUI[4];
-    UIKit.ButtonRefs _bDifferent, _bLayout, _bStart, _locker;
+    UIKit.ButtonRefs _bDifferent, _bLayout, _bStart, _locker, _bCore;
     TextMeshProUGUI _ammo;
     int _shownReserve;
     TextMeshProUGUI _hintMouse;
@@ -265,6 +273,9 @@ public class HudView : MonoBehaviour
 
         _locker = UIKit.MakeButton(card,"Locker","",UIKit.ButtonStyle.Secondary,() => NetworkPlayer.Local?.CycleLoadout(),25f);
         _locker.root.At(UIKit.Top,new Vector2(0,-460),new Vector2(750,52));
+
+        _bCore = UIKit.MakeButton(card, "Core Mode", "", UIKit.ButtonStyle.Secondary, () => SwitchCore?.Invoke(), 25f);
+        _bCore.root.At(UIKit.Top, new Vector2(0f, -460f), new Vector2(750f, 52f));
 
         // Key hints under the card.
         var hints = UIKit.Node("Hints", _root).At(UIKit.Top, new Vector2(0f, -436f), new Vector2(900f, 40f));
@@ -522,7 +533,13 @@ public class HudView : MonoBehaviour
     {
         var player = NetworkPlayer.Local;
         var stash = player ? player.Stash : default;
-        _locker.root.gameObject.SetActive(stash.Bats + stash.Pistols > 0);
+        bool locker = !d.core && stash.Bats + stash.Pistols > 0;
+        _locker.root.gameObject.SetActive(locker);
+        _bCore.root.gameObject.SetActive(d.canSwitch && d.isHost || d.core);
+        _bCore.button.interactable = d.canSwitch && d.isHost;
+        _bCore.root.anchoredPosition = new Vector2(0f, locker ? -520f : -460f);
+        _bCore.label.text = d.core ? $"CORE MODE   ON      ·      {(d.crewSize == 1 ? "MISS" : $"{d.crewSize} PLAYERS   ·   MISS")} THE TARGET AND THE CRAWL IS OVER"
+            : "CORE MODE   OFF      ·      FEWER RULES, HIGHER STAKES";
         string choice = stash.Selected == WeaponKind.Pistol ? $"PISTOL  {stash.Loaded} + {stash.Spare}" :
             stash.Selected == WeaponKind.Bat ? "BAT" : "EMPTY HANDS";
         _locker.label.text = player && player.Armed ? "CARRYING STREET GEAR   ·   DROP IT TO USE YOUR LOCKER" :
@@ -530,11 +547,12 @@ public class HudView : MonoBehaviour
         _bNight.text = $"NIGHT {d.night}";
         _bCity.text = d.city;
         _bTagline.text = d.tagline ?? "";
-        _bStat[0].text = $"${NightManager.Target(d.quota)}";
+        _bStat[0].text = $"${Goal(d.goal, d.quota)}";
         _bStat[1].text = d.barsInTown.ToString();
         _bStat[2].text = d.lastCall;
         _bStat[3].text = d.sunrise;
         _bMeet.text = $"Meet at <color=#FFC45C>{d.meetingBar}</color> by the taxi. Earn at bars and bring the cash home.";
+        if (d.core) _bMeet.text = $"Meet at <color=#FFC45C>{d.meetingBar}</color>. Get as drunk as you dare. Get everyone home.";
         _bDifferent.root.gameObject.SetActive(d.isHost);
         _bLayout.root.gameObject.SetActive(d.isHost);
         _bHostNote.gameObject.SetActive(!d.isHost);
@@ -545,6 +563,7 @@ public class HudView : MonoBehaviour
     {
         _clockText.text = d.clock;
         var tint=d.chaosLevel switch { 1 => UIKit.Cyan, 2 => UIKit.Amber, 3 => UIKit.Pink, _ => UIKit.Bad };
+        _chaosText.transform.parent.gameObject.SetActive(!d.core);
         _chaosText.color=tint;
         _chaosText.text=$"CHAOS {d.chaosLevel}   ·   {d.chaosName}";
         for (int i=0;i<_chaosBars.Length;i++)
@@ -562,7 +581,7 @@ public class HudView : MonoBehaviour
         tick.anchorMin = tick.anchorMax = new Vector2(Mathf.Clamp01(d.lastCallMark), 0.5f);
         tick.anchoredPosition = Vector2.zero;
 
-        int goal = NightManager.Target(d.quota);
+        int goal = Goal(d.goal, d.quota);
         _quotaHeader.text = $"NIGHT {d.night}   ·   CREW TARGET";
         _quotaValue.text = $"${d.crew} <color=#BBAAD2>/ ${goal}</color>";
         _quotaMet.gameObject.SetActive(d.secured >= goal);
@@ -710,7 +729,7 @@ public class HudView : MonoBehaviour
         _compassDist.color = c;
     }
 
-    public void SetMenu(bool open, string venue, Color accent, IReadOnlyList<MenuRow> rows, Mixer mixer = Mixer.Plain, int reward = 0, string kicker = null)
+    public void SetMenu(bool open, string venue, Color accent, IReadOnlyList<MenuRow> rows, Mixer mixer = Mixer.Plain, int reward = 0, string kicker = null, bool core = false)
     {
         Show(_menu, open);
         _menuKicker.text = kicker ?? "TONIGHT'S MENU";
@@ -724,6 +743,11 @@ public class HudView : MonoBehaviour
             Mixer.Jellybeans => "Bounce on landing. The street rolls, colours swim.",
             _ => "Try a mixer for +$25. House specials stack."
         };
+        // No mixers in Core Mode: the space says what the game is about instead.
+        _mixerButton.root.gameObject.SetActive(!core);
+        _rewardText.rectTransform.anchoredPosition = new Vector2(0f, core ? -160f : -201f);
+        _mixHint.rectTransform.anchoredPosition = new Vector2(0f, core ? -200f : -232f);
+        if (core) _mixHint.text = "The drunker you are when you get home, the more it pays.";
         _rewardText.text = reward > 0 ? $"+${reward} for an alcoholic drink   ·   Bank it at home" : "No more earnings here";
         var c = UIKit.Neon(accent);
         _menuVenue.text = venue;
@@ -755,7 +779,7 @@ public class HudView : MonoBehaviour
         _rNight.text = $"NIGHT {d.night} · {d.city}";
         _rTitle.text = d.title;
         var c = d.met ? UIKit.Good : UIKit.Bad;
-        _rStatus.label.text = $"CREW BANKED  ${d.secured} / ${NightManager.Target(d.quota)}";
+        _rStatus.label.text = $"CREW BANKED  ${d.secured} / ${Goal(d.goal, d.quota)}";
         _rStatus.label.color = Color.Lerp(c, Color.white, 0.25f);
         _rStatus.fill.color = UIKit.A(c, 0.16f);
         _rStatus.root.Find("Border").GetComponent<Image>().color = UIKit.A(c, 0.6f);
@@ -765,8 +789,9 @@ public class HudView : MonoBehaviour
         if (d.banked && saved != WeaponKind.None) _rHome.text += $"   ·   {saved} saved";
         // The receipt: how you came home, what it paid, what's still in your blood tomorrow.
         string state = d.tier < 0 ? "You never made it home. Nothing paid, nothing kept."
-            : $"Got home {Sloshed.Name(d.tier)}: {(d.tier == 0 ? "no bonus" : $"+{Sloshed.BonusPercent(d.tier)}% pay")}";
-        if (d.tier >= 0) state += string.IsNullOrEmpty(d.kept) ? (d.tier < 2 ? "\nGet home drunk to keep a house power" : "\nNo house powers to keep. Try the specials") : $"\nStill yours tomorrow: {d.kept}";
+            : d.hauled ? (d.core ? $"Dragged home {Sloshed.Name(d.tier)}: {(d.tier == 0 ? "paid" : $"+{Sloshed.BonusPercent(d.tier)}% pay")}" : "Dragged home by your crew: paid, no bonus") : $"Got home {Sloshed.Name(d.tier)}: {(d.tier == 0 ? "no bonus" : $"+{Sloshed.BonusPercent(d.tier)}% pay")}";
+        if (d.over) state += $"\nTarget missed. This crawl ends on night {d.night}.";
+        else if (d.tier >= 0) state += string.IsNullOrEmpty(d.kept) ? (d.tier < 2 ? "\nGet home drunk to keep a house power" : "\nNo house powers to keep. Try the specials") : $"\nStill yours tomorrow: {d.kept}";
         _rHome.text = $"<color=#{ColorUtility.ToHtmlStringRGB(Sloshed.Tint(Mathf.Max(0, d.tier)))}><b>{state}</b></color>\n{_rHome.text}";
         float y = d.met ? -224f : -268f;
         _rHome.rectTransform.anchoredPosition = new Vector2(0f, y);

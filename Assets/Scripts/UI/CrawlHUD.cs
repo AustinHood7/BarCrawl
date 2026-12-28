@@ -34,7 +34,7 @@ public class CrawlHUD : MonoBehaviour
     bool _trackHome;
     void CycleMixer()
     {
-        if (_menuOpen && _menuVenue >= 0) _mixer = (Mixer)(((int)_mixer + 1) % 3);
+        if (_menuOpen && _menuVenue >= 0 && !_night.Core) _mixer = (Mixer)(((int)_mixer + 1) % 3);
     }
     DrinkType[] CurrentMenu => Drinks.MenuFor(_night.Night.Seed, _menuVenue);
     void PickRow(int row)
@@ -68,6 +68,7 @@ public class CrawlHUD : MonoBehaviour
             _view.DifferentCity += () => _night.RerollCity(true);
             _view.NewLayout += () => _night.RerollCity(false);
             _view.StartRun += () => _night.StartRun();
+            _view.SwitchCore += () => _night.SetCoreMode(!_night.Core);
             _view.ToggleRoute += () => _trackHome = !_trackHome;
             _view.CycleMixer += CycleMixer;
             _view.ResultsButton += () =>
@@ -408,6 +409,7 @@ public class CrawlHUD : MonoBehaviour
                 lastCall = _night.FormatClock(_night.LastCallMinutes), sunrise = _night.FormatClock(_night.SunriseMinutes),
                 meetingBar = VenueName(NightManager.MeetingVenue), isHost = nm != null && nm.IsServer,
                 cursorLocked = Cursor.lockState == CursorLockMode.Locked,
+                goal = _night.MoneyGoal, core = _night.Core, crewSize = _night.Crew, canSwitch = _night.CanSwitchCore,
             });
         }
         else if (phase == NightPhase.Run)
@@ -417,7 +419,8 @@ public class CrawlHUD : MonoBehaviour
             _view.SetRun(new HudView.RunData
             {
                 night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, quota = n.Quota, drinks = _night.DrinksFor(me),
-                crew = _night.Earnings(), secured = _night.Earnings(securedOnly:true),
+                goal = _night.MoneyGoal, core = _night.Core,
+                crew = _night.Core ? _night.CrewWorth : _night.Earnings(), secured = _night.Earnings(securedOnly:true),
                 carried = _night.Earnings(me), home = _night.IsHome(me), trackHome = _trackHome,
                 drunk = local != null ? local.Controller.Drunkness.Drunk : 0f,
                 clock = _night.FormatClock(clock),
@@ -446,16 +449,17 @@ public class CrawlHUD : MonoBehaviour
                 for (int i = 0; i < ids.Count; i++)
                     rows[i] = new HudView.ResultRow { name = PlayerName(ids[i]), drinks = _night.DrinksFor(ids[i]), home = _night.IsHome(ids[i]) };
             }
-            bool home = phase == NightPhase.Home;
+            bool home = phase == NightPhase.Home, over = _night.CrawlOver;
             _view.SetResults(new HudView.ResultsData
             {
+                goal = _night.MoneyGoal, core = _night.Core, over = over,
                 night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, quota = n.Quota, playersHome = _night.PlayersHome,
                 met = _night.QuotaMet, rows = rows, secured = _night.Earnings(securedOnly:true),
                 carried = _night.Earnings(me), banked = _night.IsHome(me), client = !showRows,
                 lifetime = local ? local.LifetimeEarnings : 0, bonus = (local ? local.WalletBonus : 0) + _night.NextCrewBonus,
-                tier = local ? local.HomeTier : -1, kept = local ? Powers(local.Tomorrow) : "",
-                title = home ? (_night.IsHome(me) ? "YOU MADE IT HOME" : "THE SUN IS UP") : "THE MORNING AFTER",
-                button = home ? "GO TO SLEEP" : "NEXT NIGHT",
+                tier = local ? local.HomeTier : -1, hauled = local && local.HauledHome, kept = local ? Powers(local.Tomorrow) : "",
+                title = over && !home ? "THE CRAWL IS OVER" : home ? (_night.IsHome(me) ? "YOU MADE IT HOME" : "THE SUN IS UP") : "THE MORNING AFTER",
+                button = home ? "GO TO SLEEP" : over ? "NEW CRAWL" : "NEXT NIGHT",
             });
         }
 
@@ -482,7 +486,7 @@ public class CrawlHUD : MonoBehaviour
                 var info = Drinks.Get(d);
                 Mixer mixer = info.Alcoholic ? _mixer : Mixer.Plain;
                 string effect = local.Discovered(d,mixer) ? Drinks.Effect(info.Move,mixer) : "Unknown mix · try to reveal";
-                string description = mixer == Mixer.Plain ? info.MenuText : info.Action + "\n" + effect;
+                string description = _night.Core ? (info.Alcoholic ? $"+{info.Strength * 100f:0}% drunk\n{info.Action}" : info.Action) : mixer == Mixer.Plain ? info.MenuText : info.Action + "\n" + effect;
                 _menuRows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = description,
                     price = _night.Price(d,_menuVenue,me,mixer), reason = _night.WhyNot(d, _menuVenue, local, mixer) });
             }
@@ -498,7 +502,7 @@ public class CrawlHUD : MonoBehaviour
                 kicker = bar.Night == HouseNight.None ? bar.KindName : $"{bar.NightName}: {bar.NightRule.ToUpperInvariant()}";
             }
             _view.SetMenu(true, VenueName(_menuVenue), VenueColor(_menuVenue), _menuRows, _mixer,
-                _night.CanDrinkAt(_menuVenue,me) ? _night.NextReward(me,_mixer,_menuVenue) : 0, kicker);
+                _night.CanDrinkAt(_menuVenue,me) ? _night.NextReward(me,_mixer,_menuVenue) : 0, kicker, _night.Core);
             _view.SetPrompt(null, Color.white);
         }
         else
@@ -594,7 +598,9 @@ public class CrawlHUD : MonoBehaviour
         if (combat == null || !combat.FistsUp) { _view.SetGuard(null, false); return; }
         if (local.Grappling)
         {
-            _view.SetGuard(local.GetComponent<PlayerInputReader>().LookFromGamepad ?
+            bool padded = local.GetComponent<PlayerInputReader>().LookFromGamepad;
+            if (_night.Core) { _view.SetGuard(padded ? "RT  THROW   /   RELEASE X TO LET GO" : "CLICK  THROW   /   RELEASE R TO LET GO", false); return; }
+            _view.SetGuard(padded ?
                 "RT + WHIP VIEW  THROW   /   RELEASE X TO LET GO" : "CLICK + WHIP VIEW  THROW   /   RELEASE R TO LET GO", false);
             return;
         }
