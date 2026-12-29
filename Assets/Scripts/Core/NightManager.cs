@@ -119,6 +119,7 @@ public partial class NightManager : NetworkBehaviour
         _skins = new NetworkList<SkinState>();
         _drinks = new NetworkList<DrinkRecord>();
         _home = new NetworkList<ulong>();
+        _results = new NetworkList<NightResult>();
         _traffic = new NetworkList<TrafficCarState>();
         if (useGeneratedCity && city == null)
         {
@@ -154,11 +155,13 @@ public partial class NightManager : NetworkBehaviour
                         opening = i;
                         break;
                     }
-                _night.Value = MakeNight(1, opening, core: false);
-                _phase.Value = HasHouse ? NightPhase.House : NightPhase.Briefing;
+                bool back = StartInHouse && _kept.any;   // the same crew, only the session is new
+                _night.Value = back ? MakeNight(_kept.number, _kept.theme, keepTheme: true, core: _kept.core) : MakeNight(1, opening, core: false);
+                _phase.Value = HasHouse && !Core ? NightPhase.House : NightPhase.Briefing;
             }
             _drinks.Clear();   // left over from an earlier session on this machine
             _home.Clear();
+            _results.Clear();
             LoadHouse();
             LoadFridge();
         }
@@ -422,7 +425,7 @@ public partial class NightManager : NetworkBehaviour
 
     void Update()
     {
-        if (IsSpawned && IsServer) { TickCrew(); TickChaos(); }
+        if (IsSpawned && IsServer) { TickCrew(); TickChaos(); TickMorning(); }
         if (IsSpawned) { TickEncounters(); TickDares(); TickLoot(); TickHunter(); TickSkins(); TickPhotos(); }
         if (!IsServer || _phase.Value != NightPhase.Run) return;
         if (ClockMinutes >= SunriseMinutes)
@@ -480,7 +483,7 @@ public partial class NightManager : NetworkBehaviour
         if (!HasHouse) return;
         // The house is somewhere else: out through its door is the taxi, and at sunrise everybody ends up back in it.
         if (phase == (Core ? NightPhase.Run : NightPhase.Briefing)) ServerTeleportAllToSpawns();
-        else if (phase == NightPhase.Home) ServerEndNightAtHouse();
+        else if (phase == NightPhase.Home) { ServerEndNightAtHouse(); ServerWriteResults(); }
     }
 
     IEnumerable<NetworkPlayer> ServerPlayers()
@@ -509,7 +512,7 @@ public partial class NightManager : NetworkBehaviour
     public Transform ServerClaimSpawnPoint(ulong clientId)
     {
         int slot = SlotOf(clientId);
-        if (AtHouse) return House.Spawn(slot);
+        if (AtHouse) return clientId == NetworkManager.ServerClientId ? House.Spawn(slot) : House.Arrival(slot);
         if (city != null && city.HasCity && city.SpawnPoints.Count > 0)
             return city.SpawnPoints[slot % city.SpawnPoints.Count];
         if (spawnPoints == null || spawnPoints.Length == 0) return null;

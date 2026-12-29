@@ -3,7 +3,7 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>Something you can stand at and use in the crew's house. Wire values: append only.</summary>
-public enum HouseSpot : byte { None, Door, Map, Keg, Bench, Cameras, Leashes, Hats, Fridge, Whistles, Fingers, Horns, Extinguishers, Machine }
+public enum HouseSpot : byte { None, Door, Map, Keg, Bench, Cameras, Leashes, Hats, Fridge, Whistles, Fingers, Horns, Extinguishers, Machine, Wardrobe, Locker, Phone }
 
 /// <summary>Big things stolen for the house, one bit each in <see cref="NightManager.HouseState.Trophies"/>. Append only (saved).</summary>
 public enum Trophy : byte { Moose, Jukebox, Goose }
@@ -102,11 +102,11 @@ public partial class NightManager
     {
         if (House == null || player == null || player.Controller.IsFallen) return HouseSpot.None;
         var spot = House.Near(player.transform.position, SpotRange);
-        return Core || ForBothModes(spot) ? spot : HouseSpot.None;
+        return Works(spot) ? spot : HouseSpot.None;
     }
 
-    /// <summary>The rest of the house (garage, finds, machine) only does something on Core Mode nights.</summary>
-    static bool ForBothModes(HouseSpot spot) => spot is HouseSpot.Door or HouseSpot.Map or HouseSpot.Keg or HouseSpot.Fridge;
+    /// <summary>Garage, finds and machine only do something on Core Mode nights, and those have no weapons to lock away.</summary>
+    bool Works(HouseSpot spot) => spot == HouseSpot.Locker ? !Core : Core || spot is HouseSpot.Door or HouseSpot.Map or HouseSpot.Keg or HouseSpot.Fridge or HouseSpot.Wardrobe or HouseSpot.Phone;
 
     /// <summary>What using this spot would do (the prompt), and whether it would work. The host asks the same question.</summary>
     public string HouseOffer(HouseSpot spot, NetworkPlayer player, out bool can)
@@ -115,12 +115,21 @@ public partial class NightManager
         if (player == null) return null;
         var h = _house.Value;
         bool host = player.OwnerClientId == NetworkManager.ServerClientId, before = InHouse;
-        if (!Core && !ForBothModes(spot)) return null;
+        if (!Works(spot)) return null;
         switch (spot)
         {
             case HouseSpot.Door:
                 can = host && before;
                 return !before ? "The night's over for you. Wait for the others" : !host ? "Ready when the host is" : Core ? "Start the crawl" : $"Head out to {(Theme != null ? Theme.displayName : "the city")}";
+            case HouseSpot.Wardrobe: can = true; return "Change your clothes";
+            case HouseSpot.Phone:   // opens on this machine only
+                can = before;
+                return !before ? "Everybody's still out" : ConnectionMenu.SessionCode != null ? $"Phone   ·   join code {ConnectionMenu.SessionCode}" : host ? "Phone   ·   invite friends or join them" : "Phone";
+            case HouseSpot.Locker:
+                var stash = player.Stash;
+                can = before && !player.Armed && stash.Bats + stash.Pistols > 0;
+                return !before ? "Locker   ·   for the next night" : player.Armed ? "Drop what you carry to use your locker" : !can ? "Your locker's empty. Weapons you bring home end up here" :
+                    $"Locker   ·   {stash.Bats} bat{(stash.Bats == 1 ? "" : "s")}, {stash.Pistols} pistol{(stash.Pistols == 1 ? "" : "s")}   ·   taking {(stash.Selected == WeaponKind.None ? "nothing" : $"the {stash.Selected.ToString().ToLowerInvariant()}")}";
             case HouseSpot.Map:
                 can = host && before;
                 if (!before) return "Tonight's city";
@@ -223,6 +232,7 @@ public partial class NightManager
                 else if (count > 0 && player.ServerTake(item)) h.Put(item, count - 1);
                 SetHouse(h, false);
                 break;
+            case HouseSpot.Locker: player.ServerCycleLoadout(); break;
             case HouseSpot.Hats: player.ServerWear(NextHat(player.Kit.Hat)); break;
             case HouseSpot.Bench:
                 if (!h.Garage)
@@ -334,7 +344,7 @@ public partial class NightManager
             var save = JsonUtility.FromJson<HouseSave>(PlayerPrefs.GetString(HouseKey));
             if (save != null) { state.Trophies = (byte)save.trophies; state.Garage = save.garage; state.Plunger = save.plunger; state.Found = save.found; }
         }
-        _house.Value = state;
+        _house.Value = StartInHouse && _kept.any ? _kept.house : state;
     }
 
     void SetHouse(HouseState state, bool save)

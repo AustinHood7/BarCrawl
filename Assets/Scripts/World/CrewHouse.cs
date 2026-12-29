@@ -14,7 +14,7 @@ public sealed class CrewHouse : MonoBehaviour
 
     NightManager _night;
     CityLayout _layout;
-    readonly Transform[] _spawns = new Transform[4];
+    readonly Transform[] _spawns = new Transform[4], _arrivals = new Transform[4];
     readonly List<(HouseSpot spot, Vector3 at)> _spots = new();
     readonly List<Object> _made = new();
     GameObject _moose, _wanted, _wreck, _bench;
@@ -53,6 +53,8 @@ public sealed class CrewHouse : MonoBehaviour
     void OnDestroy() { foreach (var o in _made) if (o != null) Destroy(o); foreach (var o in _prints) if (o != null) Destroy(o); }
 
     public Transform Spawn(int slot) => _spawns[slot % _spawns.Length];
+    /// <summary>Just inside the front door: friends who come over.</summary>
+    public Transform Arrival(int slot) => _arrivals[slot % _arrivals.Length];
     /// <summary>Where the crew would walk to, in world space.</summary>
     public Vector3 At(HouseSpot spot) { foreach (var s in _spots) if (s.spot == spot) return transform.TransformPoint(s.at); return transform.position; }
     public Transform TrophyWall => _moose.transform;
@@ -214,6 +216,18 @@ public sealed class CrewHouse : MonoBehaviour
         Put("Interior/Int_PCoats", 1.75f, 1.8f, -D + .02f, 0f, false);
         Put("Painted/TrashBags", -1.7f, 0f, -D + .75f, 30f, scale: .8f);
         _spots.Add((HouseSpot.Door, new Vector3(0f, 0f, -D + .9f)));
+        Text(Facing(1.75f, 2.42f, -D + .06f, 0f), Vector3.zero, new Vector2(1.4f, .24f), .15f, UIKit.Amber, TextAlignmentOptions.Center).text = "WARDROBE";
+        _spots.Add((HouseSpot.Wardrobe, new Vector3(1.75f, 0f, -D + 1f)));
+
+        // The phone: friends in, or off to theirs.
+        Material red = Paint("phone", new Color(.62f, .10f, .09f), .5f), dark = Slot("black", new Color(.09f, .08f, .08f), .4f), pale = Paint("dial", new Color(.80f, .74f, .60f), .4f);
+        Block("Phone", -1.31f, -1.05f, 1.30f, 1.66f, -D, -D + .10f, red, false);
+        Block("Dial", -1.24f, -1.12f, 1.36f, 1.50f, -D + .10f, -D + .115f, pale, false);
+        Block("Handset", -1.36f, -1.00f, 1.60f, 1.66f, -D + .10f, -D + .17f, dark, false);
+        Block("Earpiece", -1.37f, -1.28f, 1.54f, 1.66f, -D + .09f, -D + .17f, dark, false);
+        Block("Mouthpiece", -1.08f, -.99f, 1.54f, 1.66f, -D + .09f, -D + .17f, dark, false);
+        Text(Facing(-1.18f, 1.84f, -D + .06f, 0f), Vector3.zero, new Vector2(1.2f, .2f), .13f, UIKit.Amber, TextAlignmentOptions.Center).text = "CALL FRIENDS";
+        _spots.Add((HouseSpot.Phone, new Vector3(-1.3f, 0f, -D + 1f)));
 
         // Fireplace, with room for something big above it.
         Put("Interior/Int_PFireplace", 0f, 0f, D, 180f, scale: 1.15f);
@@ -251,6 +265,16 @@ public sealed class CrewHouse : MonoBehaviour
         _bars = Text(_map, new Vector3(-.80f, -.21f, 0f), new Vector2(1.55f, 1.26f), .078f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.Face.Body);
         _bars.enableAutoSizing = true; _bars.fontSizeMin = .4f; _bars.fontSizeMax = .8f;
         _spots.Add((HouseSpot.Map, new Vector3(-W + 1.3f, 0f, .1f)));
+
+        // A steel locker for what came home in one piece.
+        Material steel = Paint("locker", new Color(.20f, .33f, .35f), .45f, .8f), seam = Slot("black", new Color(.09f, .08f, .08f), .4f);
+        Block("Locker", -W, -W + .52f, 0f, 1.95f, -3.25f, -2.3f, steel);
+        Block("LockerSeam", -W + .52f, -W + .525f, .08f, 1.87f, -2.785f, -2.765f, seam, false);
+        foreach (float z in new[] { -3.01f, -2.54f })
+            for (int k = 0; k < 3; k++) Block("LockerVent", -W + .52f, -W + .525f, 1.56f + .08f * k, 1.59f + .08f * k, z - .12f, z + .12f, seam, false);
+        foreach (float z in new[] { -2.86f, -2.69f }) Block("LockerHandle", -W + .52f, -W + .56f, .95f, 1.12f, z - .015f, z + .015f, Slot("brass", new Color(.74f, .54f, .29f), .6f), false);
+        Text(Facing(-W + .12f, 2.14f, -2.775f, 90f), Vector3.zero, new Vector2(1.2f, .24f), .17f, UIKit.Amber, TextAlignmentOptions.Center).text = "LOCKER";
+        _spots.Add((HouseSpot.Locker, new Vector3(-W + 1.4f, 0f, -2.775f)));
 
         // Where to go tonight: one card per city, the chosen one lit.
         for (int i = 0; i < 3; i++)
@@ -343,6 +367,9 @@ public sealed class CrewHouse : MonoBehaviour
             _spawns[i] = new GameObject("Spawn_" + i).transform;
             _spawns[i].SetParent(transform, false);
             _spawns[i].SetLocalPositionAndRotation(new Vector3(-2.1f + 1.4f * i, 1.05f, -2f), Quaternion.identity);
+            _arrivals[i] = new GameObject("Arrival_" + i).transform;
+            _arrivals[i].SetParent(transform, false);
+            _arrivals[i].SetLocalPositionAndRotation(new Vector3(-1.5f + .85f * i, 1.05f, -D + 1.45f), Quaternion.identity);
         }
         Physics.SyncTransforms();
     }

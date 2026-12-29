@@ -290,6 +290,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         if (!All.Contains(this)) All.Add(this);
         _appearance.OnValueChanged += OnAppearanceChanged;
         _applyAppearanceFrame = Time.frameCount + 1; // again next frame, after the model's own Start
+        if (IsOwner && IsServer) { _bank.Value = NightManager.KeptBank; _plungerHome.Value = NightManager.KeptGun; }
         if (IsOwner)
         {
             _appearance.Value = PlayerAppearance.Load();
@@ -466,6 +467,9 @@ public partial class NetworkPlayer : NetworkBehaviour
         _pendingSpawn = (position, rotation, seed);
         ApplySpawnWhenReady();
     }
+
+    /// <summary>Owner: told where to stand, but that city isn't up here yet.</summary>
+    internal bool SpawnPending => _pendingSpawn.HasValue;
 
     void ApplySpawnWhenReady()
     {

@@ -8,7 +8,12 @@ using Unity.Services.Multiplayer;
 using UnityEngine;
 
 /// <summary>
-/// Connection screen + session plumbing. Lives on the NetworkManager object; the look is MenuView (uGUI).
+/// The way into and between sessions. Lives on the NetworkManager object; the look is MenuView (uGUI).
+///
+///   • The game starts at home: a solo session in your own house, no menu first.
+///   • From the phone by the front door you open your house to friends or go to theirs. Either way the session restarts
+///     behind a short fade. If joining fails, or the host is gone, you're back in your own house with what you had.
+///   • The menu only fills the screen when there is no session at all.
 ///
 ///   • Host online / Join with code — Unity Relay via Multiplayer Services Sessions. Works across
 ///     the internet without port forwarding. Needs the project linked to Unity Gaming Services.
@@ -27,6 +32,9 @@ public class ConnectionMenu : MonoBehaviour
     /// <summary>Name the local player shows to others.</summary>
     public static string PlayerName { get; private set; } = "Player";
 
+    /// <summary>On the phone: the connection card is up over the house. CrawlHUD opens it and gives it the mouse.</summary>
+    public static bool Open { get; set; }
+
     /// <summary>Join code of the current online session (null for LAN/solo).</summary>
     public static string SessionCode { get; private set; }
 
@@ -39,6 +47,10 @@ public class ConnectionMenu : MonoBehaviour
     private bool _busy;
     private bool _servicesReady;
     private MenuView _view;
+    private bool _wasConnected, _solo;
+    private string _lost;
+    internal bool Busy => _busy;
+    internal string Status => _status;
 
     void Awake()
     {
@@ -53,7 +65,11 @@ public class ConnectionMenu : MonoBehaviour
     // The game starts at home: a solo session in your own house, on any free port so that two copies fit on one machine.
     void Start()
     {
-        if (!PlayTest.Running) PlaySolo();
+        Open = false;
+        SessionCode = null;
+        if (PlayTest.Running) return;
+        SaveName();
+        StartSolo();
     }
 
     void OnDestroy()
@@ -93,13 +109,9 @@ public class ConnectionMenu : MonoBehaviour
 
     void OnClientDisconnect(ulong clientId)
     {
-        // We got kicked / lost the host.
+        // We got kicked / lost the host. Update takes it from here.
         if (!_nm.IsServer && clientId == _nm.LocalClientId)
-        {
-            _status = string.IsNullOrEmpty(_nm.DisconnectReason) ? "Disconnected." : _nm.DisconnectReason;
-            SessionCode = null;
-            _session = null;
-        }
+            _lost = string.IsNullOrEmpty(_nm.DisconnectReason) ? "The host is gone" : _nm.DisconnectReason;
     }
 
     // ─────────────────────────── actions ───────────────────────────
@@ -122,9 +134,10 @@ public class ConnectionMenu : MonoBehaviour
         _servicesReady = true;
     }
 
-    async void HostOnline()
+    void HostOnline()
     {
-        await Run("Creating online crawl…", async () =>
+        if (SessionCode != null) { _status = "You're online already. Your code is " + SessionCode; return; }
+        Move("Opening your house to friends…", async () =>
         {
             await EnsureServicesAsync();
             NightManager.StartInHouse = true;
@@ -134,11 +147,11 @@ public class ConnectionMenu : MonoBehaviour
         });
     }
 
-    async void JoinOnline()
+    void JoinOnline()
     {
         string code = _codeField.Trim().ToUpperInvariant();
         if (code.Length == 0) { _status = "Enter the host's join code."; return; }
-        await Run("Joining " + code + "…", async () =>
+        Move("Off to your friends…", async () =>
         {
             await EnsureServicesAsync();
             _session = await MultiplayerService.Instance.JoinSessionByCodeAsync(code);
@@ -146,29 +159,80 @@ public class ConnectionMenu : MonoBehaviour
         });
     }
 
-    void HostLan()
+    internal void HostLan(ushort? port = null) => Move("Opening your house to friends…", () =>
     {
-        Transport.SetConnectionData("127.0.0.1", lanPort, "0.0.0.0");
+        Transport.SetConnectionData("127.0.0.1", port ?? lanPort, "0.0.0.0");
         NightManager.StartInHouse = true;
-        if (!_nm.StartHost()) _status = "Couldn't host (is port " + lanPort + " in use?).";
-    }
+        if (!_nm.StartHost()) throw new Exception("couldn't host (is port " + (port ?? lanPort) + " in use?)");
+        return Task.CompletedTask;
+    });
 
-    void JoinLan()
+    internal void JoinLan(string address, ushort? port = null) => Move("Off to your friends…", () =>
     {
-        Transport.SetConnectionData(_ipField.Trim(), lanPort);
-        if (!_nm.StartClient()) _status = "Couldn't start client.";
-        else _status = "Connecting to " + _ipField.Trim() + "…";
-    }
+        Transport.SetConnectionData(address, port ?? lanPort);
+        if (!_nm.StartClient()) throw new Exception("couldn't start");
+        return Task.CompletedTask;
+    });
 
-    void PlaySolo()
+    /// <summary>Back to your own house, alone.</summary>
+    internal void Leave() => Move("Back to your own house…", null);
+
+    bool StartSolo()
     {
         Transport.SetConnectionData("127.0.0.1", 0, "127.0.0.1");
         NightManager.StartInHouse = true;
-        if (!_nm.StartHost()) _status = "Couldn't start.";
+        if (_nm.StartHost()) return _solo = true;
+        _status = "Couldn't start.";
+        return false;
     }
 
-    async void Leave()
+    // ── from one session to the next ──
+
+    const float FadeSeconds = .35f, JoinSeconds = 12f;
+
+    /// <summary>Fade out, end this session, start the next. Null = your own house, which is also where it ends if the start fails.</summary>
+    async void Move(string message, Func<Task> start, float read = 0f)
     {
+        if (_busy) return;
+        _busy = true;
+        Open = false;
+        _status = "";
+        try
+        {
+            EnsureView();
+            _view.Fade(true, message);
+            await Awaitable.WaitForSecondsAsync(FadeSeconds + read, destroyCancellationToken);
+            await EndSession();
+            string wrong = null;
+            if (start != null)
+            {
+                try { _lost = null; await start(); await Arrived(); }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    wrong = _lost ?? e.Message;
+                    Debug.LogWarning("ConnectionMenu: " + wrong);
+                    _view.Fade(true, "That didn't work. Back to your own house");
+                    await EndSession();
+                }
+            }
+            if ((start == null || wrong != null) && StartSolo()) await Arrived();
+            if (wrong != null) { _status = "That didn't work: " + wrong; Open = _nm.IsListening; }
+        }
+        catch (OperationCanceledException) { return; }   // the game is closing
+        catch (Exception e) { Debug.LogWarning("ConnectionMenu: " + e.Message); _status = e.Message; }
+        finally
+        {
+            _busy = false;
+            _lost = null;
+            _wasConnected = _nm != null && _nm.IsListening;
+            if (_view != null) _view.Fade(false);
+        }
+    }
+
+    async Task EndSession()
+    {
+        if (_nm.IsServer && NightManager.Instance) NightManager.Instance.ServerKeep();
+        _solo = false;
         var session = _session;
         _session = null;
         SessionCode = null;
@@ -178,25 +242,40 @@ public class ConnectionMenu : MonoBehaviour
             catch (Exception e) { Debug.LogWarning("ConnectionMenu: leaving session failed: " + e.Message); }
         }
         if (_nm.IsListening) _nm.Shutdown();
-        _status = "";
+        for (float t = 0f; t < 5f && (_nm.IsListening || _nm.ShutdownInProgress); t += Time.unscaledDeltaTime) await Awaitable.NextFrameAsync(destroyCancellationToken);
+        await Awaitable.NextFrameAsync(destroyCancellationToken);
     }
 
-    async Task Run(string message, Func<Task> action)
+    // In tonight's city, and wherever the host put us.
+    static bool Placed
     {
-        _busy = true;
-        _status = message;
-        try
+        get
         {
-            await action();
-            _status = "";
+            var me = NetworkPlayer.Local;
+            var night = NightManager.Instance;
+            return me && night && night.IsSpawned && night.City && night.City.HasCity && night.City.Seed == night.Night.Seed &&
+                   !me.SpawnPending && (!night.InHouse || night.House.Contains(me.transform.position));
         }
-        catch (Exception e)
+    }
+
+    // Connected, with a body, in a city that stands.
+    async Task Arrived()
+    {
+        float limit = Time.realtimeSinceStartup + JoinSeconds;
+        while (!_nm.IsConnectedClient)
         {
-            Debug.LogException(e);
-            _status = "Failed: " + e.Message;
-            if (_nm.IsListening) _nm.Shutdown();
+            if (!_nm.IsListening) throw new Exception("nobody there");
+            if (Time.realtimeSinceStartup > limit) throw new Exception("no answer");
+            await Awaitable.NextFrameAsync(destroyCancellationToken);
         }
-        finally { _busy = false; }
+        limit = Time.realtimeSinceStartup + 20f;
+        while (!Placed)
+        {
+            if (!_nm.IsListening) throw new Exception("the host is gone");
+            if (Time.realtimeSinceStartup > limit) throw new Exception("couldn't get in");
+            await Awaitable.NextFrameAsync(destroyCancellationToken);
+        }
+        await Awaitable.WaitForSecondsAsync(.3f, destroyCancellationToken);
     }
 
     UnityTransport Transport => (UnityTransport)_nm.NetworkConfig.NetworkTransport;
@@ -223,16 +302,22 @@ public class ConnectionMenu : MonoBehaviour
         _view.HostOnline += () => { if (_busy) return; ReadFields(); SaveName(); HostOnline(); };
         _view.JoinOnline += () => { if (_busy) return; ReadFields(); SaveName(); JoinOnline(); };
         _view.HostLan += () => { if (_busy) return; ReadFields(); SaveName(); HostLan(); };
-        _view.JoinLan += () => { if (_busy) return; ReadFields(); SaveName(); JoinLan(); };
-        _view.Solo += () => { if (_busy) return; ReadFields(); SaveName(); PlaySolo(); };
+        _view.JoinLan += () => { if (_busy) return; ReadFields(); SaveName(); JoinLan(_ipField.Trim()); };
+        _view.Solo += () => { if (_busy) return; ReadFields(); SaveName(); if (_nm.IsListening) Open = false; else StartSolo(); };
 #if UNITY_EDITOR
         _view.Playground += () =>
         {
-            if (_busy || _nm.IsListening || FindAnyObjectByType<CombatPlayground>()) return;
+            if (_busy || FindAnyObjectByType<CombatPlayground>()) return;
             ReadFields();
             SaveName();
-            PlaySolo();
-            if (_nm.IsHost) CombatPlayground.AttachToSolo();
+            Move("Combat playground…", () =>
+            {
+                Transport.SetConnectionData("127.0.0.1", 0, "127.0.0.1");
+                NightManager.StartInHouse = false;
+                if (!_nm.StartHost()) throw new Exception("couldn't start");
+                CombatPlayground.AttachToSolo();
+                return Task.CompletedTask;
+            });
         };
 #endif
         _view.Leave += Leave;
@@ -250,18 +335,24 @@ public class ConnectionMenu : MonoBehaviour
     {
         EnsureView();
         bool connected = _nm.IsListening || _nm.IsClient;
-        _view.ShowMenu(!connected);
+        if (!_busy && !PlayTest.Running)
+        {
+            if (_wasConnected && !connected) { _wasConnected = false; Move((_lost ?? "The connection is gone") + ". Back to your own house", null, 1.5f); return; }
+            _wasConnected = connected;
+        }
+        _view.ShowMenu(!_busy && (!connected || Open), connected);
         _view.SetBusy(_busy);
         _view.SetStatus(_status);
         if (connected)
         {
             int players = _nm.IsServer ? _nm.ConnectedClientsIds.Count : CountPlayers();
-            string role = _nm.IsHost ? "Host" : _nm.IsServer ? "Server" : _nm.IsConnectedClient ? "Client" : "Connecting…";
-            _view.ShowSession(true, SessionCode, role, players);
+            string role = _solo ? "At home" : _nm.IsHost ? "Host" : _nm.IsServer ? "Server" : _nm.IsConnectedClient ? "Client" : "Connecting…";
+            _view.ShowSession(true, SessionCode, role, players, !_solo);
         }
         else
         {
             _view.ShowSession(false, null, "", 0);
+            if (_busy) return;
             // The menu needs the mouse (CrawlHUD owns the cursor once a night is running).
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;

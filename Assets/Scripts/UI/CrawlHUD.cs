@@ -81,7 +81,8 @@ public class CrawlHUD : MonoBehaviour
             _view.CycleMixer += CycleMixer;
             _view.ResultsButton += () =>
             {
-                // With a house to come back to: one card, then you're on your feet in the living room.
+                if (_card.HasValue) { CloseCard(); return; }
+                // A test with a house: one card, then you're on your feet in the living room.
                 if (_night.CurrentPhase == NightPhase.Home) { _night.CompleteHome(); if (_night.HasHouse) _night.StartNextNight(); }
                 else _night.StartNextNight();
             };
@@ -298,7 +299,7 @@ public class CrawlHUD : MonoBehaviour
 
     void Update()
     {
-        if (_night == null || !_night.IsSpawned) { if (_view != null) _view.SetMode(HudMode.Hidden); return; }
+        if (_night == null || !_night.IsSpawned) { _card = null; _wardrobeOpen = _menuOpen = _shopOpen = false; if (_view != null) _view.SetMode(HudMode.Hidden); return; }
         var phase = _night.CurrentPhase;
         _instance = this;
         // Entering the briefing (or joining into it) starts with the mouse free, so the host can click
@@ -351,7 +352,11 @@ public class CrawlHUD : MonoBehaviour
 
         if (input != null && input.enabled)
         {
-            if (PhotosOpen)
+            if (_card.HasValue && phase != NightPhase.Home)
+            {
+                if (input.InteractPressed || input.CursorPressed) CloseCard();
+            }
+            else if (PhotosOpen)
             {
                 if (input.InteractPressed || input.JumpPressed) _photos.Next();
                 else if (input.CursorPressed) _photos.Close();
@@ -376,6 +381,8 @@ public class CrawlHUD : MonoBehaviour
             {
                 string offer = _night.HouseOffer(_spot, local, out bool can);
                 if (_spot == HouseSpot.Machine) _shopOpen = true;
+                else if (can && _spot == HouseSpot.Wardrobe) _wardrobeOpen = true;
+                else if (can && _spot == HouseSpot.Phone) ConnectionMenu.Open = true;
                 else if (can && _spot == HouseSpot.Fridge) _photos.Show(_night.LastNight, _night.Fridge, "What the crew has to show for itself", _night.OnFridge);
                 else if (can) _night.UseHouse(_spot); else Toast(offer, UIKit.Muted);
             }
@@ -385,7 +392,7 @@ public class CrawlHUD : MonoBehaviour
                 if (index>=0 && stop.Kind!=NightManager.StreetKind.Rivals) _night.UseStop(index);
             }
             else if (venue != NoVenue && (!shelf || venue >= 0) && input.InteractPressed) { _mixer = Mixer.Plain; _menuOpen = true; _menuVenue = venue; }
-            else if (WardrobeAllowed(phase, local) && input.WardrobePressed) _wardrobeOpen = true;
+            else if (!_night.HasHouse && WardrobeAllowed(phase, local) && input.WardrobePressed) _wardrobeOpen = true;
             else if (input.CursorPressed) _cursorFree = !_cursorFree;
         }
         if (_wardrobeOpen && !WardrobeAllowed(phase, local)) _wardrobeOpen = false;
@@ -400,10 +407,18 @@ public class CrawlHUD : MonoBehaviour
         if (_menuOpen && venue != _menuVenue) _menuOpen = false; // walked (or got knocked) away
         if (local != null && local.Controller != null && local.Controller.IsFallen) _menuOpen = false;
 
-        bool free = _menuOpen || _wardrobeOpen || _shopOpen || PhotosOpen || _cursorFree || !walking || local == null;
+        // On the phone: the keyboard types into its fields, not into the game.
+        if (ConnectionMenu.Open && !_night.InHouse) ConnectionMenu.Open = false;
+        if (_calling != ConnectionMenu.Open) { _calling = ConnectionMenu.Open; if (input != null) input.enabled = !_calling; }
+        if (_card.HasValue && phase == NightPhase.Run) _card = null;
+        // Look into the room, so there's space for the camera in front of you.
+        if (_wardrobeOpen && _night.InHouse && controller) controller.HoldFacing(0f, .2f);
+
+        bool blocked = _menuOpen || _wardrobeOpen || _shopOpen || PhotosOpen || _calling || _card.HasValue;
+        bool free = blocked || _cursorFree || !walking || local == null;
         Cursor.lockState = free ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = free;
-        if (local != null && local.Controller != null) local.Controller.InputBlocked = _menuOpen || _wardrobeOpen || _shopOpen || PhotosOpen;
+        if (local != null && local.Controller != null) local.Controller.InputBlocked = blocked;
 
         // Wardrobe panel + showcase camera (faces your character from the front).
         if (_camera == null) _camera = FindAnyObjectByType<ThirdPersonCamera>();
@@ -416,11 +431,12 @@ public class CrawlHUD : MonoBehaviour
         if (_wardrobe != null)
         {
             _wardrobe.SetOpen(_wardrobeOpen);
-            _wardrobe.SetHint(!_wardrobeOpen && !_shopOpen && !_menuOpen && WardrobeAllowed(phase, local));
+            _wardrobe.SetHint(!_night.HasHouse && !_wardrobeOpen && !_shopOpen && !_menuOpen && WardrobeAllowed(phase, local));
             if (_wardrobeOpen) _wardrobe.Refresh(local.AppearanceTarget, local.Appearance.valid ? local.Appearance : PlayerAppearance.Load());
         }
 
-        if (_wardrobeOpen || _shopOpen || PhotosOpen) _view.SetMode(HudMode.Hidden);
+        if (_wardrobeOpen || _shopOpen || PhotosOpen || _calling) _view.SetMode(HudMode.Hidden);
+        else if (_card.HasValue && phase != NightPhase.Home) { _view.SetMode(HudMode.Results); _view.SetResults(_card.Value); }
         else Present(phase, venue);
     }
 
@@ -428,7 +444,7 @@ public class CrawlHUD : MonoBehaviour
     void Mornings(NightPhase phase, NetworkPlayer local)
     {
         if (phase != NightPhase.Briefing || !_night.Core) { if (PhotosOpen) _photos.Close(); _photosDue = false; return; }
-        if (!_photosDue || local == null || _night.City == null || !_night.City.HasCity) return;
+        if (!_photosDue || _card.HasValue || local == null || _night.City == null || !_night.City.HasCity) return;
         if (Time.time > _photosUntil) { _photosDue = false; if (_night.LastNight.Count > 0) Toast("LAST NIGHT'S PHOTOS ARE ON THE FRIDGE", UIKit.Amber); return; }
         if (!_night.RollReady) return;
         _photosDue = false;
@@ -438,6 +454,22 @@ public class CrawlHUD : MonoBehaviour
     }
 
     HouseSpot _spot;
+    bool _calling;
+    // How the night went. It stays up in the living room until you put it away.
+    HudView.ResultsData? _card;
+    void CloseCard() { _card = null; _photosUntil = Time.time + 15f; }
+
+    HudView.ResultRow[] Rows()
+    {
+        var rows = new HudView.ResultRow[_night.Results.Count];
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var r = _night.Results[i];
+            rows[i] = new HudView.ResultRow { name = r.Name.ToString(), drinks = r.Stops, money = r.Home ? r.Banked : r.Lost, home = r.Home, hauled = r.Hauled };
+        }
+        return rows;
+    }
+
     int _greeted = NoVenue;
     /// <summary>Walking up to a new bar: what it is, what's on, what it's known for.</summary>
     void Welcome(NightPhase phase)
@@ -464,9 +496,9 @@ public class CrawlHUD : MonoBehaviour
         return false;
     }
 
-    /// <summary>Clothes change before the crawl (briefing) or after it (results), never mid-run or while down.</summary>
-    static bool WardrobeAllowed(NightPhase phase, NetworkPlayer local) =>
-        local != null && (phase == NightPhase.Briefing || phase == NightPhase.Score)
+    /// <summary>Clothes change at the wardrobe at home, or without a house before the crawl (briefing) or after it (results), never while down.</summary>
+    bool WardrobeAllowed(NightPhase phase, NetworkPlayer local) =>
+        local != null && (_night.HasHouse ? _spot == HouseSpot.Wardrobe : phase == NightPhase.Briefing || phase == NightPhase.Score)
         && (local.Controller == null || !local.Controller.IsFallen);
 
     void Buy(DrinkType drink) => Buy(drink, _menuVenue);
@@ -609,17 +641,19 @@ public class CrawlHUD : MonoBehaviour
         else
         {
             var nm = Unity.Netcode.NetworkManager.Singleton;
-            bool showRows = nm != null && nm.IsServer; // ConnectedClientsIds is server-only; clients see the summary
+            bool morning = _night.HasHouse && !PlayTest.Running;   // it goes on by itself
+            bool showRows = morning || nm != null && nm.IsServer; // ConnectedClientsIds is server-only; clients see the summary
             HudView.ResultRow[] rows = null;
-            if (showRows)
+            if (_night.HasHouse) rows = Rows();
+            else if (showRows)
             {
                 var ids = nm.ConnectedClientsIds;
                 rows = new HudView.ResultRow[ids.Count];
                 for (int i = 0; i < ids.Count; i++)
-                    rows[i] = new HudView.ResultRow { name = PlayerName(ids[i]), drinks = _night.DrinksFor(ids[i]), home = _night.IsHome(ids[i]) };
+                    rows[i] = new HudView.ResultRow { name = PlayerName(ids[i]), drinks = _night.DrinksFor(ids[i]), home = _night.IsHome(ids[i]), money = _night.Earnings(ids[i]) };
             }
             bool home = phase == NightPhase.Home;
-            _view.SetResults(new HudView.ResultsData
+            var card = new HudView.ResultsData
             {
                 core = _night.Core,
                 caps = Purse.Caps, capsTonight = Purse.TonightAll, capsWhy = CapsWhy(),
@@ -629,8 +663,10 @@ public class CrawlHUD : MonoBehaviour
                 lifetime = local ? local.LifetimeEarnings : 0, bonus = local ? local.WalletBonus : 0,
                 tier = local ? local.HomeTier : -1, hauled = local && local.HauledHome, kept = local ? Powers(local.Tomorrow) : "",
                 title = home ? (_night.IsHome(me) ? "YOU MADE IT HOME" : "THE SUN IS UP") : "THE MORNING AFTER",
-                button = home && _night.HasHouse ? "BACK TO THE HOUSE" : home ? "GO TO SLEEP" : "NEXT NIGHT",
-            });
+                button = home && _night.HasHouse ? "BACK TO THE HOUSE" : home ? "GO TO SLEEP" : "NEXT NIGHT", wait = morning,
+            };
+            _view.SetResults(card);
+            if (morning) { card.wait = false; card.button = "GET UP"; _card = card; }
         }
 
         WatchSloshed(phase, local);

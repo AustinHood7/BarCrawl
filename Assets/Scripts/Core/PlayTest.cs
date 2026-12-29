@@ -21,7 +21,8 @@ public static class PlayTest
         if (s == UnityEditor.PlayModeStateChange.EnteredEditMode) UnityEditor.SessionState.SetBool(Key, false);
     };
 #elif BARCRAWL_SPAWN_CHECK
-    public static bool Running => true;
+    // -wakeHost / -wakeGuest play the real start (WakeCheck).
+    public static readonly bool Running = !System.Environment.CommandLine.Contains("-wake");
 #else
     public static bool Running => false;
 #endif

@@ -49,7 +49,7 @@ public class HudView : MonoBehaviour
 
     public struct MenuRow { public string icon; public DrinkType drink; public string name, blurb, reason; public int price; }
 
-    public struct ResultRow { public string name; public int drinks; public bool home; }
+    public struct ResultRow { public string name; public int drinks, money; public bool home, hauled; }
 
     public struct ResultsData
     {
@@ -64,7 +64,9 @@ public class HudView : MonoBehaviour
         /// <summary>Core Mode: bottle caps you have, got tonight, and for what.</summary>
         public int caps, capsTonight;
         public string capsWhy;
-        public ResultRow[] rows; // null for clients (only the host knows everyone)
+        public ResultRow[] rows; // null for clients without a house (only the host knows everyone)
+        /// <summary>The night is turning over: nothing to click yet.</summary>
+        public bool wait;
     }
 
     public event Action SwitchCore, DifferentCity, NewLayout, StartRun, ToggleRoute, CycleMixer, ResultsButton;
@@ -515,12 +517,12 @@ public class HudView : MonoBehaviour
         {
             var row = UIKit.Img(_resultsRoot, "Row " + i, UIKit.Rounded(12), new Color(1f, 1f, 1f, 0.045f)).rectTransform;
             row.At(UIKit.Top, new Vector2(0f, -316f - i * 58f), new Vector2(680f, 50f));
-            var name = L(row, "Name", "", UIKit.Face.Bold, 26f, UIKit.Text, TextAlignmentOptions.Left, UIKit.Left, new Vector2(20f, 0f), new Vector2(300f, 40f));
+            var name = L(row, "Name", "", UIKit.Face.Bold, 26f, UIKit.Text, TextAlignmentOptions.Left, UIKit.Left, new Vector2(20f, 0f), new Vector2(215f, 40f));
             var icon = UIKit.Img(row, "Beer", UIKit.Icon("Beer"), Color.white);
-            icon.rectTransform.At(UIKit.Left, new Vector2(320f, 0f), new Vector2(40f, 40f));
-            var drinks = L(row, "Drinks", "", UIKit.Face.Display, 32f, UIKit.Amber, TextAlignmentOptions.Left, UIKit.Left, new Vector2(366f, 1f), new Vector2(120f, 40f));
+            icon.rectTransform.At(UIKit.Left, new Vector2(240f, 0f), new Vector2(40f, 40f));
+            var drinks = L(row, "Drinks", "", UIKit.Face.Display, 32f, UIKit.Amber, TextAlignmentOptions.Left, UIKit.Left, new Vector2(284f, 1f), new Vector2(250f, 40f));
             var c = UIKit.Chip(row, "State", "HOME", UIKit.Good, 30f, 22f);
-            c.root.At(UIKit.Right, new Vector2(-14f, 0f), new Vector2(100f, 30f));
+            c.root.At(UIKit.Right, new Vector2(-14f, 0f), new Vector2(128f, 30f));
             _rRows.Add((row, name, drinks, c));
         }
         _rButton = UIKit.MakeButton(_resultsRoot, "Continue", "CONTINUE", UIKit.ButtonStyle.Primary, () => ResultsButton?.Invoke(), 34f);
@@ -845,16 +847,16 @@ public class HudView : MonoBehaviour
             var row = d.rows[i];
             r.root.anchoredPosition = new Vector2(0f, y - 126f - i * 58f);
             r.name.text = row.name;
-            r.drinks.text = row.drinks == 1 ? "1 DRINK" : $"{row.drinks} DRINKS";
+            r.drinks.text = (row.drinks == 1 ? "1 STOP" : $"{row.drinks} STOPS") + $"   <color=#{ColorUtility.ToHtmlStringRGB(row.home ? UIKit.Good : UIKit.Bad)}>{(row.home ? "" : "LOST ")}${row.money}</color>";
             var sc = row.home ? UIKit.Good : UIKit.Bad;
-            r.chip.label.text = row.home ? "HOME" : "WATCHED THE SUNRISE";
+            r.chip.label.text = !row.home ? "SUNRISE" : row.hauled ? "DRAGGED" : "HOME";
             r.chip.label.color = Color.Lerp(sc, Color.white, 0.25f);
             r.chip.fill.color = UIKit.A(sc, 0.16f);
             r.chip.root.Find("Border").GetComponent<Image>().color = UIKit.A(sc, 0.6f);
         }
         float h = -y + 126f + rows * 58f + 120f;
         _resultsRoot.sizeDelta = new Vector2(780f, h);
-        _rButton.label.text = d.client ? "WAITING FOR HOST" : d.button;
-        _rButton.button.interactable = !d.client;
+        _rButton.label.text = d.client ? "WAITING FOR HOST" : d.wait ? "SLEEPING IT OFF" : d.button;
+        _rButton.button.interactable = !d.client && !d.wait;
     }
 }

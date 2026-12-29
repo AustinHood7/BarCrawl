@@ -76,8 +76,13 @@ public partial class NetworkPlayer
     [Rpc(SendTo.Server)]
     void CycleLoadoutRpc(RpcParams args=default)
     {
-        if (args.Receive.SenderClientId != OwnerClientId || locker == null || Armed ||
-            !NightManager.Instance || NightManager.Instance.CurrentPhase != NightPhase.Briefing) return;
+        if (args.Receive.SenderClientId == OwnerClientId && NightManager.Instance && NightManager.Instance.CurrentPhase is NightPhase.Briefing or NightPhase.House) ServerCycleLoadout();
+    }
+
+    /// <summary>Host: the next thing in the locker, or nothing. It's handed out when the run starts.</summary>
+    internal void ServerCycleLoadout()
+    {
+        if (!IsServer || locker == null || Armed) return;
         var s = Stash;
         s.Selected = s.Selected == WeaponKind.None && s.Bats > 0 ? WeaponKind.Bat :
             s.Selected != WeaponKind.Pistol && s.Pistols > 0 ? WeaponKind.Pistol : WeaponKind.None;
