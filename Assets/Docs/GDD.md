@@ -1,6 +1,6 @@
 # BarCrawl — Game Design Document
 
-_Working title: Drunken Journey Home · Last updated: 2026-12-13_
+_Working title: Drunken Journey Home · Last updated: 2026-12-28_
 
 This is the **what the game is and why** document. For build order, milestones and status, see [ROADMAP.md](ROADMAP.md).
 
@@ -11,6 +11,8 @@ This is the **what the game is and why** document. For build order, milestones a
 **BarCrawl** is a first/third-person, physics-driven co-op party game for 1–4 players. Each night the crew is dropped into a procedurally generated city with its own theme, and has to hit as many bars as it can before last call. Every alcoholic drink builds traits and makes you harder to steer. Then everyone has to stumble home before sunrise: dodging cops, brawling, and dragging unconscious friends across the finish line. At home, you finish your bedtime routine, get scored, and carry buffs and scars into the next night of the crawl.
 
 Think of the structure of Lethal Company or R.E.P.O. (a new generated map each night, a quota that rises, get back before time runs out), but the "loot" is drinks and the hazard is your own legs.
+
+**Where it's heading (planned, not built):** some of the people in this town aren't people, and only drunk people can tell. See [Next: some of them aren't people](#next-some-of-them-arent-people) in §3.
 
 - **Engine:** Unity 6 (URP), C#
 - **Platform target:** PC / Steam
@@ -56,27 +58,180 @@ A switch for the host in the first briefing (off by default). **Get as drunk as 
 | Before the crawl | As much as you like | One drink |
 | Fighting | Whips, finishers, moves, slide kick, block, haymaker, bat, pistol | Click to punch, F to shove (nobody blocks a shove), grab and click to throw, dodge |
 | Streets | Food, rivals, dice, dealers, mystery cans; crew chaos | Food and rivals; muggers stay |
-| Night | 15 minutes (12 + 3) | 9 minutes (7 to last call, 2 to get home) |
+| Night | 15 minutes (12 + 3) | 12 minutes (9 to last call, 3 to get home). Five bars, 60 m or more apart; home about 150 m from the nearest of them |
+| Another drink at the same bar | No | As many as you like. Only the first one pays, the rest just get you drunker |
+| After last call | Bars close | Bars close and the lamps go out street by street, the far side of town first, home last |
 | Target | One for the whole crew | Per player: 2 / 3 / 4 / 5 / 6 stops' worth, then +$100 a night. It drops when somebody leaves and never rises for a late joiner. |
 | Dragged home knocked out | Plain pay, no powers kept | Full pay for how drunk you are, powers kept. The HUD shows what a friend on the ground is worth. |
-| Target missed | You lose the $5 bonus | The crawl is over: back to night 1 with empty banks. Lifetime records stay. |
+| Target missed | You lose the $5 bonus | The crawl is over: back to night 1 with empty banks. Bottle caps and what they bought stay. |
 
-**The crew's house.** A rough first version of the hub: a living room and a garage. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick another city. The map lists every bar with its special, items and house night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
+**The crew's house.** A rough first version of the hub: a living room and a garage. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick one of three cities. The map lists every bar with its special, items and house night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
 
 **What the house is for.** Money that gets home goes to your bank and to the crew's money. The crew's money pays for things in the garage. The first chain:
 
-1. A pub in tonight's city has a moose head on the wall. Taking it down brings two or three people after you.
-2. Get it through your front door and it hangs over the fireplace for good.
-3. With the moose up, $50 per player repairs the garage.
+1. Every city has one big thing to steal: a moose head, a jukebox or a goose (see *Three cities*).
+2. Get it through your front door and it stays for good.
+3. With any of them home, $50 per player repairs the garage.
 4. The garage builds the **plunger gun** ($60 the first time, $30 after that). Q / LB fires a plunger on a rope that yanks props, strangers and friends to you, out cold or not. 14 m range, 2.4 s between shots, and drink spoils the aim like for every weapon.
 
 The strip at the top of the screen and the sign over the workbench always name the next thing to go for.
 
-**What you can lose.** Miss the target and the crew's money and every plunger gun you were carrying are gone. A gun left on the workbench is safe, and so is one brought home on a night that meets the target. Whoever is still out at sunrise wakes up at home without theirs. The moose, the garage and knowing how to build things stay, also between sessions, saved by the host. The crew's money lasts as long as the host's session, a plunger gun until its owner leaves.
+**What you can lose.** Miss the target and the crew's money and every plunger gun you were carrying are gone. A gun left on the workbench is safe, and so is one brought home on a night that meets the target. Whoever is still out at sunrise wakes up at home without theirs. The trophies, the garage and knowing how to build things stay, also between sessions, saved by the host. The crew's money lasts as long as the host's session, a plunger gun until its owner leaves.
 
-Planned, not built: a shopping trolley, a fire extinguisher, a bat, a megaphone and a buddy rope, upgrades for each, more rooms and trophies, clothes to unlock, cities worth choosing between.
+**The statue (The Village).** The founder stands on a plinth in the park. Seven minutes in (on night 1 at last call) he climbs down.
+
+- He moves only while nobody is looking. On your screen he never moves.
+- Near him everybody has to blink. Sober that's a flicker every seven seconds, blackout drunk it's almost a second every two or three. Getting drunk pays, and it lets him closer.
+- Inside a bar you're safe while the bar is open. He waits outside.
+- He catches you from behind: out cold, then he drags you up to 25 m away from home. Watching him from close by, a camera flash or a friend grabbing you makes him let go, and he rests for 15 seconds.
+- He can't be hurt. Rummaging makes noise, he hears it, and a lot of it brings him down early.
+- 3.2 m/s while the bars are open, 4.6 m/s after last call.
+
+**Finds.** Nine places a night to go through: bins down alleys, lost-property boxes at bars, suitcases by the walls. Hold E for three seconds. About 35% something for your hands, 12% something to wear, 3% the city's rare find, otherwise cash, pocket items or rubbish. Alleys and odd corners have better odds. One place a night always holds something the crew never had. A floored rival drops something one time in four.
+
+You carry one thing in your hands (Q / LB uses it) and one in your pocket (3 / d-pad right swaps). Knocked out you drop both, and whatever you found to wear, for anybody to pick up. Every find helps and annoys:
+
+| The Village | Helps | Annoys |
+|---|---|---|
+| Flash camera | Freezes the statue for 6 s, staggers strangers | Blinds friends who look into it |
+| Dog leash | Pulls a knocked-out friend at nearly full speed, hands free | Clips to a friend who's awake; Q again yanks them |
+| Statue's spare head (rare) | The statue ignores you | You see through two holes |
+| Beret, pigeon | They look good | On you |
+
+| Midtown | Helps | Annoys |
+|---|---|---|
+| Taxi whistle | A cab races to wherever you look and bowls over whoever is after you (every 40 s) | It won't brake for friends either |
+| Giant foam finger | Slaps a stranger across the street (every 4 s) | Sends a friend about 12 m |
+| Taxi sign (rare, worn) | Lights your way home | Rivals notice you from almost twice as far |
+| Foam crown, hot dog | They look good | On you |
+
+| Brooklyn | Helps | Annoys |
+|---|---|---|
+| Air horn | Everyone nearby drops what they're doing (every 12 s) | Tipsy friends stagger, wasted ones fall over |
+| Fire extinguisher | A cloud that makes pursuers lose you, and a push backwards (every 5 s) | White-out for a friend who gets it in the face |
+| Dog head (rare, worn) | No rival starts a fight with you | You bark, more often the drunker you are, and things hear it |
+| Cooking pot, traffic cone | They look good | On you |
+
+Pranks never cost a friend health. A slap can still send somebody into real traffic, and that does hurt. Tools last for the crawl: the house has a shelf to leave them on. Hats belong to the crew for good once they're home and hang on the two hat stands.
+
+**Three cities.** Every night the map in the house shows three cards, one city each. The host picks at the map, everybody sees the same cards and going back and forth brings back the same streets. A card shows the city, tonight's twist, what there is to steal and what turns up only there. Finds the crew has never had are black outlines.
+
+| City | The big thing to steal | Getting it home | Once it's home |
+|---|---|---|---|
+| The Village | Moose head, on a pub wall | Two or three people come after you | Looks great over the fireplace |
+| Midtown | Jukebox, on the floor of a bar | It starts playing and can't be stopped, so the street hears you coming | +$10 pocket money for everybody, every night |
+| Brooklyn | A live goose, out by one of the special places | It hops away until it's tired and honks in your arms | It bites you awake two seconds sooner after a knockout, and lives in the living room |
+
+Any one of the three opens the garage repair. Each can only be won once.
+
+| Twist | Takes | Gives |
+|---|---|---|
+| Power cut | No street lights all night | Bars pay $25 more a stop |
+| Big storm | Little grip: you slide when you stop or turn | Nothing hears you |
+| Everyone's drunk | Nobody in town walks straight | Drinks half price |
+| Bin day | More places that make noise when you search them | Twice as many places to search |
+
+The first card of the very first night has no twist.
+
+**Two kinds of money.** Dollars belong to the night: you spend them at bars, muggers take them, a lost crawl empties the crew's pot. Bottle caps belong to you: nothing ever takes them away, not even a lost crawl. Every $10 that gets home is a cap, a dare is 20, and the first time the crew brings home a new trophy everybody gets 25. The starting wallet no longer grows with what you banked before.
+
+**Secret dares.** When the crawl starts everybody gets one dare only they can read, never the same one twice in a row: get hit by a car, fall over four times, put a friend on the floor, floor two strangers, try the special at one particular bar, drink at four bars, go through four bins, walk home in something you found, be the last one home, get home hammered, carry the trophy yourself, drag a friend home, or stand next to the statue once it's awake. It pays the moment it's done and the crew only then hears what it was. If a friend is acting strangely, that's probably why.
+
+**Last orders.** In the last minute before the bars close every new stop pays double. One more, or start walking?
+
+**The machine.** A vending machine in the living room takes caps. Try anything on before you pay. You wear one thing in each place. Gear changes how you play and always has a catch:
+
+| Gear | Caps | Good | Bad |
+| --- | --- | --- | --- |
+| Roller Skates | 40 | Run 25% faster | You need three times as far to stop |
+| Bunny Slippers | 60 | Searching is silent, rivals notice you half as far | 8% slower |
+| Moon Boots | 90 | Jump twice as high | Every landing shoves your balance |
+| Fanny Pack | 40 | $15 more every night | Muggers take all your cash, not 40% |
+| Rubber Duck | 70 | Hits hurt 40% less | They push you half again as hard |
+| Keg Pack | 150 | Jump again in the air to take off, every 5 seconds | The statue hears it |
+
+The rest is for show: seven hats (15 to 120), four faces (10 to 35), three colours for your own clothes (20, solid gold 150) and three ways to fall over (30 to 75). A hat you found on the street goes over one you bought. Everything in the wardrobe stays free. A good night is worth 30 to 50 caps, so there's something new every night or two and the big things take a few. The prices are first guesses.
+
+**Photos of the night.** A hidden camera follows everybody and keeps the best picture of each kind of moment: the theft, the escape, the statue right behind you, a car, a knockout, being dragged home, and one of the crew before it all started. Nobody is told. The morning after, the pictures come up one by one in the house with the time and a caption. Anyone can pick the one that goes on the fridge, otherwise the best one does. The fridge holds six, one per night, and stays between sessions on the host's machine.
+
+Planned, not built: a street parade as a twist, a finale on night 5, voice chat that fades with distance, combining two of the same tool in the garage, a buddy rope, upgrades for each tool, more rooms and trophies. The bigger change of direction, with the monsters and the trolley, is the next section.
 
 Shops still sell knuckles, jackets, shoes, salts, money belts and sandwiches. The locker keeps its contents but stays shut. The numbers are first guesses and need playtests.
+
+### Next: some of them aren't people
+
+**Status: planned, nothing in this section is built except the statue.** It changes the Core Mode run described above. The full game stays as it is. All numbers are first guesses.
+
+> Some of the people in this town aren't people, and only drunk people can tell.
+
+It should feel like a fun night out that goes wrong, not horror from the first minute. The drinking, the stumbling and the jokes stay. The monsters are what the night turns into.
+
+**The run**
+
+| Time | What happens |
+|---|---|
+| 0–3 min | You step out blind. The streets are calm, so grab everything. |
+| 3–9 min | The first monsters show themselves, mostly to people who are on their own. |
+| 9–12 min | Last call. The skins come off and everyone runs for home while the lamps go out behind them. |
+
+**Starting blind.** No compass, bar names or distances. You find your way by looking: bars have neon, home has a sign you can see over the rooftops, and its street goes dark last. The clock is a watch you raise to check. Most of the boxes on screen go.
+
+**Everything is worth something.** From the first second there is something to pick up: bottles, chairs, signs, tools, and the furniture and neon inside the bars. Small things go in your pockets. Big things take both hands, so you can't fight while you carry them. There are no material types to learn. At home each thing goes on one of two piles:
+
+- **The sell pile** counts toward tonight's target.
+- **The workbench pile** builds gear.
+
+**Drinking multiplies the loot.** Drinks no longer pay by themselves. What you bring through the door is worth up to triple, depending on how drunk you are when you carry it in. Sober hands are safe, drunk hands are rich. This has to stay the biggest decision of the night, because it's what makes the game ours.
+
+**The skin suits**
+
+- **Sober**, everybody looks normal.
+- **Drunk**, you see seams down their backs, eyes that blink sideways and arms that are too long. The friend who sees the truth is the one nobody believes.
+- **Blackout drunk**, you also see a few that aren't real. Punch a suspect and you either expose a monster or start a fight with an innocent man.
+- **They only change when you're alone.** They follow you between bars. With friends close by they keep pretending. On your own, the skin splits and something 3.5 metres tall unfolds.
+
+Splitting up gets more loot and sets them off. That is the choice the crew keeps making all night.
+
+**Last call.** The music stops. Everyone on the street turns to look at you, and the skins come off. Then it's a sprint home. The front door becomes a real doorway on the street, not a teleport, so you can defend it or run back out for a friend.
+
+**The monsters.** Big, grotesque and different from each other. Each has one rule you can say in a sentence, and most of them need a friend to get you out.
+
+| Monster | Rule |
+|---|---|
+| The skin suits | Don't be alone |
+| The Statue (built) | Don't look away |
+| The Conga: fused partygoers dancing down the street | Don't touch it. You're stuck dancing until a friend pulls you out |
+| The Drain: long arms out of the manholes | Watch your feet. It's a tug of war for whoever it grabs |
+| The Cab: a taxi with a mouth | Don't step off the kerb |
+| The Bouncer: fills a whole alley | Takes two of you to beat, and guards the chest |
+
+**No two runs alike, even in the same city.** Each night secretly picks two or three monsters, where they live, where the good loot is and which streets are blocked. Nobody is told. The only warnings are things you can see, like an open manhole.
+
+**Splitting up and regrouping**
+
+- Some jobs pull the crew apart, like one player holding a power switch while the others empty a shop across town.
+- Heavy loot, rescues and the Bouncer bring everyone back together.
+
+**The chest.** One a night: locked, heavy and guarded. You carry it home and open it together in the living room. It always holds something the crew has never had.
+
+**The trolley.** A shopping trolley holds the crew's haul. The size of the pile shows how the run is going, and it tips over when somebody drunk takes a corner too fast.
+
+**What goes.** Muggers and rival gangs mostly disappear. Ordinary people stay, because any of them could be a monster.
+
+**Who decides.** The host picks the monsters, which people are wearing a skin, and when one of them changes. Each machine draws the seams from its own player's drunkenness, so two friends looking at the same person can see different things.
+
+**Order of work**
+
+1. **The Village only:** the blind start, loot everywhere, the two piles, the drink multiplier, the skin suits, and the sprint at last call to a real front door. The skin suit starts as a prototype that stretches the characters we already have.
+2. **Play it.** Is grabbing things while drunk fun by itself? Is the skin suit scary? Only then a proper monster model, which is the biggest unknown: the statue only swaps between fixed poses, and these have to move well.
+3. **After that:** the trolley, the chest and its guard, then the other monsters one at a time.
+
+**Still open**
+
+- Playing solo: you're always alone, so the skin suits need a different trigger.
+- How far away a friend can be before you count as alone.
+- What the jukebox, the goose, the dares and last orders turn into once drinks stop paying.
+- Who can shut the front door, and what happens to anyone still outside.
 
 ### Bars
 
@@ -137,7 +292,7 @@ The host reads the player's synced sobriety at the home trigger, multiplies that
 - Spend wallet cash on drinks. The first eligible order at a new bar earns $50 to carry, then $75, $100 and another $25 per additional stop. Each player has their own streak. A mixer costs $2 extra and adds $25 to that stop. The meeting bar, Water and Energy Drink never pay.
 - Use Tab and click Track Home to navigate back early. Track Bars resumes the crawl. Last call always points home. Crossing home before sunrise banks your haul once and locks further purchases. At sunrise, any earnings still outside are lost.
 - Each crew target equals the plain payouts from the configured stop count. Nights 1–5 use 3, 4, 5, 6 and 8 stops, yielding $225, $350, $500, $675 and $1,100. Multiple players can contribute at the same bar. Only banked money meets the goal. The live total includes money still at risk.
-- Meeting the target adds $5 to everyone's next starting wallet. Each $150 you personally bank in the current session adds $5 to future wallets, capped at $60 personal bonus. Missing the target still advances the night. Scars and bedtime tasks remain future work.
+- Meeting the target adds $5 to everyone's next starting wallet. Each $150 you personally bank in the current session adds $5 to future wallets, capped at $60 personal bonus. Core Mode has neither bonus: see *Two kinds of money*. Missing the target still advances the night. Scars and bedtime tasks remain future work.
 - Lifetime earnings and discovered recipes persist on this device. They are records only. Wallet bonuses come from the current host session.
 
 ### Street encounters
@@ -486,6 +641,7 @@ Compare the bat and pistol alongside the existing throwable bottle.
 ## 9. Design principles
 
 - **Clip-worthy first.** Every event, animation and physics interaction should be worth watching on a stream.
+- **A clip explains itself.** A stranger watching ten seconds on mute should see what somebody wants and what's about to go wrong. Depth comes from the choices players make, not from more rules.
 - **Greed is the difficulty slider.** Every extra bar makes you drunker and further from home; that choice should feel rewarding, never like a trap.
 - **Scars tell a story, they don't block progress.**
 - **Co-op comedy beats solo mastery.** The best moments come from friends failing together: dragging, shoving, catching each other.
