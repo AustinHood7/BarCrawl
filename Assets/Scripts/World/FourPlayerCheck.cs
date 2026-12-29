@@ -612,7 +612,7 @@ public class FourPlayerCheck : MonoBehaviour
     // Host and one guest (-drag). The guest is knocked out three times: helped up the first time, out cold after that.
     // The host drags them over a kerb sober and blackout drunk, they get up by themselves, and at last go in at home.
     // Without -nographics the host saves Logs/drag_*.png. With -core the host waits for the guest and switches Core Mode on:
-    // the target counts both, a body pays what its owner would have earned walking in, and the target drops when they leave.
+    // the crew counts both, a body pays what its owner would have earned walking in, and the crew shrinks when they leave.
     IEnumerator DragCheck(bool host, NetworkManager nm)
     {
         while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
@@ -645,9 +645,8 @@ public class FourPlayerCheck : MonoBehaviour
             night.StartRun();
         }
         while (night.CurrentPhase != NightPhase.Run || NetworkPlayer.All.Count < 2 || !CityNavMesh.Ready) yield return null;
-        int bothGoal = night.MoneyGoal;
-        bool agreed = CoreMode.On == core && (!core || night.Crew == 2 && bothGoal == 2 * NightManager.Target(night.Night.Quota));
-        Debug.Log($"DragCheck {(agreed ? "ok  " : "FAIL")} core={CoreMode.On} crew={night.Crew} target=${bothGoal} menu={string.Join(",", BarConcept.At(night.Night.Seed, 0).Menu)}");
+        bool agreed = CoreMode.On == core && (!core || night.Crew == 2);
+        Debug.Log($"DragCheck {(agreed ? "ok  " : "FAIL")} core={CoreMode.On} crew={night.Crew} menu={string.Join(",", BarConcept.At(night.Night.Seed, 0).Menu)}");
         void Slab(Vector3 at, Vector3 size)
         {
             var c = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -839,7 +838,7 @@ public class FourPlayerCheck : MonoBehaviour
             if (core)
             {
                 yield return new WaitForSecondsRealtime(.3f);
-                Expect(night.CurrentPhase != NightPhase.Run || night.Crew == 1 && night.MoneyGoal == bothGoal / 2, $"they left: crew {night.Crew}, target ${night.MoneyGoal}, {night.CurrentPhase}");
+                Expect(night.CurrentPhase != NightPhase.Run || night.Crew == 1, $"they left: crew {night.Crew}, {night.CurrentPhase}");
             }
             Debug.Log($"DragCheck host pass={ok}");
             Application.Quit(ok ? 0 : 1);
@@ -1060,7 +1059,7 @@ public class FourPlayerCheck : MonoBehaviour
         if (host) { night.CompleteHome(); yield return new WaitForSecondsRealtime(.5f); night.StartNextNight(); }
         while (night.CurrentPhase != NightPhase.Briefing && Time.realtimeSinceStartup < limit) yield return null;
         yield return new WaitForSecondsRealtime(1.5f);
-        Expect(night.Night.Number == 1 && !guest.OwnsPlunger && !guest.Pregamed && night.HouseNow.Fund == 0 && night.HouseNow.Garage && night.HouseNow.Plunger, "crawl lost: money and gun gone, garage and recipe kept");
+        Expect(night.Night.Number == 2 && guest.OwnsPlunger && !guest.Pregamed && night.HouseNow.Fund == 40 && night.HouseNow.Garage && night.HouseNow.Plunger, $"next night: ${night.HouseNow.Fund}, gun, garage and recipe kept");
         Debug.Log($"HouseCheck {role} pass={good}");
         yield return new WaitForSecondsRealtime(host ? 3f : .5f);
         nm.Shutdown();

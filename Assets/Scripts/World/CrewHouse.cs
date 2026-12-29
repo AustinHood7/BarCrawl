@@ -523,7 +523,7 @@ public sealed class CrewHouse : MonoBehaviour
 
     void DrawMap(CityGenerator city)
     {
-        _title.text = $"{city.Theme.displayName.ToUpperInvariant()}\n<size=45%><color=#FFC45C>NIGHT {_night.Night.Number}   ·   BRING HOME ${_night.MoneyGoal}{(_night.Night.Twist == Twist.None ? "" : "   ·   " + Twists.Name(_night.Night.Twist))}</color></size>";
+        _title.text = $"{city.Theme.displayName.ToUpperInvariant()}\n<size=45%><color=#FFC45C>NIGHT {_night.Night.Number}{(_night.Night.Twist == Twist.None ? "" : "   ·   " + Twists.Name(_night.Night.Twist))}</color></size>";
         var text = new System.Text.StringBuilder();
         for (int i = 0; i < city.Bars.Count; i++)
         {

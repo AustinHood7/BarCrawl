@@ -109,7 +109,7 @@ public partial class NightManager
         if (IsServer && !_planned && CityNavMesh.Ready && city.MeetingDoor)
         {
             _planned=true;
-            var sites=EncounterRoutes.Plan(city,crowd.Layout,Core ? 3 : Night.Quota,out RouteCount,out RoutesCovered,out RouteStops,_reserves);
+            var sites=EncounterRoutes.Plan(city,crowd.Layout,Core ? 3 : Night.Bars - 3,out RouteCount,out RoutesCovered,out RouteStops,_reserves);
             for (int i=0;i<sites.Count;i++)
             {
                 var site=sites[i];

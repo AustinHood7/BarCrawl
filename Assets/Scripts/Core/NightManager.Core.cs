@@ -2,17 +2,14 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>
-/// Core Mode's rules for the night (see <see cref="CoreMode"/>). The host owns the switch, the crew size and the outcome.
-/// Crew size is counted live in the briefing and only shrinks once the run is on: joining late never raises the target,
-/// and somebody leaving lowers it. It's replicated, so late joiners see the same target.
+/// Core Mode's rules for the night (see <see cref="CoreMode"/>). The host owns the switch and the crew size.
+/// Crew size is counted live at home and only shrinks once the run is on. It's replicated, so late joiners see the same prices.
 /// </summary>
 public partial class NightManager
 {
     [Header("Core Mode")]
-    [Tooltip("Stops per player the target is worth, per night. After the last one the target keeps growing by coreRaise.")]
-    [SerializeField] private int[] coreQuotaByNight = { 2, 3, 4, 5, 6 };
-    [Tooltip("Dollars per player added for every night past the end of that list.")]
-    [SerializeField] private int coreRaise = 100;
+    [Tooltip("Cash each player starts the night with, per night (the last value repeats).")]
+    [SerializeField] private int[] coreCashByNight = { 40, 45, 50, 55, 60 };
     [SerializeField, Min(1)] private float coreBarSeconds = 540f;
     [SerializeField, Min(1)] private float coreHomeSeconds = 180f;
     [Tooltip("Bars in town, every night: three are a night's work, five leave a choice.")]
@@ -26,11 +23,6 @@ public partial class NightManager
     float ReturnSeconds => Core ? coreHomeSeconds : returnSeconds;
     /// <summary>Seconds from last call to sunrise.</summary>
     public float ReturnLength => ReturnSeconds;
-
-    int CoreGoal => Crew * (Target(Night.Quota) + coreRaise * Mathf.Max(0, Night.Number - coreQuotaByNight.Length));
-
-    /// <summary>The night is over and the crew came up short: the next one is a new crawl.</summary>
-    public bool CrawlOver => Core && _phase.Value is NightPhase.Home or NightPhase.Score && !QuotaMet;
 
     /// <summary>The switch is offered at home (and, where a test skips the house, before the first night).</summary>
     public bool CanSwitchCore => useGeneratedCity && (InHouse || !HasHouse && _phase.Value == NightPhase.Briefing && _night.Value.Number == 1);

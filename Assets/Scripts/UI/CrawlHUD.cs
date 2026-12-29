@@ -4,9 +4,9 @@ using UnityEngine;
 /// <summary>
 /// The crawl HUD's logic (local only; added to NightManager at runtime). The look is <see cref="HudView"/>
 /// (uGUI, built in code); this class reads NightManager's synced state every frame and feeds it:
-///   • Briefing: tonight's city, quota and where to meet (the meeting bar by the taxi); the host can
+///   • Briefing: tonight's city and where to meet (the meeting bar by the taxi); the host can
 ///     reroll the city or its layout; Start the crawl.
-///   • Run: clock with last call / sunrise, bars hit vs quota, your drinks, a feed of who bought what
+///   • Run: clock with last call / sunrise, crew haul, your drinks, a feed of who bought what
 ///     where, and an arrow to the nearest bar you haven't drunk at.
 ///   • Always (briefing + run): your cash, the "E: order" prompt at a bar door or the bartender, and
 ///     the drinks menu (1–4 or click; E closes). Purchases go to the host, which validates them.
@@ -564,7 +564,7 @@ public class CrawlHUD : MonoBehaviour
         });
         // At home there's a room to walk around in: the card waits behind Tab.
         bool inside = _night.InHouse;
-        _view.SetHouse(inside && !_cursorFree, $"NIGHT {n.Number}   ·   {cityName}   ·   BRING HOME ${_night.MoneyGoal}",
+        _view.SetHouse(inside && !_cursorFree, $"NIGHT {n.Number}   ·   {cityName}",
             !inside ? "" : _night.Core ? $"Crew has ${_night.HouseNow.Fund}   ·   {_night.NextGoal}   ·   {Purse.Caps} caps" : "Pick a city on the board, then leave by the front door", _night.CanSwitchCore ? "TAB  options" : "");
 
         if (phase is NightPhase.Briefing or NightPhase.House)
@@ -572,12 +572,12 @@ public class CrawlHUD : MonoBehaviour
             var nm = Unity.Netcode.NetworkManager.Singleton;
             _view.SetBriefing(new HudView.BriefingData
             {
-                night = n.Number, quota = n.Quota, barsInTown = n.Bars, city = cityName,
+                night = n.Number, cash = _night.StartingCash, barsInTown = n.Bars, city = cityName,
                 tagline = theme != null ? theme.tagline : "",
                 lastCall = _night.FormatClock(_night.LastCallMinutes), sunrise = _night.FormatClock(_night.SunriseMinutes),
                 meetingBar = VenueName(NightManager.MeetingVenue), isHost = nm != null && nm.IsServer,
                 cursorLocked = Cursor.lockState == CursorLockMode.Locked,
-                goal = _night.MoneyGoal, core = _night.Core, crewSize = _night.Crew, canSwitch = _night.CanSwitchCore, hasHouse = _night.HasHouse, inside = inside,
+                core = _night.Core, canSwitch = _night.CanSwitchCore, hasHouse = _night.HasHouse, inside = inside,
             });
         }
         else if (phase == NightPhase.Run)
@@ -586,8 +586,8 @@ public class CrawlHUD : MonoBehaviour
             bool open = _night.BarsOpen;
             _view.SetRun(new HudView.RunData
             {
-                night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, quota = n.Quota, drinks = _night.DrinksFor(me),
-                goal = _night.MoneyGoal, core = _night.Core,
+                night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, drinks = _night.DrinksFor(me),
+                core = _night.Core,
                 crew = _night.Core ? _night.CrewWorth : _night.Earnings(), secured = _night.Earnings(securedOnly:true),
                 carried = _night.Earnings(me), home = _night.IsHome(me), trackHome = _trackHome,
                 drunk = local != null ? local.Controller.Drunkness.Drunk : 0f,
@@ -618,18 +618,18 @@ public class CrawlHUD : MonoBehaviour
                 for (int i = 0; i < ids.Count; i++)
                     rows[i] = new HudView.ResultRow { name = PlayerName(ids[i]), drinks = _night.DrinksFor(ids[i]), home = _night.IsHome(ids[i]) };
             }
-            bool home = phase == NightPhase.Home, over = _night.CrawlOver;
+            bool home = phase == NightPhase.Home;
             _view.SetResults(new HudView.ResultsData
             {
-                goal = _night.MoneyGoal, core = _night.Core, over = over,
+                core = _night.Core,
                 caps = Purse.Caps, capsTonight = Purse.TonightAll, capsWhy = CapsWhy(),
-                night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, quota = n.Quota, playersHome = _night.PlayersHome,
-                met = _night.QuotaMet, rows = rows, secured = _night.Earnings(securedOnly:true),
+                night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, playersHome = _night.PlayersHome,
+                rows = rows, secured = _night.Earnings(securedOnly:true),
                 carried = _night.Earnings(me), banked = _night.IsHome(me), client = !showRows,
-                lifetime = local ? local.LifetimeEarnings : 0, bonus = (local ? local.WalletBonus : 0) + _night.NextCrewBonus,
+                lifetime = local ? local.LifetimeEarnings : 0, bonus = local ? local.WalletBonus : 0,
                 tier = local ? local.HomeTier : -1, hauled = local && local.HauledHome, kept = local ? Powers(local.Tomorrow) : "",
-                title = over && (!home || _night.Core) ? "THE CRAWL IS OVER" : home ? (_night.IsHome(me) ? "YOU MADE IT HOME" : "THE SUN IS UP") : "THE MORNING AFTER",
-                button = home && _night.HasHouse ? (over ? "START OVER" : "BACK TO THE HOUSE") : home ? "GO TO SLEEP" : over ? "NEW CRAWL" : "NEXT NIGHT",
+                title = home ? (_night.IsHome(me) ? "YOU MADE IT HOME" : "THE SUN IS UP") : "THE MORNING AFTER",
+                button = home && _night.HasHouse ? "BACK TO THE HOUSE" : home ? "GO TO SLEEP" : "NEXT NIGHT",
             });
         }
 

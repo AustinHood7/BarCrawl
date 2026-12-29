@@ -641,7 +641,7 @@ public sealed class DiveReview : MonoBehaviour
             ScreenCapture.CaptureScreenshot($"Logs/reward-run-{i}.png");
             yield return new WaitForSeconds(.3f);
         }
-        if (night.QuotaMet || buyer.Bank != 0) Debug.LogError("Rewards banked early");
+        if (night.Earnings(securedOnly:true) != 0 || buyer.Bank != 0) Debug.LogError("Rewards banked early");
         night.RequestBuy(DrinkType.Water,2);
         yield return new WaitForSeconds(.3f);
         if (buyer.Mix.Additive != Mixer.Plain || night.Earnings()!=275+tips) Debug.LogError("Rewards water failed");
@@ -650,7 +650,7 @@ public sealed class DiveReview : MonoBehaviour
         pc.Teleport(city.Home.position,Quaternion.identity);
         yield return new WaitForSeconds(1);
         night.ServerPlayerReachedHome(buyer.OwnerClientId);
-        if (night.CurrentPhase != NightPhase.Home || !night.QuotaMet || buyer.Bank!=paid || buyer.LifetimeEarnings!=lifetime+paid)
+        if (night.CurrentPhase != NightPhase.Home || buyer.Bank!=paid || buyer.LifetimeEarnings!=lifetime+paid)
             Debug.LogError($"Rewards extraction failed {night.CurrentPhase} bank={buyer.Bank}");
         ScreenCapture.CaptureScreenshot("Logs/reward-home.png");
         yield return new WaitForSeconds(.4f);
@@ -658,7 +658,7 @@ public sealed class DiveReview : MonoBehaviour
         yield return new WaitForSeconds(.3f);
         night.StartNextNight();
         yield return new WaitForSeconds(2);
-        if (night.Earnings()!=0 || buyer.Cash!=night.StartingCash+5+Mathf.Min(NetworkPlayer.WalletCap,paid/150*5) || !buyer.Mix.Empty)
+        if (night.Earnings()!=0 || buyer.Cash!=night.StartingCash+Mathf.Min(NetworkPlayer.WalletCap,paid/150*5) || !buyer.Mix.Empty)
             Debug.LogError("Rewards next night failed");
         night.StartRun();
         yield return new WaitForSeconds(.4f);

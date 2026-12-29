@@ -157,7 +157,7 @@ public sealed class CityReview : CityReviewBase
         _night.CompleteHome(); yield return Wait(.3f);
         _night.StartNextNight(); yield return Wait(1.5f);
         o = _night.Offers;
-        Expect(_night.CrawlOver || o.A.Twist != Twist.None && o.A.Twist != o.B.Twist && o.B.Twist != o.C.Twist && o.A.Twist != o.C.Twist || _night.Night.Number == 1, $"night {_night.Night.Number}: {o.A.Twist}, {o.B.Twist}, {o.C.Twist}");
+        Expect(o.A.Twist != Twist.None && o.A.Twist != o.B.Twist && o.B.Twist != o.C.Twist && o.A.Twist != o.C.Twist || _night.Night.Number == 1, $"night {_night.Night.Number}: {o.A.Twist}, {o.B.Twist}, {o.C.Twist}");
     }
 
     IEnumerator Whistle()

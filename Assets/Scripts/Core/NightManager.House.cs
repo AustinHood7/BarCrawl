@@ -14,7 +14,7 @@ public enum Trophy : byte { Moose, Jukebox, Goose }
 /// Tests that start a host themselves skip it and begin at the taxi (<see cref="StartInHouse"/>); Core Mode always has it.
 /// The host owns everything here. <see cref="_house"/> is replicated, so late joiners see the same walls and workbench.
 /// Trophies, the garage and what you know how to build are saved on the host's machine and are never lost. The crew's
-/// money is what got home on this crawl: missing the target empties it. Requests are RPCs, checked for place and price.
+/// money and the shelf last as long as the session. Requests are RPCs, checked for place and price.
 /// The room itself (<see cref="CrewHouse"/>) is built locally by every machine, far away from the city.
 /// Whoever joins while the crew is home walks in here, later they join the night. Leaving loses nothing for the others.
 /// </summary>
@@ -94,7 +94,7 @@ public partial class NightManager
             if (!h.Garage) return $"Repair the garage: ${GarageCost}";
             var me = NetworkPlayer.Local;
             if (me != null && !me.OwnsPlunger) return h.Plunger ? $"Build another plunger gun: ${PlungerCost}" : $"Build the plunger gun: ${PlungerCost}";
-            return steal ?? "Bank the target";
+            return steal ?? "Fill the shelf";
         }
     }
 
@@ -316,16 +316,6 @@ public partial class NightManager
             player.ServerLoseKit();
             ServerPutInHouse(player);
         }
-    }
-
-    /// <summary>The target was missed: the crew's money and everything in their hands is gone. The house stays.</summary>
-    void ServerHouseLost()
-    {
-        foreach (var player in ServerPlayers()) player.ServerLoseKit();
-        var h = _house.Value;
-        h.Fund = 0;
-        h.Shelf = 0;
-        SetHouse(h, false);
     }
 
     // ── saving (host) ──

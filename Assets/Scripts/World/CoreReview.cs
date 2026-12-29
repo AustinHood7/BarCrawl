@@ -108,12 +108,12 @@ public sealed class CoreReview : MonoBehaviour
         yield return null;
 
         // The switch.
-        Expect(!CoreMode.On && night.MoneyGoal == NightManager.Target(night.Night.Quota), $"starts as the full game, target ${night.MoneyGoal}");
+        Expect(!CoreMode.On && night.Night.Bars == 6 && night.StartingCash == 45, $"starts as the full game, {night.Night.Bars} bars, ${night.StartingCash}");
         string fullMenus = Shelves(night);
         int seed = night.Night.Seed;
         night.SetCoreMode(true);
         yield return City(night, seed);
-        Expect(CoreMode.On && night.Night.Number == 1 && night.Night.Quota == 2 && night.MoneyGoal == NightManager.Target(2), $"on: night {night.Night.Number}, quota {night.Night.Quota}, target ${night.MoneyGoal} for {night.Crew}");
+        Expect(CoreMode.On && night.Night.Number == 1 && night.Night.Bars == 5 && night.StartingCash == 40, $"on: night {night.Night.Number}, {night.Night.Bars} bars, ${night.StartingCash}");
         Shot("core_briefing");
         yield return null;
         seed = night.Night.Seed;
@@ -143,7 +143,7 @@ public sealed class CoreReview : MonoBehaviour
         limit = Time.realtimeSinceStartup + 15f;
         while (!night.Planned && Time.realtimeSinceStartup < limit) yield return null;
         yield return new WaitForSecondsRealtime(.8f);
-        Expect(night.CurrentPhase == NightPhase.Run && night.Night.Quota == 2, "run started");
+        Expect(night.CurrentPhase == NightPhase.Run, "run started");
         var stops = Enumerable.Range(0, night.ReviewStops.Count).Select(i => night.ReviewStops[i].Kind).ToList();
         Expect(stops.Count > 0 && stops.All(CoreMode.Has), $"street stops: {string.Join(", ", stops)}");
         var gear = Field<NetworkList<NightManager.Gear>>(night, "_gear"); int lying = 0;
@@ -153,11 +153,11 @@ public sealed class CoreReview : MonoBehaviour
         yield return new WaitForSecondsRealtime(.2f);
         Expect(CoreMode.On, "can't be switched during the run");
 
-        // As if three had set out and two dropped: the target follows whoever is left.
+        // As if three had set out and two dropped: the crew is whoever is left.
         Field<NetworkVariable<int>>(night, "_crew").Value = 3;
-        int three = night.MoneyGoal;
+        int three = night.Crew;
         yield return null; yield return null;
-        Expect(three == 3 * NightManager.Target(2) && night.Crew == 1 && night.MoneyGoal == NightManager.Target(2), $"three set out for ${three}, one left: ${night.MoneyGoal}");
+        Expect(three == 3 && night.Crew == 1, $"{three} set out, {night.Crew} left");
 
         // A bar: the menu, a mixer that must be refused, a drink with one effect.
         var bar = night.City.Bars[0]; var concept = night.Concept(0); var order = bar.OrderPoint;
@@ -188,31 +188,31 @@ public sealed class CoreReview : MonoBehaviour
         yield return null; yield return null;
         yield return Fight(p, pc, input, combat);
 
-        // Home short of the target: the crawl is over and the next one starts from nothing.
+        // Home sober with one drink's money: the next night comes and the money stays.
         pc.Drunkness.SetSobriety(1f);
         night.ServerPlayerReachedHome(p.OwnerClientId);
         yield return new WaitForSecondsRealtime(.3f);
         int banked = p.Bank;
-        Expect(night.CurrentPhase == NightPhase.Home && !night.QuotaMet && night.CrawlOver, $"home with ${banked} of ${night.MoneyGoal}: crawl over {night.CrawlOver}");
+        Expect(night.CurrentPhase == NightPhase.Home && banked > 0 && night.HouseNow.Fund == banked, $"home with ${banked}, crew money ${night.HouseNow.Fund}");
         night.CompleteHome();
         yield return new WaitForSecondsRealtime(.8f);
-        Shot("core_over");
+        Shot("core_home");
         yield return null; yield return null;
         seed = night.Night.Seed;
         night.StartNextNight();
         yield return City(night, seed);
-        Expect(night.Night.Number == 1 && CoreMode.On && p.Bank == 0 && p.Mix.Move == DrinkMove.None && Field<NetworkVariable<int>>(night, "_crewBonus").Value == 0, $"new crawl: night {night.Night.Number}, bank ${p.Bank}, bonus ${Field<NetworkVariable<int>>(night, "_crewBonus").Value}");
+        Expect(night.Night.Number == 2 && CoreMode.On && p.Bank == banked && night.HouseNow.Fund == banked, $"night {night.Night.Number}, bank ${p.Bank}, crew money ${night.HouseNow.Fund}");
 
-        // Enough, blackout drunk: on to night 2, still in Core Mode, with the powers and the bank.
+        // Blackout drunk: on to night 3, still in Core Mode, with the powers and the bank.
         night.StartRun();
         yield return new WaitForSecondsRealtime(.4f);
-        Field<NetworkList<NightManager.DrinkRecord>>(night, "_drinks").Add(new NightManager.DrinkRecord { Client = p.OwnerClientId, Bar = 900, Reward = night.MoneyGoal / 2 });
+        Field<NetworkList<NightManager.DrinkRecord>>(night, "_drinks").Add(new NightManager.DrinkRecord { Client = p.OwnerClientId, Bar = 900, Reward = 100 });
         p.ServerSetMix(default(DrinkMix).Pour(Drinks.Get(DrinkType.Volcano)));
         pc.Drunkness.SetSobriety(0f);
         yield return null;
         night.ServerPlayerReachedHome(p.OwnerClientId);
         yield return new WaitForSecondsRealtime(.3f);
-        Expect(night.QuotaMet && !night.CrawlOver && p.HomeTier == 4, $"half the target got home as ${p.Bank} of ${night.MoneyGoal}");
+        Expect(p.HomeTier == 4 && p.Bank == banked + 300, $"$100 got home as ${p.Bank - banked}");
         night.CompleteHome();
         yield return new WaitForSecondsRealtime(.8f);
         Shot("core_met");
@@ -220,7 +220,7 @@ public sealed class CoreReview : MonoBehaviour
         banked = p.Bank; seed = night.Night.Seed;
         night.StartNextNight();
         yield return City(night, seed);
-        Expect(night.Night.Number == 2 && CoreMode.On && night.Night.Quota == 3 && p.Bank == banked && p.Mix.Can(DrinkMove.Eruption) && !night.CanSwitchCore, $"night {night.Night.Number}, target ${night.MoneyGoal}, bank ${p.Bank}, woke with '{p.Mix.Summary(0f)}'");
+        Expect(night.Night.Number == 3 && CoreMode.On && night.StartingCash == 50 && p.Bank == banked && p.Mix.Can(DrinkMove.Eruption) && night.CanSwitchCore, $"night {night.Night.Number}, ${night.StartingCash} to start with, bank ${p.Bank}, woke with '{p.Mix.Summary(0f)}'");
     }
 
     IEnumerator Fight(NetworkPlayer p, PlayerController pc, PlayerInputReader input, PlayerCombat combat)

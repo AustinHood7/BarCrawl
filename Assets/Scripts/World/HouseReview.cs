@@ -241,24 +241,25 @@ public sealed class HouseReview : MonoBehaviour
         yield return null;
         yield return Plunge();
 
-        // Home without the target.
+        // Home with nothing earned: nothing is lost for it.
+        fund = _night.HouseNow.Fund;
         _night.ServerPlayerReachedHome(_me.OwnerClientId);
         yield return Wait(.5f);
-        Expect(_night.CurrentPhase == NightPhase.Home && _night.CrawlOver && house.Contains(_me.transform.position), "short of the target, home");
+        Expect(_night.CurrentPhase == NightPhase.Home && house.Contains(_me.transform.position), "home with nothing");
         _night.CompleteHome();
         yield return Wait(.6f);
-        Shot("house_over");
+        Shot("house_empty_handed");
         yield return null;
         seed = _night.Night.Seed;
         _night.StartNextNight();
         yield return City(seed);
         var h = _night.HouseNow;
-        Expect(_night.Night.Number == 1 && h.Fund == 0 && !_me.OwnsPlunger && h.Garage && h.Plunger && h.Has(Trophy.Moose) && _night.PlungerCost < cost, $"lost: money ${h.Fund} and the gun. Kept: moose, garage, recipe (next one ${_night.PlungerCost})");
+        Expect(_night.Night.Number == 3 && h.Fund == fund && _me.OwnsPlunger && h.Garage && h.Plunger && h.Has(Trophy.Moose) && _night.PlungerCost < cost, $"kept: ${h.Fund}, the gun, moose, garage, recipe (next one ${_night.PlungerCost})");
 
         // Sunrise finds you in the street, blackout on the floor: you come round at home.
         _night.StartRun();
         yield return Wait(1f);
-        _me.ServerGivePlunger();
+        if (!_me.CarriesPlunger) _me.ServerGivePlunger();
         _pc.Drunkness.ForceFall(Vector3.forward, true);
         yield return Wait(1.2f);
         bool down = _pc.IsFallen;
@@ -313,8 +314,8 @@ public sealed class HouseReview : MonoBehaviour
         yield return null;
         PedestrianNet.Calm = true;
 
-        // Earn on the way: enough for the garage, the gun and the target.
-        int need = _night.MoneyGoal + _night.GarageCost + _night.PlungerCost;
+        // Earn on the way: enough for the garage, and the gun.
+        int need = 125 + _night.GarageCost + _night.PlungerCost;
         var drinks = (NetworkList<NightManager.DrinkRecord>)typeof(NightManager).GetField("_drinks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(_night);
         drinks.Add(new NightManager.DrinkRecord { Client = _me.OwnerClientId, Bar = 900, Reward = need });
 

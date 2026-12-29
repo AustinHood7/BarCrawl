@@ -15,7 +15,7 @@ public enum NightPhase
 
 /// <summary>
 /// Sequences the night: Briefing → Run → Home → Score. Networked (in-scene NetworkObject):
-///   • the host owns the phase, tonight's city (seed + theme), the crew target, the clock and the
+///   • the host owns the phase, tonight's city (seed + theme), the clock and the
 ///     record of who drank where; anyone's UI buttons send requests to the host
 ///   • every machine generates the same city locally from the synced seed (<see cref="CityGenerator"/>)
 ///     and reacts to phase changes for its own UI and its own local player
@@ -41,16 +41,13 @@ public partial class NightManager : NetworkBehaviour
     [SerializeField] private CityGenerator city;
 
     [Header("Crawl rules")]
-    [Tooltip("Bars the crew must hit, per night (the last value repeats).")]
-    [SerializeField] private int[] quotaByNight = { 3, 4, 5, 6, 8 };
-    [Tooltip("Bars in the city on top of the quota.")]
-    [SerializeField] private int extraBars = 3;
+    [Tooltip("Bars in the city, per night (the last value repeats).")]
+    [SerializeField] private int[] barsByNight = { 6, 7, 8, 9, 11 };
     [SerializeField, Range(0f, 1f)] private float startSobriety = 0.9f;
 
     [Header("Money")]
-    [Tooltip("Cash each player starts the night with: base + perQuotaBar × tonight's quota.")]
-    [SerializeField] private int startingCashBase = 30;
-    [SerializeField] private int startingCashPerQuotaBar = 5;
+    [Tooltip("Cash each player starts the night with, per night (the last value repeats).")]
+    [SerializeField] private int[] cashByNight = { 45, 50, 55, 60, 70 };
     [Tooltip("How close (m) you must be to a bar's door or the meeting bar's counter to buy.")]
     [SerializeField] private float orderRange = 6f;
 
@@ -63,11 +60,11 @@ public partial class NightManager : NetworkBehaviour
 
     public struct NightInfo : INetworkSerializeByMemcpy, IEquatable<NightInfo>
     {
-        public int Seed, Theme, Number, Quota, Bars;
+        public int Seed, Theme, Number, Bars;
         public bool Core;   // see CoreMode
         public Twist Twist;   // Core Mode only
         public bool House;    // the crew lives in the house between nights (always so in Core Mode)
-        public bool Equals(NightInfo o) => House == o.House && Seed == o.Seed && Theme == o.Theme && Number == o.Number && Quota == o.Quota && Bars == o.Bars && Core == o.Core && Twist == o.Twist;
+        public bool Equals(NightInfo o) => House == o.House && Seed == o.Seed && Theme == o.Theme && Number == o.Number && Bars == o.Bars && Core == o.Core && Twist == o.Twist;
     }
 
     public struct DrinkRecord : INetworkSerializeByMemcpy, IEquatable<DrinkRecord>
@@ -81,7 +78,6 @@ public partial class NightManager : NetworkBehaviour
     private readonly NetworkVariable<NightPhase> _phase = new(NightPhase.Briefing);
     private readonly NetworkVariable<NightInfo> _night = new();
     private readonly NetworkVariable<double> _runStart = new();
-    readonly NetworkVariable<int> _crewBonus = new();
     private NetworkList<DrinkRecord> _drinks;
     private NetworkList<ulong> _home;
     private NetworkList<TrafficCarState> _traffic;
@@ -101,7 +97,8 @@ public partial class NightManager : NetworkBehaviour
 
     /// <summary>Venue id of the meeting bar (crawl bars use their index).</summary>
     public const int MeetingVenue = -1;
-    public int StartingCash => startingCashBase + startingCashPerQuotaBar * Mathf.Max(0, _night.Value.Quota);
+    public int StartingCash => ByNight(Core ? coreCashByNight : cashByNight, _night.Value.Number, 45);
+    static int ByNight(int[] list, int number, int none) => list.Length > 0 ? list[Mathf.Clamp(number - 1, 0, list.Length - 1)] : none;
 
     public NightPhase CurrentPhase => _phase.Value;
     public NightInfo Night => _night.Value;
@@ -327,11 +324,8 @@ public partial class NightManager : NetworkBehaviour
 
     public bool IsHome(ulong client) => _home.Contains(client);
     public int PlayersHome => _home.Count;
-    // Base payout grows with personal stops. The target is achievable on plain orders alone.
+    // Base payout grows with personal stops.
     internal const int FirstReward = 50, StopIncrease = 25, MixerReward = 25;
-    public static int Target(int stops) => stops * (2 * FirstReward + (stops - 1) * StopIncrease) / 2;
-    public int MoneyGoal => Core ? CoreGoal : Target(Night.Quota);
-    public int NextCrewBonus => QuotaMet ? 5 : 0;
     public int NextReward(ulong client, Mixer additive, int venue = MeetingVenue) => (LastOrders ? 2 : 1) * PlainReward(client, additive, venue);
     int PlainReward(ulong client, Mixer additive, int venue) => FirstReward + DrinksFor(client) * StopIncrease + (additive == Mixer.Plain ? 0 : MixerReward)
         + (venue >= 0 && Concept(venue).Night == HouseNight.BigTipper ? 50 : 0) + (Core && Night.Twist == Twist.PowerCut ? Twists.CashExtra : 0);
@@ -342,7 +336,6 @@ public partial class NightManager : NetworkBehaviour
             if ((!client.HasValue || client.Value == d.Client) && (!securedOnly || d.Secured)) sum += d.Reward;
         return sum;
     }
-    public bool QuotaMet => Earnings(securedOnly:true) >= MoneyGoal;
 
     public bool CanDrinkAt(int bar, ulong client) => BarsOpen && !IsHome(client) && !HasDrunkAt(bar, client);
 
@@ -442,15 +435,13 @@ public partial class NightManager : NetworkBehaviour
     NightInfo MakeNight(int number, int theme, bool keepTheme = false, bool? core = null)
     {
         bool simple = core ?? Core;
-        var quotas = simple ? coreQuotaByNight : quotaByNight;
-        int quota = quotas.Length > 0 ? quotas[Mathf.Clamp(number - 1, 0, quotas.Length - 1)] : 3;
         int themeCount = city != null ? city.ThemeCount : 1;
         if (!keepTheme && theme < 0) theme = UnityEngine.Random.Range(0, themeCount);
-        int bars = simple ? coreBars : Mathf.Min(quota + extraBars, 12);
+        int bars = simple ? coreBars : Mathf.Min(ByNight(barsByNight, number, 6), 12);
         int seed;
         if (simple) seed = DealSeed(theme, bars, true);
         else do seed = UnityEngine.Random.Range(1, int.MaxValue); while (seed == _night.Value.Seed);
-        var night = new NightInfo { Seed = seed, Theme = theme, Number = number, Quota = quota, Bars = bars, Core = simple, House = StartInHouse };
+        var night = new NightInfo { Seed = seed, Theme = theme, Number = number, Bars = bars, Core = simple, House = StartInHouse };
         return simple || night.House ? DealCities(night) : night;
     }
 
@@ -467,13 +458,9 @@ public partial class NightManager : NetworkBehaviour
         TickCrew();   // somebody may have left this very frame
         if (phase is NightPhase.Briefing or NightPhase.House && previous == NightPhase.Score && useGeneratedCity)
         {
-            bool over = CrawlOver;   // Core Mode only: start again from nothing
-            _crewBonus.Value = NextCrewBonus;
-            if (over) foreach (var player in ServerPlayers()) player.ServerNewCrawl();
-            if (over) ServerHouseLost();
-            // Next night: a new city, a bigger quota.
+            // Next night: a new city.
             var n = _night.Value;
-            _night.Value = MakeNight(over ? 1 : n.Number + 1, NextTheme(n.Theme));
+            _night.Value = MakeNight(n.Number + 1, NextTheme(n.Theme));
             _drinks.Clear();
             _home.Clear();
         }
@@ -562,7 +549,7 @@ public partial class NightManager : NetworkBehaviour
         player.ServerClearGoods();
         player.Pregamed = false;
         // Core Mode: a night's money is the night's. What lasts is bottle caps.
-        player.Cash = StartingCash + (Core ? _house.Value.Has(Trophy.Jukebox) ? JukeboxCash : 0 : player.WalletBonus + _crewBonus.Value);
+        player.Cash = StartingCash + (Core ? _house.Value.Has(Trophy.Jukebox) ? JukeboxCash : 0 : player.WalletBonus);
         ServerDeal(player);
     }
 
@@ -607,7 +594,7 @@ public partial class NightManager : NetworkBehaviour
         if (stop)
         {
             _drinks.Add(new DrinkRecord { Client = clientId, Bar = venue, Reward = NextReward(clientId,additive,venue) });
-            Debug.Log($"NightManager: {player.DisplayName} drank at {city.Bars[venue].BarName} (crew earned ${Earnings()} / ${MoneyGoal}).");
+            Debug.Log($"NightManager: {player.DisplayName} drank at {city.Bars[venue].BarName} (crew earned ${Earnings()}).");
         }
         if (info.Alcoholic) ReportTrouble(clientId,2);
         if (stop) Dared(clientId, Dare.Bars);

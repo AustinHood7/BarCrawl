@@ -138,8 +138,6 @@ public partial class NetworkPlayer : NetworkBehaviour
     const byte Hauled = 200;   // + tier (always 0 outside Core Mode)
     /// <summary>Dragged through the front door by a friend: paid, but no bonus and no powers (Core Mode: paid in full).</summary>
     public bool HauledHome => _homeTier.Value >= Hauled;
-    /// <summary>Host, Core Mode: the crew missed the target. The next crawl starts from nothing (lifetime records stay).</summary>
-    internal void ServerNewCrawl() { _bank.Value = 0; _homeTier.Value = 0; _wokeWith = default; }
     /// <summary>The night is on: what you woke up with is only yours again if you make it home again.</summary>
     internal void ServerSetOut() { _wokeWith = default; _homeTier.Value = 0; }
     const string BankKey = "BarCrawl.LifetimeEarnings.v1";
