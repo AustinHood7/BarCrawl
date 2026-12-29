@@ -33,6 +33,8 @@ Think of the structure of Lethal Company or R.E.P.O. (a new generated map each n
 
 ## 3. Game loop
 
+> **Changing (2026-12-29):** the fixed crawl and the earnings target are being replaced by an open-ended tour where the crew picks the next city. See [ROADMAP.md](ROADMAP.md), section 2. This section describes what is in the game today.
+
 Each **Crawl** = several nights that escalate in difficulty and reward. Each **Night** happens in a new generated city and has 4 phases:
 
 1. **Briefing** — tonight's city (theme), its bars and the **crew earnings target**. The taxi drops the crew at the **meeting bar**, a walk-in bar with a bartender: grab a drink (pregame) while the host gets everyone ready. Its drinks never count for the quota.

@@ -8,7 +8,7 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 
 ## 1. Where the game stands
 
-**The core mode (a 1–4 player co-op crawl) can be played from start to finish, and the nights repeat.** Movement, bars, fighting and the city are well ahead of the old plan. What is thin is the reason to keep playing: missing the target costs almost nothing, nights get harder in one way only, and the last two phases are result screens.
+**The core mode (a 1–4 player co-op crawl) can be played from start to finish, and the nights repeat.** Movement, bars, fighting and the city are well ahead of the old plan. What is thin is the reason to keep playing: there is nothing to choose or build between nights, and the last two phases are result screens.
 
 ### The loop, phase by phase
 
@@ -16,12 +16,12 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 |---|---|---|---|
 | **Connect** | Works | Host online by code, LAN, solo. Four players at most. Joining mid-run is allowed. | Settings menu, a quit button, Steam invites |
 | **Briefing** | Works | New city, host reroll, walk-in meeting bar, wardrobe, weapon locker, target shown | Nothing that blocks the loop |
-| **Run: earn** | Works | Bars with their own menus, 24 drinks, traits and mixes, items, rising payouts, house nights | Target ignores crew size (see 2) |
+| **Run: earn** | Works | Bars with their own menus, 24 drinks, traits and mixes, items, rising payouts, house nights | A fixed target that the new structure replaces (see 2) |
 | **Run: trouble** | Works | Street encounters, rival crews, chaos meter, brawls, muggings, weapons, traffic | Police |
 | **Run: get home** | Partly | Last call at 12 minutes, sunrise at 15, unbanked money lost, friends can help each other up | Dragging or carrying a friend. Anything to do once you are home and others are not |
 | **Home** | Placeholder | A result card with a "Go to sleep" button | The bedtime routine |
 | **Score** | Placeholder | The same card with a "Next night" button | Awards and scars. Guests see only a summary, not the per-player rows |
-| **Next night** | Partly | New city, higher target up to night 5, small wallet bonus | A crawl with an ending, consequences, new threats per night |
+| **Next night** | Partly | New city, higher target up to night 5, small wallet bonus | Choosing where to go, a home base, something to save up for |
 
 ### Everything around the loop
 
@@ -37,23 +37,39 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 
 ---
 
-## 2. Problems in the loop today
+## 2. The structure we are building: the tour
 
-1. **The target does not scale with crew size.** Every player has their own payout streak, but the target is what one player earns from the planned stops. More players make it much easier:
+_Direction set by Austin on 2026-12-29: travel between nights like Lethal Company's ship, no fixed number of nights, and no losing the run over a quota. Details marked "proposed" are not settled._
 
-   | Bars each player needs (plain drinks) | Night 1 | Night 2 | Night 3 | Night 4 | Night 5+ |
-   |---|---:|---:|---:|---:|---:|
-   | Target | $225 | $350 | $500 | $675 | $1,100 |
-   | 1 player | 3 | 4 | 5 | 6 | 8 |
-   | 2 players | 2 | 3 | 4 | 4 | 6 |
-   | 3 players | 2 | 2 | 3 | 3 | 5 |
-   | 4 players | 2 | 2 | 2 | 3 | 4 |
+**The crew has a party plane (proposed vehicle). Between nights you are aboard. You pick a city, land, crawl, get home and fly on. The tour goes on for as long as you want.**
 
-   This assumes everyone gets home. Mixers and Big Tipper nights lower it further.
-2. **Missing the target barely matters.** The next night starts anyway. The crew only loses a $5 wallet bonus.
-3. **Nights escalate through one number.** The night number sets the bar count, which sets the target and starting cash. It stops rising at night 5. Rivals and chaos start from zero every night.
-4. **A crawl has no ending.** Nights repeat until the host leaves, and the night number is not saved.
-5. **Getting home early leaves you with nothing to do** until the rest of the crew is back.
+1. **Aboard.** Walk around the plane together. Pick outfits and weapons, spend money, look at the departure board.
+2. **Choose.** The board offers three destinations. Each shows its city, how rough it is, tonight's twists and what it pays. Rougher and further places pay more.
+3. **Land and crawl.** The night itself stays as it is: meeting bar, bars, last call, get home by sunrise.
+4. **Fly on.** Banked money goes home with you. Everything you bought stays on the plane.
+
+### What we take from the two references
+
+| Game | What we borrow | What we leave out |
+|---|---|---|
+| **Lethal Company** | A shared vehicle as home base, and a choice of destination with its own risk and reward | A quota deadline that ends the run |
+| **Grain Rot** | Going again is one simple step. The twists are shown before you commit. It gets rougher the further you go. Upgrades stay after a bad run | Its chores between runs, which one review found tiresome |
+
+Grain Rot notes come from its press release, a fan wiki and one review, not from playing it.
+
+### Rules (proposed)
+
+- **No quota.** The crew target goes away. Money is the reason to visit one more bar, because it buys things you want.
+- **A bad night costs that night.** Unbanked money is lost, as today. The plane, upgrades and banked money are never lost.
+- **Distance.** Each night the crew gets home raises the tour's distance: better pay, rougher streets, further destinations. If nobody gets home, distance goes back to the start. This is the only setback.
+- **Prices scale with crew size.** Every player earns their own payouts, so four players bring in about four times as much as one.
+
+### What this changes in the code
+
+- `NightManager.MakeNight` already takes any city type, and the briefing can already reroll it. Choosing a destination builds on that.
+- `quotaByNight` also sets the number of bars and the starting cash. Both need a new source before the target can go.
+- **All three cities today are New York neighbourhoods.** Travel will not feel like travel until there is one that looks and plays differently.
+- The host's session holds the wallet bonus today. A tour, its plane and its money need a save file.
 
 ---
 
@@ -61,57 +77,56 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 
 In order. Each step ends in something to play.
 
-### Step 1: A build friends can play
+### Step 1: Pick the next city
 
-Find out if a full night is fun before adding systems.
+The smallest version of the tour, with no plane yet.
 
-- [ ] Scale the target with crew size.
+- [ ] Remove the crew target. Set bars and starting cash from the destination.
+- [ ] Replace "Next night" with a board of three destinations: city, danger, one or two twists, pay. The host picks, everyone sees it.
+- [ ] Four or five twists built from what exists, such as a storm, more rivals, happy hour everywhere, high chaos from the start, early last call.
+- [ ] Distance that rises and resets as described above.
 - [ ] Show the per-player results to guests too.
+
+**Done when:** a crew argues about where to go next.
+
+### Step 2: A build friends can play
+
 - [ ] Pause menu: mouse sensitivity, camera motion, volume, leave, quit.
-- [ ] Make a Windows build that hosts and joins by code from separate machines.
-- [ ] Play three nights with 3–4 people. Write down where people laughed, got lost or got bored.
+- [ ] A Windows build that hosts and joins by code from separate machines.
+- [ ] Play three or more nights with 3–4 people. Write down where people laughed, got lost or got bored.
 
-**Done when:** a crew on separate machines finishes three nights in a row and we have notes from it.
+**Done when:** a crew on separate machines chooses to fly on without being asked to.
 
-### Step 2: Nights that matter
+### Step 3: The plane
 
-- [ ] Make a crawl five nights long, with a final result.
-- [ ] Decide what a missed target costs (see 5) and build it.
-- [ ] First three scars, each visible and felt the next night: black eye, lost shoe, carried home.
-- [ ] Give each night something new besides a higher target, such as earlier rivals or a rougher starting chaos level.
-- [ ] Awards on the results card.
+- [ ] A small walk-in plane where the crew waits between nights, with the departure board, wardrobe and weapon locker aboard.
+- [ ] A shared crew fund and a first set of upgrades: a few useful, a few just funny.
+- [ ] Save the tour on the host.
+- [ ] One city outside New York with its own look, bars and hazard.
 
-**Done when:** a crew talks about night 2 while playing night 4.
+**Done when:** people want one more night because of something they are saving up for.
 
-### Step 3: Bring everyone home
+### Step 4: Bring everyone home
 
-This is the co-op heart of the pitch, and half of it (knockouts, helping up, ragdolls) exists.
-
-- [ ] Drag a knocked-out friend. Their weight pulls on your balance.
-- [ ] Carry: faster, and a stagger drops them.
-- [ ] A dragged player who crosses the home line counts as home, with a scar.
+- [ ] Drag a knocked-out friend. Their weight pulls on your balance. Then carry: faster, and a stagger drops them.
+- [ ] A dragged player who crosses the home line counts as home.
 - [ ] Rework knockouts so a rescue is worth it. Today you wake by yourself after 6–10 seconds.
 - [ ] Something for players who are already home: watch a friend, or go back out to help.
+- [ ] Souvenirs and scars from bad nights that show up on your character or in the plane.
 
 **Done when:** the best story from a night is about getting somebody home.
-
-### Step 4: Finish the night
-
-- [ ] Replace the Home card with two short bedtime tasks that use the sway (keys in the door, find the bed).
-- [ ] Real sound: bar music that leaks into the street, footsteps, impacts, crowd, last call.
-
-**Done when:** the walk from the front door to bed gets a laugh, and the game is playable with eyes off the HUD.
 
 ---
 
 ## 4. Later
 
-Not ordered. Pick from here after Step 4, based on playtest notes.
+Not ordered. Pick from here after Step 4, or move one up, based on playtest notes.
 
 - **Police.** Crew heat from fights, shots and damage. A cop notices, chases and tackles. Friends can free a cuffed player before the car. An arrest ends that player's night with a scar. The chaos meter is a natural starting point.
 - **Steam.** Invites, Steam networking, store page, demo.
-- **More cities.** Themes with their own hazards.
-- **Longer-term progress.** Unlocks bought with lifetime earnings, saved crawls.
+- **More continents.** Each with its own look, bars and hazards.
+- **Bedtime routine.** The original Home phase. It may fit better as getting to your seat on the plane.
+- **Real sound.** Bar music that leaks into the street, footsteps, impacts, crowd, last call.
 - **Delayed drinks**, crowd rings around fights, cars hitting pedestrians, proximity voice.
 
 **Hold for now:** new weapons, punches, drinks and street art. These are ahead of the loop that uses them.
@@ -122,17 +137,18 @@ Not ordered. Pick from here after Step 4, based on playtest notes.
 
 | Question | Suggested answer |
 |---|---|
-| What does a missed target cost? | A scar for everyone plus a debt added to the next target. Two misses in a row end the crawl early with a result screen. This keeps "never a game over". |
-| How should the target scale? | Multiply by crew size, then lower it slightly for larger crews. Tune in the first playtest. |
+| What happens when nobody gets home? | Distance resets to the start. Plane, upgrades and money stay. |
+| Who picks the destination? | The host at first. A crew vote if playtests ask for it. |
+| What is the vehicle? | A run-down party plane. It explains new continents, and a crew can walk around in it. |
 | Does a knockout still wear off by itself? | Yes when alone. With a friend nearby, stay down until helped, dragged or a long timer runs out. |
 | Is police needed for the first public version? | No. Rivals, muggers and traffic already make the way home dangerous. |
-| One shared flat or separate homes? | One shared flat. Everyone sees the comedy. |
 
 ## 6. Decisions already made
 
 - First person by default, third person optional.
 - 1–4 player online co-op is the core. Solo must work.
 - HP is separate from balance.
-- Failure ends a night with a scar, never a game over.
+- Failure costs the night, never the tour. No quota that ends a run.
+- The tour has no fixed length. The crew chooses where to go next.
 - A new generated city each night. Last call at 02:00, sunrise at 05:00, 15 real minutes at most.
 - Owners simulate their own player. The host owns shared outcomes. Every new system must say who owns it and how late joiners catch up.
