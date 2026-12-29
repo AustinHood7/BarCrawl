@@ -32,8 +32,8 @@ public partial class NightManager
     /// <summary>The night is over and the crew came up short: the next one is a new crawl.</summary>
     public bool CrawlOver => Core && _phase.Value is NightPhase.Home or NightPhase.Score && !QuotaMet;
 
-    /// <summary>The switch is only offered before a crawl has started.</summary>
-    public bool CanSwitchCore => _phase.Value == NightPhase.Briefing && _night.Value.Number == 1 && useGeneratedCity;
+    /// <summary>The switch is offered at home (and, where a test skips the house, before the first night).</summary>
+    public bool CanSwitchCore => useGeneratedCity && (InHouse || !HasHouse && _phase.Value == NightPhase.Briefing && _night.Value.Number == 1);
 
     /// <summary>What this player's haul would pay if their body crossed the door right now (banked money counts as it is).</summary>
     public int Worth(NetworkPlayer player)
@@ -62,7 +62,7 @@ public partial class NightManager
         }
     }
 
-    /// <summary>Host only, before the first run: switch Core Mode. Deals a fresh city, because the bars stock other things.</summary>
+    /// <summary>Host only, before a night: switch Core Mode. Deals a fresh city, because the bars stock other things.</summary>
     public void SetCoreMode(bool on)
     {
         if (IsSpawned) CoreModeRpc(on);
@@ -72,17 +72,19 @@ public partial class NightManager
     void CoreModeRpc(bool on, RpcParams args = default)
     {
         if (args.Receive.SenderClientId != NetworkManager.ServerClientId || !CanSwitchCore || on == Core) return;
-        foreach (var player in ServerPlayers()) { player.ServerLoseKit(); player.ServerWear(Loot.None); }
-        _night.Value = MakeNight(1, _night.Value.Theme, keepTheme: true, core: on);
+        ServerPutAway();
+        // At home either way, only the name of the phase differs.
+        _phase.Value = !on && StartInHouse ? NightPhase.House : NightPhase.Briefing;
+        _night.Value = MakeNight(_night.Value.Number, _night.Value.Theme, keepTheme: true, core: on);
         TickCrew();
     }
 
     // Host.
     void TickCrew()
     {
-        if (!Core) return;
+        if (!HasHouse) return;
         int here = NetworkManager.ConnectedClientsIds.Count;
-        if (_phase.Value == NightPhase.Briefing) _crew.Value = Mathf.Max(1, here);
+        if (_phase.Value is NightPhase.Briefing or NightPhase.House) _crew.Value = Mathf.Max(1, here);
         else if (_phase.Value == NightPhase.Run) _crew.Value = Mathf.Clamp(here, 1, Crew);
     }
 }

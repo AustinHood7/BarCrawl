@@ -36,7 +36,7 @@ static class RoomCostTest
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         SessionState.SetBool(Key, true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()

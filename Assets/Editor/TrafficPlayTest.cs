@@ -56,7 +56,7 @@ static class TrafficPlayTest
     {
         if (EditorApplication.isPlaying) { Debug.LogWarning("TrafficPlayTest: stop Play mode first."); return; }
         SessionState.SetInt(StateKey, 1);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()

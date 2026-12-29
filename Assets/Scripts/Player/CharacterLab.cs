@@ -32,7 +32,7 @@ public class CharacterLab : MonoBehaviour
         if (!scene) return;
         SessionState.SetString(Previous,AssetDatabase.GetAssetPath(EditorSceneManager.playModeStartScene) ?? "");
         EditorSceneManager.playModeStartScene=scene;
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     [InitializeOnLoadMethod]

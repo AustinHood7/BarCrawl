@@ -45,7 +45,7 @@ static class GetUpReview
         bool clean = !UnityEngine.SceneManagement.SceneManager.GetActiveScene().isDirty;
         if (clean) EditorSceneManager.OpenScene(street);   // an interrupted session can leave it loaded twice
         SessionState.SetBool(Key, true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()

@@ -33,7 +33,7 @@ public abstract class ReviewStage : MonoBehaviour
         var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
         if (EditorApplication.isPlaying || scene.isDirty || scene.path != "Assets/Scenes/Night_Greybox.unity") return;
         SessionState.SetString(Key, typeof(T).AssemblyQualifiedName);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     void OnEnable() => Application.logMessageReceived += OnLog;

@@ -49,7 +49,7 @@ static class FirstPersonPlayTest
     {
         if (EditorApplication.isPlaying) { Debug.LogWarning("FirstPersonPlayTest: stop Play mode first."); return; }
         SessionState.SetInt(StateKey, 1);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static double Now => EditorApplication.timeSinceStartup;

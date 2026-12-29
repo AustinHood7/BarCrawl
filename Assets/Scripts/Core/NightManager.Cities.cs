@@ -29,7 +29,7 @@ public static class Twists
 }
 
 /// <summary>
-/// Core Mode: three cities to choose from every night, each with its own twist, and the big thing worth stealing there.
+/// Three cities to choose from every night. In Core Mode each has its own twist and a big thing worth stealing.
 /// The host deals the three when a night begins and picks one at the map in the house. Going back and forth between them
 /// brings back the same streets. The offer is replicated, so everybody (late joiners too) argues over the same three cards.
 /// </summary>
@@ -93,9 +93,9 @@ public partial class NightManager
     // ── host ──
 
     // Until the crew has its moose, the city that keeps them has a pub with one on the wall.
-    int DealSeed(int theme, int bars)
+    int DealSeed(int theme, int bars, bool core)
     {
-        bool pub = TrophyOf(city != null ? city.GetTheme(theme) : null) == Trophy.Moose && !_house.Value.Has(Trophy.Moose);
+        bool pub = core && TrophyOf(city != null ? city.GetTheme(theme) : null) == Trophy.Moose && !_house.Value.Has(Trophy.Moose);
         int seed;
         do seed = UnityEngine.Random.Range(1, int.MaxValue); while (seed == _night.Value.Seed || pub && !BarConcept.Any(seed, bars, BarKind.Pub));
         return seed;
@@ -112,7 +112,7 @@ public partial class NightManager
         {
             int theme = (n.Theme + i) % themes;
             // The very first night is plain, unless you go looking for trouble.
-            offers[i] = new CityOffer { Theme = theme, Seed = i == 0 ? n.Seed : DealSeed(theme, n.Bars), Twist = i == 0 && n.Number == 1 ? Twist.None : twists[i] };
+            offers[i] = new CityOffer { Theme = theme, Seed = i == 0 ? n.Seed : DealSeed(theme, n.Bars, n.Core), Twist = !n.Core || i == 0 && n.Number == 1 ? Twist.None : twists[i] };
         }
         _offers.Value = offers;
         n.Twist = offers[0].Twist;

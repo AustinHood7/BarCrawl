@@ -4,7 +4,7 @@ using UnityEngine;
 
 /// <summary>
 /// The crew's house as a place: one living room and the garage next door, far from the city. Every machine builds its own
-/// when Core Mode comes on and redraws it from the host's replicated state (<see cref="NightManager.HouseNow"/>), so there
+/// when a night with a house begins and redraws it from the host's replicated state (<see cref="NightManager.HouseNow"/>), so there
 /// is nothing here to sync or to clean up when somebody leaves. The front door leads to the taxi, wherever that is tonight.
 /// </summary>
 public sealed class CrewHouse : MonoBehaviour
@@ -372,7 +372,7 @@ public sealed class CrewHouse : MonoBehaviour
         foreach (var p in NetworkPlayer.All) if (p != null && p.PlungerAtHome) guns++;
         var h = _night.HouseNow;
         bool host = Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsServer;
-        string now = $"{city.Seed}|{_night.Night.Number}|{h.Fund}|{h.Trophies}|{h.Garage}|{h.Plunger}|{guns}|{h.Found}|{h.Shelf}|{_night.Crew}|{_night.CurrentPhase}|{_night.TrophyBar}|{_night.Offers.A.Seed}|{_night.Offers.B.Seed}|{_night.Offers.C.Seed}|{_night.GooseHome.HasValue}";
+        string now = $"{_night.Core}|{city.Seed}|{_night.Night.Number}|{h.Fund}|{h.Trophies}|{h.Garage}|{h.Plunger}|{guns}|{h.Found}|{h.Shelf}|{_night.Crew}|{_night.CurrentPhase}|{_night.TrophyBar}|{_night.Offers.A.Seed}|{_night.Offers.B.Seed}|{_night.Offers.C.Seed}|{_night.GooseHome.HasValue}";
         if (now == _shown) return;
         _shown = now;
 
@@ -434,6 +434,7 @@ public sealed class CrewHouse : MonoBehaviour
             Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.30f, .20f, .13f)));
             Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.17f, .13f, .26f) : new Color(.09f, .08f, .13f)));
             Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.72f, .68f, .80f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
+            if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.Body).text = theme.tagline; continue; }
             Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);
             Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.80f, .76f, .88f), TextAlignmentOptions.Left, UIKit.Face.Body).text = Twists.Does(offer.Twist);
             var trophy = NightManager.TrophyOf(theme);
@@ -536,6 +537,7 @@ public sealed class CrewHouse : MonoBehaviour
             text.Append("</color>\n");
             if (i == _night.TrophyBar) text.Append(_night.TonightsTrophy == Trophy.Moose ? "<b><color=#FF7A5C>MOOSE HEAD ON THE WALL</color></b>\n" : "<b><color=#FF7A5C>JUKEBOX BY THE DOOR. IT WON'T STOP PLAYING</color></b>\n");
         }
+        if (_night.Core) {
         // What only turns up here. What the crew hasn't had yet stays a secret.
         var finds = LootTable.Of(city.Theme);
         if (finds.Length > 0)
@@ -546,6 +548,7 @@ public sealed class CrewHouse : MonoBehaviour
         }
         if (_night.GooseHome is { } goose) text.Append($"<b><color=#FF7A5C>A GOOSE LIVES BY THE {goose.name.ToUpperInvariant().Replace("THE ", "")}. IT GIVES YOU AWAY</color></b>\n");
         if (LootTable.IsVillage(city.Theme)) text.Append("<b><color=#FF7A5C>THE FOUNDER'S STATUE WALKS HERE</color></b>\n");
+        }
         _bars.text = text.ToString();
 
         if (_pins != null) Destroy(_pins.gameObject);

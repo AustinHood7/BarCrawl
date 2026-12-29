@@ -39,7 +39,7 @@ static class CrowdLifeTest
         if (!empty) { Debug.LogError("CrowdLifeTest: missing Assets/Scenes/CrowdStage.unity"); return; }
         EditorSceneManager.playModeStartScene = empty;      // leaves the open scene, saved or not, alone
         SessionState.SetBool(Key, true);
-        EditorApplication.isPlaying = true;
+        PlayTest.Enter();
     }
 
     static void Stage()

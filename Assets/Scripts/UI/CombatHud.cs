@@ -466,7 +466,7 @@ public class CombatHud : MonoBehaviour
     {
         var cam = Camera.main;
         var night = NightManager.Instance;
-        bool on = _me != null && _me.IsSpawned && cam != null && (night == null || night.CurrentPhase is NightPhase.Briefing or NightPhase.Run);
+        bool on = _me != null && _me.IsSpawned && cam != null && (night == null || NightManager.Walking(night.CurrentPhase));
         if (_root.gameObject.activeSelf != on) _root.gameObject.SetActive(on);
         if (!on) return;
         float dt = Time.deltaTime, now = Time.time;

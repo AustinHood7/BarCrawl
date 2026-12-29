@@ -50,7 +50,7 @@ static class MemorySoakTest
     {
         if (EditorApplication.isPlaying) { Debug.LogWarning("MemorySoakTest: stop Play mode first."); return; }
         SessionState.SetInt(StateKey, 1);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void NextSession()
@@ -60,7 +60,7 @@ static class MemorySoakTest
         if (File.Exists(src)) File.Copy(src, $"Logs/memory_watch_session{s}.txt", true);
         if (s >= Sessions || File.Exists("Logs/memory_soak_aborted.txt")) { SessionState.SetInt(StateKey, 0); Debug.Log("MemorySoakTest: done."); return; }
         SessionState.SetInt(StateKey, s + 1);
-        EditorApplication.delayCall += EditorApplication.EnterPlaymode;
+        EditorApplication.delayCall += PlayTest.Enter;
     }
 
     static void Begin()

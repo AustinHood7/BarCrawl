@@ -27,6 +27,8 @@ public class HudView : MonoBehaviour
         /// <summary>Tonight's target in dollars (0 = the plain one for this quota). Core Mode: see CoreMode.</summary>
         public int goal, crewSize;
         public bool core, canSwitch;
+        /// <summary>The crew has a house (the city was picked there), and is in it right now.</summary>
+        public bool hasHouse, inside;
     }
 
     public struct RunData
@@ -589,10 +591,16 @@ public class HudView : MonoBehaviour
         _bStat[2].text = d.lastCall;
         _bStat[3].text = d.sunrise;
         _bMeet.text = $"Meet at <color=#FFC45C>{d.meetingBar}</color> by the taxi. Earn at bars and bring the cash home.";
+        if (d.inside && !d.core) _bMeet.text = $"Pick a city on the board. Leave through the <color=#FFC45C>front door</color> and start at {d.meetingBar}.";
         if (d.core) _bMeet.text = "Leave through the <color=#FFC45C>front door</color>. Get as drunk as you dare. Get everyone home.";
-        _bDifferent.root.gameObject.SetActive(d.isHost);
-        _bLayout.root.gameObject.SetActive(d.isHost);
+        // With a house, the board on its wall is where the city gets picked.
+        _bDifferent.root.gameObject.SetActive(d.isHost && !d.hasHouse);
+        _bLayout.root.gameObject.SetActive(d.isHost && !d.hasHouse);
+        _bHostNote.text = d.hasHouse ? "The host picks the city and leads the way" : "The host can reroll the city";
         _bHostNote.gameObject.SetActive(!d.isHost);
+        _bStart.root.gameObject.SetActive(d.isHost || !d.hasHouse);
+        _bStart.root.anchoredPosition = new Vector2(d.hasHouse ? 0f : 250f, -314f);
+        _bStart.label.text = d.inside && !d.core ? "HEAD OUT" : "START THE CRAWL";
         _hintMouse.text = d.cursorLocked ? "frees the mouse for the buttons" : "or click the street to walk";
     }
 

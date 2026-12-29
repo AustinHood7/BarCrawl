@@ -40,7 +40,7 @@ static class TapCombatTest
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         SessionState.SetBool(Key, true);
         SessionState.SetBool(Key + ".Moves", moves);   // only section 2a
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()

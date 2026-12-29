@@ -47,7 +47,7 @@ static class MemoryProbe
         string mode = File.Exists("Temp/BarCrawl.probe") ? File.ReadAllText("Temp/BarCrawl.probe").Trim() : "host";
         SessionState.SetString(Key, mode);
         File.WriteAllText("Logs/memory_probe.txt", "running " + mode);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Tick()

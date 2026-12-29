@@ -39,7 +39,7 @@ public sealed class DrunkReview : MonoBehaviour
         var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
         if (EditorApplication.isPlaying || scene.isDirty || scene.path != "Assets/Scenes/Night_Greybox.unity") return;
         SessionState.SetBool(key, true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     void OnEnable() => Application.logMessageReceived += OnLog;

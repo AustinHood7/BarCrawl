@@ -475,7 +475,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         var city = NightManager.Instance ? NightManager.Instance.City : null;
         if (spawn.seed != 0 && (!city || !city.HasCity || city.Seed != spawn.seed)) return;
         _pendingSpawn = null;
-        if (CoreMode.On) _pc.StandUp();
+        if (NightManager.Instance && NightManager.Instance.HasHouse) _pc.StandUp();
         _pc.Teleport(spawn.position, spawn.rotation);
         // Snap replicas as well. Interpolating the previous city's position
         // across the sidewalk can physically sweep a teammate out of a slot.

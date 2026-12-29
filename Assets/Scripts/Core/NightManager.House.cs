@@ -9,12 +9,14 @@ public enum HouseSpot : byte { None, Door, Map, Keg, Bench, Cameras, Leashes, Ha
 public enum Trophy : byte { Moose, Jukebox, Goose }
 
 /// <summary>
-/// The crew's house (Core Mode only): where you wake up, plan the night, set out from and come back to.
+/// The crew's house: where the game starts, where you plan the night, set out from and come back to. In both modes; what the
+/// garage builds, the finds and the bottle caps belong to Core Mode, which is switched on in here.
+/// Tests that start a host themselves skip it and begin at the taxi (<see cref="StartInHouse"/>); Core Mode always has it.
 /// The host owns everything here. <see cref="_house"/> is replicated, so late joiners see the same walls and workbench.
 /// Trophies, the garage and what you know how to build are saved on the host's machine and are never lost. The crew's
 /// money is what got home on this crawl: missing the target empties it. Requests are RPCs, checked for place and price.
 /// The room itself (<see cref="CrewHouse"/>) is built locally by every machine, far away from the city.
-/// Leaving loses nothing for the others. With Core Mode off there is no house and none of this runs.
+/// Whoever joins while the crew is home walks in here, later they join the night. Leaving loses nothing for the others.
 /// </summary>
 public partial class NightManager
 {
@@ -42,13 +44,23 @@ public partial class NightManager
 
     readonly NetworkVariable<HouseState> _house = new();
     public HouseState HouseNow => _house.Value;
-    /// <summary>The house on this machine (null with Core Mode off).</summary>
+    /// <summary>Host: a session started from now on begins in the house. The game sets this (<see cref="ConnectionMenu"/>); a test
+    /// that calls StartHost itself doesn't, and gets a city and the meeting bar right away.</summary>
+    internal static bool StartInHouse;
+    /// <summary>The crew lives in the house between nights.</summary>
+    public bool HasHouse => _night.Value.Core || _night.Value.House;
+    /// <summary>The night hasn't begun and everybody is at home.</summary>
+    public bool InHouse => HasHouse && House != null && _phase.Value == (Core ? NightPhase.Briefing : NightPhase.House);
+    /// <summary>On your feet: you can move and look around.</summary>
+    public static bool Walking(NightPhase phase) => phase is NightPhase.Briefing or NightPhase.Run or NightPhase.House;
+
+    /// <summary>The house on this machine (null when a test skips it).</summary>
     public CrewHouse House { get; private set; }
     public int GarageCost => garagePerPlayer * Crew;
     public int PlungerCost => _house.Value.Plunger ? plungerAgain : plungerFirst;
 
     /// <summary>In the house or on the way there: everybody except players out on the run.</summary>
-    bool AtHouse => Core && House != null && _phase.Value != NightPhase.Run;
+    bool AtHouse => HasHouse && House != null && _phase.Value != NightPhase.Run && (Core || _phase.Value != NightPhase.Briefing);
 
     /// <summary>Raised on every machine: something happened to the house.</summary>
     public event Action<string> HouseNews;
@@ -86,8 +98,15 @@ public partial class NightManager
         }
     }
 
-    public HouseSpot SpotFor(NetworkPlayer player) =>
-        House == null || player == null || player.Controller.IsFallen ? HouseSpot.None : House.Near(player.transform.position, SpotRange);
+    public HouseSpot SpotFor(NetworkPlayer player)
+    {
+        if (House == null || player == null || player.Controller.IsFallen) return HouseSpot.None;
+        var spot = House.Near(player.transform.position, SpotRange);
+        return Core || ForBothModes(spot) ? spot : HouseSpot.None;
+    }
+
+    /// <summary>The rest of the house (garage, finds, machine) only does something on Core Mode nights.</summary>
+    static bool ForBothModes(HouseSpot spot) => spot is HouseSpot.Door or HouseSpot.Map or HouseSpot.Keg or HouseSpot.Fridge;
 
     /// <summary>What using this spot would do (the prompt), and whether it would work. The host asks the same question.</summary>
     public string HouseOffer(HouseSpot spot, NetworkPlayer player, out bool can)
@@ -95,19 +114,20 @@ public partial class NightManager
         can = false;
         if (player == null) return null;
         var h = _house.Value;
-        bool host = player.OwnerClientId == NetworkManager.ServerClientId, before = _phase.Value == NightPhase.Briefing;
+        bool host = player.OwnerClientId == NetworkManager.ServerClientId, before = InHouse;
+        if (!Core && !ForBothModes(spot)) return null;
         switch (spot)
         {
             case HouseSpot.Door:
                 can = host && before;
-                return !before ? "The night's over for you. Wait for the others" : host ? "Start the crawl" : "Ready when the host is";
+                return !before ? "The night's over for you. Wait for the others" : !host ? "Ready when the host is" : Core ? "Start the crawl" : $"Head out to {(Theme != null ? Theme.displayName : "the city")}";
             case HouseSpot.Map:
                 can = host && before;
                 if (!before) return "Tonight's city";
                 var o = _offers.Value;
                 if (!host || o.Count < 2) return host ? "Tonight's city" : "The host picks the city. Argue";
                 var other = o[(Chosen + 1) % o.Count];
-                return $"Go to {city.GetTheme(other.Theme).displayName} instead   ·   {Twists.Name(other.Twist)}";
+                return $"Go to {city.GetTheme(other.Theme).displayName} instead" + (Core ? $"   ·   {Twists.Name(other.Twist)}" : "");
             case HouseSpot.Keg:
                 can = before && !player.Pregamed;
                 return !before ? "Tapped out" : player.Pregamed ? "One before you go. That was it" : "Have one on the house";
@@ -181,13 +201,13 @@ public partial class NightManager
     {
         ulong id = args.Receive.SenderClientId;
         var player = ServerPlayer(id);
-        if (!Core || House == null || player == null || House.Near(player.transform.position, SpotRange + 0.8f) != spot) return;
+        if (!HasHouse || House == null || player == null || House.Near(player.transform.position, SpotRange + 0.8f) != spot) return;
         HouseOffer(spot, player, out bool can);
         if (!can) return;
         var h = _house.Value;
         switch (spot)
         {
-            case HouseSpot.Door: ServerSetPhase(NightPhase.Run); break;
+            case HouseSpot.Door: ServerSetPhase(Core ? NightPhase.Run : NightPhase.Briefing); break;
             case HouseSpot.Map:
                 ServerNextCity();
                 break;
@@ -253,7 +273,7 @@ public partial class NightManager
     /// <summary>Through the door: whatever they carried comes along, and they're in the living room.</summary>
     void ServerBringIn(NetworkPlayer player, int payout)
     {
-        if (!Core || House == null) return;
+        if (House == null) return;
         if (payout > 0) { var h = _house.Value; h.Fund += payout; SetHouse(h, false); }
         for (int i = GrabbableProp.All.Count - 1; i >= 0; i--)
         {
@@ -262,6 +282,21 @@ public partial class NightManager
         }
         ServerLootHome(player);
         ServerPutInHouse(player);
+    }
+
+    /// <summary>Everybody's hands and pockets back on the shelf, hats on the stand.</summary>
+    void ServerPutAway()
+    {
+        var h = _house.Value;
+        foreach (var player in ServerPlayers())
+        {
+            if (player.CarriesPlunger) player.ServerMovePlunger();
+            foreach (var item in new[] { player.Kit.Hand, player.Kit.Pocket })
+                if (item != Loot.None && player.ServerPutDown(item)) h.Put(item, h.Count(item) + 1);
+            player.ServerLoseKit();
+            player.ServerWear(Loot.None);
+        }
+        SetHouse(h, false);
     }
 
     void ServerPutInHouse(NetworkPlayer player)
@@ -274,7 +309,7 @@ public partial class NightManager
     /// <summary>The night is over. Whoever is still out there wakes up at home without the item they took.</summary>
     void ServerEndNightAtHouse()
     {
-        if (!Core || House == null) return;
+        if (House == null) return;
         foreach (var player in ServerPlayers())
         {
             if (_home.Contains(player.OwnerClientId)) continue;

@@ -46,7 +46,7 @@ static class AlienReview
         if (!empty) { Debug.LogError("AlienReview: missing Assets/Scenes/CrowdStage.unity"); return; }
         EditorSceneManager.playModeStartScene = empty;
         SessionState.SetBool(Key, true);
-        EditorApplication.isPlaying = true;
+        PlayTest.Enter();
     }
 
     static void OnLog(string m, string s, LogType t)
@@ -248,7 +248,7 @@ static class AlienReview
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         SessionState.SetBool(StreetKey, true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void StreetLog(string m, string s, LogType t)

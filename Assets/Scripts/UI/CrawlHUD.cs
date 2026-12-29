@@ -75,14 +75,14 @@ public class CrawlHUD : MonoBehaviour
             _view = HudView.Create();
             _view.DifferentCity += () => _night.RerollCity(true);
             _view.NewLayout += () => _night.RerollCity(false);
-            _view.StartRun += () => _night.StartRun();
+            _view.StartRun += () => { if (_night.InHouse) _night.LeaveHouse(); else _night.StartRun(); };
             _view.SwitchCore += () => _night.SetCoreMode(!_night.Core);
             _view.ToggleRoute += () => _trackHome = !_trackHome;
             _view.CycleMixer += CycleMixer;
             _view.ResultsButton += () =>
             {
-                // Core Mode: one card, then you're on your feet in the living room.
-                if (_night.CurrentPhase == NightPhase.Home) { _night.CompleteHome(); if (_night.Core) _night.StartNextNight(); }
+                // With a house to come back to: one card, then you're on your feet in the living room.
+                if (_night.CurrentPhase == NightPhase.Home) { _night.CompleteHome(); if (_night.HasHouse) _night.StartNextNight(); }
                 else _night.StartNextNight();
             };
             _view.BuyClicked += PickRow;
@@ -303,12 +303,12 @@ public class CrawlHUD : MonoBehaviour
         _instance = this;
         // Entering the briefing (or joining into it) starts with the mouse free, so the host can click
         // the reroll / Start buttons straight away; a click on the game or Tab grabs it for walking.
-        if (phase != _lastPhase || _night.Core != _wasCore) { _trackHome = false; _cursorFree = phase == NightPhase.Briefing && !_night.Core; _photosDue = _night.Core && phase == NightPhase.Briefing && _lastPhase is NightPhase.Score or NightPhase.Home; _photosUntil = Time.time + 15f; _lastPhase = phase; _wasCore = _night.Core; }
+        if (phase != _lastPhase || _night.Core != _wasCore) { _trackHome = false; _cursorFree = phase == NightPhase.Briefing && !_night.HasHouse; _photosDue = _night.Core && phase == NightPhase.Briefing && _lastPhase is NightPhase.Score or NightPhase.Home; _photosUntil = Time.time + 15f; _lastPhase = phase; _wasCore = _night.Core; }
         var local = NetworkPlayer.Local;
         var input = local != null ? local.GetComponent<PlayerInputReader>() : null;
-        bool walking = phase == NightPhase.Briefing || phase == NightPhase.Run;
+        bool walking = NightManager.Walking(phase);
         int venue = walking ? CurrentVenue(phase) : NoVenue;
-        _spot = walking && _night.Core ? _night.SpotFor(local) : HouseSpot.None;
+        _spot = walking && _night.HasHouse ? _night.SpotFor(local) : HouseSpot.None;
 
         Mornings(phase, local);
         if (PhotosOpen) _spot = HouseSpot.None;
@@ -501,7 +501,7 @@ public class CrawlHUD : MonoBehaviour
         var e = Event.current;
         if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) _cursorFree = true;
         else if (e.type == EventType.MouseUp && _cursorFree && !_menuOpen && !_wardrobeOpen && !_shopOpen && !PhotosOpen && !OverHud()
-                 && (_night.CurrentPhase == NightPhase.Briefing || _night.CurrentPhase == NightPhase.Run))
+                 && NightManager.Walking(_night.CurrentPhase))
             _cursorFree = false;
     }
 
@@ -554,20 +554,20 @@ public class CrawlHUD : MonoBehaviour
         string cityName = theme != null ? theme.displayName.ToUpperInvariant() : "THE CITY";
         var local = NetworkPlayer.Local;
         ulong me = local != null ? local.OwnerClientId : ulong.MaxValue;
-        bool walking = phase == NightPhase.Briefing || phase == NightPhase.Run;
+        bool walking = NightManager.Walking(phase);
 
         _view.SetMode(phase switch
         {
-            NightPhase.Briefing => HudMode.Briefing,
+            NightPhase.Briefing or NightPhase.House => HudMode.Briefing,
             NightPhase.Run => HudMode.Run,
             _ => HudMode.Results,
         });
         // At home there's a room to walk around in: the card waits behind Tab.
-        bool inside = _night.Core && phase == NightPhase.Briefing;
+        bool inside = _night.InHouse;
         _view.SetHouse(inside && !_cursorFree, $"NIGHT {n.Number}   ·   {cityName}   ·   BRING HOME ${_night.MoneyGoal}",
-            inside ? $"Crew has ${_night.HouseNow.Fund}   ·   {_night.NextGoal}   ·   {Purse.Caps} caps" : "", _night.CanSwitchCore ? "TAB  options" : "");
+            !inside ? "" : _night.Core ? $"Crew has ${_night.HouseNow.Fund}   ·   {_night.NextGoal}   ·   {Purse.Caps} caps" : "Pick a city on the board, then leave by the front door", _night.CanSwitchCore ? "TAB  options" : "");
 
-        if (phase == NightPhase.Briefing)
+        if (phase is NightPhase.Briefing or NightPhase.House)
         {
             var nm = Unity.Netcode.NetworkManager.Singleton;
             _view.SetBriefing(new HudView.BriefingData
@@ -577,7 +577,7 @@ public class CrawlHUD : MonoBehaviour
                 lastCall = _night.FormatClock(_night.LastCallMinutes), sunrise = _night.FormatClock(_night.SunriseMinutes),
                 meetingBar = VenueName(NightManager.MeetingVenue), isHost = nm != null && nm.IsServer,
                 cursorLocked = Cursor.lockState == CursorLockMode.Locked,
-                goal = _night.MoneyGoal, core = _night.Core, crewSize = _night.Crew, canSwitch = _night.CanSwitchCore,
+                goal = _night.MoneyGoal, core = _night.Core, crewSize = _night.Crew, canSwitch = _night.CanSwitchCore, hasHouse = _night.HasHouse, inside = inside,
             });
         }
         else if (phase == NightPhase.Run)
@@ -629,7 +629,7 @@ public class CrawlHUD : MonoBehaviour
                 lifetime = local ? local.LifetimeEarnings : 0, bonus = (local ? local.WalletBonus : 0) + _night.NextCrewBonus,
                 tier = local ? local.HomeTier : -1, hauled = local && local.HauledHome, kept = local ? Powers(local.Tomorrow) : "",
                 title = over && (!home || _night.Core) ? "THE CRAWL IS OVER" : home ? (_night.IsHome(me) ? "YOU MADE IT HOME" : "THE SUN IS UP") : "THE MORNING AFTER",
-                button = home && _night.Core ? (over ? "START OVER" : "BACK TO THE HOUSE") : home ? "GO TO SLEEP" : over ? "NEW CRAWL" : "NEXT NIGHT",
+                button = home && _night.HasHouse ? (over ? "START OVER" : "BACK TO THE HOUSE") : home ? "GO TO SLEEP" : over ? "NEW CRAWL" : "NEXT NIGHT",
             });
         }
 

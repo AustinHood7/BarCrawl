@@ -50,6 +50,12 @@ public class ConnectionMenu : MonoBehaviour
         _nm.OnClientDisconnectCallback += OnClientDisconnect;
     }
 
+    // The game starts at home: a solo session in your own house, on any free port so that two copies fit on one machine.
+    void Start()
+    {
+        if (!PlayTest.Running) PlaySolo();
+    }
+
     void OnDestroy()
     {
         if (_nm != null)
@@ -121,6 +127,7 @@ public class ConnectionMenu : MonoBehaviour
         await Run("Creating online crawl…", async () =>
         {
             await EnsureServicesAsync();
+            NightManager.StartInHouse = true;
             var options = new SessionOptions { MaxPlayers = MaxPlayers, IsPrivate = true }.WithRelayNetwork();
             _session = await MultiplayerService.Instance.CreateSessionAsync(options);
             SessionCode = _session.Code;
@@ -142,6 +149,7 @@ public class ConnectionMenu : MonoBehaviour
     void HostLan()
     {
         Transport.SetConnectionData("127.0.0.1", lanPort, "0.0.0.0");
+        NightManager.StartInHouse = true;
         if (!_nm.StartHost()) _status = "Couldn't host (is port " + lanPort + " in use?).";
     }
 
@@ -154,7 +162,8 @@ public class ConnectionMenu : MonoBehaviour
 
     void PlaySolo()
     {
-        Transport.SetConnectionData("127.0.0.1", lanPort, "127.0.0.1");
+        Transport.SetConnectionData("127.0.0.1", 0, "127.0.0.1");
+        NightManager.StartInHouse = true;
         if (!_nm.StartHost()) _status = "Couldn't start.";
     }
 

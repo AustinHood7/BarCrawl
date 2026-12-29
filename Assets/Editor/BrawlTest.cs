@@ -56,7 +56,7 @@ static class BrawlTest
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         SessionState.SetBool(Key + ".Robbery", robbery);
         SessionState.SetBool(Key, true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()
