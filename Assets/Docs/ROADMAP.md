@@ -37,39 +37,52 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 
 ---
 
-## 2. The structure we are building: the tour
+## 2. The structure we are building: your house, then a night out
 
-_Direction set by Austin on 2026-12-29: travel between nights like Lethal Company's ship, no fixed number of nights, and no losing the run over a quota. Details marked "proposed" are not settled._
+_Direction set by Austin on 2026-12-29: the game loads into your house, which is the lobby. You customise it, friends join you there, and you leave together for a night out in a city you choose. Everything persistent lives in the house. No fixed number of nights, and no losing the run over a quota. Lines marked "proposed" are not settled._
 
-**The crew has a party plane (proposed vehicle). Between nights you are aboard. You pick a city, land, crawl, get home and fly on. The tour goes on for as long as you want.**
+1. **Load in.** Starting the game puts you in your own house, already walking around. No menu of connection buttons first.
+2. **Hang out.** Friends join and walk in through the front door. Change clothes, move furniture, spend money, mess about.
+3. **Pick a city.** A board by the front door offers destinations. Each shows its city, how rough it is, tonight's twists and what it pays.
+4. **Leave together.** When the crew is at the door, the host starts the night. The night itself stays as it is: meeting bar, bars, last call, get home by sunrise.
+5. **Back at the house.** Everyone wakes up there the next morning, with the results, the money and whatever they dragged back.
 
-1. **Aboard.** Walk around the plane together. Pick outfits and weapons, spend money, look at the departure board.
-2. **Choose.** The board offers three destinations. Each shows its city, how rough it is, tonight's twists and what it pays. Rougher and further places pay more.
-3. **Land and crawl.** The night itself stays as it is: meeting bar, bars, last call, get home by sunrise.
-4. **Fly on.** Banked money goes home with you. Everything you bought stays on the plane.
+### What happens where
+
+| In the house (kept) | On a night out (gone by morning) |
+|---|---|
+| Savings, furniture and decoration, upgrades | Pocket cash and unbanked earnings |
+| Wardrobe and unlocked clothes | Drunkenness, traits and mixes |
+| Weapon locker | Items bought at bars, weapons that did not make it home |
+| Souvenirs, recipes found, lifetime earnings | The city, its bars and its people |
+| Settings, inviting friends, choosing a destination | |
 
 ### What we take from the two references
 
 | Game | What we borrow | What we leave out |
 |---|---|---|
-| **Lethal Company** | A shared vehicle as home base, and a choice of destination with its own risk and reward | A quota deadline that ends the run |
-| **Grain Rot** | Going again is one simple step. The twists are shown before you commit. It gets rougher the further you go. Upgrades stay after a bad run | Its chores between runs, which one review found tiresome |
+| **Grain Rot** | A home base you rebuild and return to. Leaving is one simple step, with the twists shown before you commit. Upgrades stay after a bad run | Its chores between runs, which one review found tiresome |
+| **Lethal Company** | A choice of destination with its own risk and reward | A quota deadline that ends the run |
 
-Grain Rot notes come from its press release, a fan wiki and one review, not from playing it.
+Grain Rot notes come from its press release, fan wikis and one review, not from playing it. None of them describe its loading or joining flow in detail, so that part follows Austin's description.
 
 ### Rules (proposed)
 
-- **No quota.** The crew target goes away. Money is the reason to visit one more bar, because it buys things you want.
-- **A bad night costs that night.** Unbanked money is lost, as today. The plane, upgrades and banked money are never lost.
-- **Distance.** Each night the crew gets home raises the tour's distance: better pay, rougher streets, further destinations. If nobody gets home, distance goes back to the start. This is the only setback.
-- **Prices scale with crew size.** Every player earns their own payouts, so four players bring in about four times as much as one.
+- **No quota.** The crew target goes away. Money is the reason to visit one more bar, because it buys things for your house.
+- **You visit the host's house.** Every player has their own. Guests bring their own look, and the money they bank goes to their own savings.
+- **A bad night costs that night.** Unbanked money is lost, as today. Nothing in the house is ever lost.
+- **Streak.** Each night in a row that somebody gets home raises the pay and the danger, and opens further cities. If nobody gets home, the streak starts over. This is the only setback.
+- **The finish line in the city** becomes the ride back to the house, so it makes sense on any continent.
 
 ### What this changes in the code
 
-- `NightManager.MakeNight` already takes any city type, and the briefing can already reroll it. Choosing a destination builds on that.
-- `quotaByNight` also sets the number of bars and the starting cash. Both need a new source before the target can go.
-- **All three cities today are New York neighbourhoods.** Travel will not feel like travel until there is one that looks and plays differently.
-- The host's session holds the wallet bonus today. A tour, its plane and its money need a save file.
+- **Loading.** `ConnectionMenu` shows a menu first and a city is generated as soon as a session starts. Both change: start in the house, and generate the city only when the crew leaves.
+- **Inviting.** A solo game and an online game are two different kinds of session today. Inviting friends from a solo house means restarting the session behind a short fade, or always starting online. Restarting keeps the game playable without internet.
+- **Phases.** `NightManager` needs a House phase. It replaces Home, Score and part of Briefing.
+- **Saving.** Looks, lockers, recipes and lifetime earnings are already saved in PlayerPrefs under separate keys. The house needs a proper save file for savings, furniture and upgrades.
+- **Quota.** `quotaByNight` also sets the number of bars and the starting cash. Both need a new source.
+- **Models.** The bars already have a painted sofa, TV, rug, booths and lamps that can furnish a first house. A bed and kitchen are missing.
+- **Cities.** All three are New York neighbourhoods. Travel will not feel like travel until one looks and plays differently.
 
 ---
 
@@ -77,31 +90,33 @@ Grain Rot notes come from its press release, a fan wiki and one review, not from
 
 In order. Each step ends in something to play.
 
-### Step 1: Pick the next city
+### Step 1: Wake up in your house
 
-The smallest version of the tour, with no plane yet.
+- [ ] The game loads straight into a small furnished house, solo, with the player walking.
+- [ ] Invite and join from inside the house. Friends arrive at the front door.
+- [ ] Wardrobe and weapon locker become things you walk up to.
+- [ ] A board by the door with the three existing cities. The host picks, everyone sees it, and the crew leaves.
+- [ ] Remove the crew target.
+- [ ] After the night, everyone is back in the house with the results, guests included.
 
-- [ ] Remove the crew target. Set bars and starting cash from the destination.
-- [ ] Replace "Next night" with a board of three destinations: city, danger, one or two twists, pay. The host picks, everyone sees it.
-- [ ] Four or five twists built from what exists, such as a storm, more rivals, happy hour everywhere, high chaos from the start, early last call.
-- [ ] Distance that rises and resets as described above.
-- [ ] Show the per-player results to guests too.
-
-**Done when:** a crew argues about where to go next.
+**Done when:** a crew goes house, city, house, city without seeing a menu.
 
 ### Step 2: A build friends can play
 
+- [ ] Destination twists and pay, using what exists: a storm, more rivals, happy hour everywhere, high chaos from the start, early last call.
 - [ ] Pause menu: mouse sensitivity, camera motion, volume, leave, quit.
-- [ ] A Windows build that hosts and joins by code from separate machines.
+- [ ] A Windows build that hosts and joins from separate machines.
 - [ ] Play three or more nights with 3–4 people. Write down where people laughed, got lost or got bored.
 
-**Done when:** a crew on separate machines chooses to fly on without being asked to.
+**Done when:** a crew argues about where to go next, then goes out again without being asked to.
 
-### Step 3: The plane
+### Step 3: Make the house yours
 
-- [ ] A small walk-in plane where the crew waits between nights, with the departure board, wardrobe and weapon locker aboard.
-- [ ] A shared crew fund and a first set of upgrades: a few useful, a few just funny.
-- [ ] Save the tour on the host.
+- [ ] A save file for savings, furniture and upgrades.
+- [ ] Buy furniture and place it by hand, using the grab physics.
+- [ ] A first set of upgrades: a few useful, a few just funny.
+- [ ] Souvenirs: things you carry home from a night stay in the house.
+- [ ] The streak.
 - [ ] One city outside New York with its own look, bars and hazard.
 
 **Done when:** people want one more night because of something they are saving up for.
@@ -109,10 +124,10 @@ The smallest version of the tour, with no plane yet.
 ### Step 4: Bring everyone home
 
 - [ ] Drag a knocked-out friend. Their weight pulls on your balance. Then carry: faster, and a stagger drops them.
-- [ ] A dragged player who crosses the home line counts as home.
+- [ ] A dragged player who crosses the finish line counts as home.
 - [ ] Rework knockouts so a rescue is worth it. Today you wake by yourself after 6–10 seconds.
 - [ ] Something for players who are already home: watch a friend, or go back out to help.
-- [ ] Souvenirs and scars from bad nights that show up on your character or in the plane.
+- [ ] Scars from bad nights that show on your character the next morning.
 
 **Done when:** the best story from a night is about getting somebody home.
 
@@ -125,7 +140,7 @@ Not ordered. Pick from here after Step 4, or move one up, based on playtest note
 - **Police.** Crew heat from fights, shots and damage. A cop notices, chases and tackles. Friends can free a cuffed player before the car. An arrest ends that player's night with a scar. The chaos meter is a natural starting point.
 - **Steam.** Invites, Steam networking, store page, demo.
 - **More continents.** Each with its own look, bars and hazards.
-- **Bedtime routine.** The original Home phase. It may fit better as getting to your seat on the plane.
+- **Bedtime routine.** The original Home phase. With a house, it could be the stumble from the front door to your bed.
 - **Real sound.** Bar music that leaks into the street, footsteps, impacts, crowd, last call.
 - **Delayed drinks**, crowd rings around fights, cars hitting pedestrians, proximity voice.
 
@@ -137,9 +152,9 @@ Not ordered. Pick from here after Step 4, or move one up, based on playtest note
 
 | Question | Suggested answer |
 |---|---|
-| What happens when nobody gets home? | Distance resets to the start. Plane, upgrades and money stay. |
+| What happens when nobody gets home? | The streak starts over. The house and savings stay. |
 | Who picks the destination? | The host at first. A crew vote if playtests ask for it. |
-| What is the vehicle? | A run-down party plane. It explains new continents, and a crew can walk around in it. |
+| Whose house and whose money? | The host's house. Everyone keeps their own savings for their own house. |
 | Does a knockout still wear off by itself? | Yes when alone. With a friend nearby, stay down until helped, dragged or a long timer runs out. |
 | Is police needed for the first public version? | No. Rivals, muggers and traffic already make the way home dangerous. |
 
@@ -149,6 +164,7 @@ Not ordered. Pick from here after Step 4, or move one up, based on playtest note
 - 1–4 player online co-op is the core. Solo must work.
 - HP is separate from balance.
 - Failure costs the night, never the tour. No quota that ends a run.
-- The tour has no fixed length. The crew chooses where to go next.
+- The house is the lobby and the home of everything persistent.
+- No fixed number of nights. The crew chooses where to go next.
 - A new generated city each night. Last call at 02:00, sunrise at 05:00, 15 real minutes at most.
 - Owners simulate their own player. The host owns shared outcomes. Every new system must say who owns it and how late joiners catch up.
