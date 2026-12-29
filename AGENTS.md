@@ -1,6 +1,6 @@
 # BarCrawl working agreement
 
-Start with [production](Production/README.md), then consult [architecture](CLAUDE.md) and the relevant [game rules](Assets/Docs/GDD.md). The roadmap is historical. Code and serialized settings establish what runs today. Flag conflicts with intended design. Default view is first person, V / R3 switches and persists. Review both.
+Start with [production](Production/README.md), then consult [architecture](CLAUDE.md) and the relevant [game rules](Assets/Docs/GDD.md). The roadmap holds current status and build order. Code and serialized settings establish what runs today. Flag conflicts with intended design. Default view is first person, V / R3 switches and persists. Review both.
 
 1. Inspect git status and identify unrelated edits. State one player-visible outcome and how to check it. For risky work establish a recoverable baseline first. Preserve the user's work. Keep commits focused and local unless asked to publish.
 2. For visual work open [the board](References/index.html) and [art bible](Production/ArtBible.md). Pick a reference, camera, seed, silhouette and value target. Capture before. Change one visual variable at a time. Check the same camera and a second seed or angle. Keep the strongest result.
