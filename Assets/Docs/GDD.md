@@ -10,7 +10,7 @@ This is the **what the game is and why** document. For build order, milestones a
 
 **BarCrawl** is a first/third-person, physics-driven co-op party game for 1–4 players. Each night the crew is dropped into a procedurally generated city with its own theme, and has to hit as many bars as it can before last call. Every alcoholic drink builds traits and makes you harder to steer. Then everyone has to stumble home before sunrise: dodging cops, brawling, and dragging unconscious friends across the finish line. At home, you finish your bedtime routine, get scored, and carry buffs and scars into the next night of the crawl.
 
-Think of the structure of Lethal Company or R.E.P.O. (a new generated map each night, a quota that rises, get back before time runs out), but the "loot" is drinks and the hazard is your own legs.
+Think of the structure of Lethal Company or R.E.P.O. (a new generated map each night, get back before time runs out), but the "loot" is drinks and the hazard is your own legs.
 
 **Where it's heading (planned, not built):** some of the people in this town aren't people, and only drunk people can tell. See [Next: some of them aren't people](#next-some-of-them-arent-people) in §3.
 
@@ -29,45 +29,46 @@ Think of the structure of Lethal Company or R.E.P.O. (a new generated map each n
 | Players | 1–4 online co-op is the core experience | Every system must answer "who owns this, and how is it synced?" Solo must still work. |
 | Health | HP is separate from balance | Balance = short-term staggers and knockdowns. HP = damage over the whole night. |
 | Unconscious | HP 0 = unconscious, not dead | Teammates can drag or carry you to the finish. |
-| Fail state | Arrest, team wipe or blackout ends the night with a funny **scar** | Never a game over. "Scars tell a story, they don't block progress." **Exception: Core Mode**, where a missed target ends the crawl (§3). |
+| Fail state | Arrest, team wipe or blackout ends the night with a funny **scar** | Never a game over. "Scars tell a story, they don't block progress." |
 
 ---
 
 ## 3. Game loop
 
-> **Changing (2026-12-29):** the fixed crawl and the earnings target are being replaced by a house that works as the lobby, and nights out to a city the crew picks. See [ROADMAP.md](ROADMAP.md), section 2. This section describes what is in the game today.
+> **Changed (2026-12-29):** the house is the lobby and there is no earnings target any more. What comes next is in [ROADMAP.md](ROADMAP.md), section 2. This section describes what is in the game today.
 
-Each **Crawl** = several nights that escalate in difficulty and reward. Each **Night** happens in a new generated city and has 4 phases:
+Nights follow each other without end, and no night can be failed. Each **Night** happens in a new generated city:
 
-1. **Briefing** — tonight's city (theme), its bars and the **crew earnings target**. The taxi drops the crew at the **meeting bar**, a walk-in bar with a bartender: grab a drink (pregame) while the host gets everyone ready. Its drinks never count for the quota.
-2. **Run (the crawl)** — Start Run begins a 15-minute maximum at 22:00. The crew can finish early by getting everyone home. Briefing and results are untimed.
-   - **Hit bars.** Every bar is a real room of its own kind. Walk in, step up to the counter and order from its four drinks and two items (see *Bars* below). Each player starts the night with cash (base + more for a bigger quota), so money is a second budget next to your legs. Each player earns a payout for their first alcoholic order at each crawl bar. Water sobers you up a little.
+0. **The house** — the game starts here, already walking, without a menu. Everybody who plays along is here between nights.
+   - The **board** shows three cities. The host picks, everybody sees it, and the map next to it lists that city's bars.
+   - The **phone** by the front door opens your house to friends (online by code, or LAN) or takes you to theirs. Either way there's a short fade. Friends come in through the front door. If joining fails or the host disappears, you're back in your own house with everything you had there.
+   - **Wardrobe** and **weapon locker** are things you walk up to. The keg pours one drink. The host leaves by the front door and the crew goes along.
+1. **Briefing** (not in Core Mode) — the taxi drops the crew at the **meeting bar**, a walk-in bar with a bartender: grab a drink (pregame) while the host gets everyone ready. Its drinks never pay.
+2. **Run (the crawl)** — Start Run begins a 15-minute maximum at 22:00. The crew can finish early by getting everyone home. The house and the briefing are untimed.
+   - **Hit bars.** Every bar is a real room of its own kind. Walk in, step up to the counter and order from its four drinks and two items (see *Bars* below). Each player starts the night with cash ($45 on the first night, up to $70 from the fifth), so money is a second budget next to your legs. Each player earns a payout for their first alcoholic order at each crawl bar. Water sobers you up a little.
    - **Last call (02:00).** After 12 real minutes, bars close. The clock speeds up and the crew has three real minutes to get home. The HUD progress bar tracks real elapsed time.
    - **Sunrise (05:00).** At 15 minutes the night ends and anyone still outside loses their haul.
    - Drunk movement is the core skill, and it gets harder with every bar: the early bars are easy to reach, the last ones are a stagger. Police, NPCs, hazards and events fire along the way.
-3. **Home** — finish the nightly routine (brush teeth, find bed, set alarm). Harder when more intoxicated, worth more.
-4. **Score** — crew earnings secured vs target, individual earnings banked or lost, lifetime earnings and the next wallet bonus.
+3. **The morning after** — everybody is back in the house, and the next night has begun. One card stays up until you put it away: what the crew banked, how you got home, lifetime earnings, the next wallet bonus and a row for every player. The bedtime routine (brush teeth, find bed, set alarm) is still an idea.
 
 ### Core Mode
 
-A switch for the host in the first briefing (off by default). **Get as drunk as you dare. Get everyone home.** The same city, drinks and drunk movement with everything that isn't about that left out, to find out whether the short version is the better game. Nothing is deleted; with the switch off the game is unchanged.
+A switch for the host, in the house behind Tab (off by default). **Get as drunk as you dare. Get everyone home.** The same city, drinks and drunk movement with everything that isn't about that left out, to find out whether the short version is the better game. Nothing is deleted; with the switch off the game is unchanged.
 
 | | Full game | Core Mode |
 |---|---|---|
 | Drinks | 24, with traits, mixes and mixers | A strong one, an easy one, the bar's own special and water. One effect each. |
 | House powers | 8 | 8, each poured in one kind of bar |
-| Where the night starts | At the taxi | In the crew's house (below) |
+| Out of the front door | To the taxi and the meeting bar | Straight into the run |
 | Before the crawl | As much as you like | One drink |
 | Fighting | Whips, finishers, moves, slide kick, block, haymaker, bat, pistol | Click to punch, F to shove (nobody blocks a shove), grab and click to throw, dodge |
 | Streets | Food, rivals, dice, dealers, mystery cans; crew chaos | Food and rivals; muggers stay |
 | Night | 15 minutes (12 + 3) | 12 minutes (9 to last call, 3 to get home). Five bars, 60 m or more apart; home about 150 m from the nearest of them |
 | Another drink at the same bar | No | As many as you like. Only the first one pays, the rest just get you drunker |
 | After last call | Bars close | Bars close and the lamps go out street by street, the far side of town first, home last |
-| Target | One for the whole crew | Per player: 2 / 3 / 4 / 5 / 6 stops' worth, then +$100 a night. It drops when somebody leaves and never rises for a late joiner. |
 | Dragged home knocked out | Plain pay, no powers kept | Full pay for how drunk you are, powers kept. The HUD shows what a friend on the ground is worth. |
-| Target missed | You lose the $5 bonus | The crawl is over: back to night 1 with empty banks. Bottle caps and what they bought stay. |
 
-**The crew's house.** A rough first version of the hub: a living room and a garage. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick one of three cities. The map lists every bar with its special, items and house night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
+**The crew's house.** A living room and a garage. Both modes live here; the garage, the shelf, the hats and the machine only do something in Core Mode. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick one of three cities. The map lists every bar with its special, items and house night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
 
 **What the house is for.** Money that gets home goes to your bank and to the crew's money. The crew's money pays for things in the garage. The first chain:
 
@@ -78,7 +79,7 @@ A switch for the host in the first briefing (off by default). **Get as drunk as 
 
 The strip at the top of the screen and the sign over the workbench always name the next thing to go for.
 
-**What you can lose.** Miss the target and the crew's money and every plunger gun you were carrying are gone. A gun left on the workbench is safe, and so is one brought home on a night that meets the target. Whoever is still out at sunrise wakes up at home without theirs. The trophies, the garage and knowing how to build things stay, also between sessions, saved by the host. The crew's money lasts as long as the host's session, a plunger gun until its owner leaves.
+**What you can lose.** Only what you had on you. Whoever is still out at sunrise wakes up at home without theirs. The trophies, the garage and knowing how to build things stay, also between sessions, saved by the host. The crew's money lasts as long as the host's session, a plunger gun until its owner leaves.
 
 **The statue (The Village).** The founder stands on a plinth in the park. Seven minutes in (on night 1 at last call) he climbs down.
 
@@ -114,7 +115,7 @@ You carry one thing in your hands (Q / LB uses it) and one in your pocket (3 / d
 | Dog head (rare, worn) | No rival starts a fight with you | You bark, more often the drunker you are, and things hear it |
 | Cooking pot, traffic cone | They look good | On you |
 
-Pranks never cost a friend health. A slap can still send somebody into real traffic, and that does hurt. Tools last for the crawl: the house has a shelf to leave them on. Hats belong to the crew for good once they're home and hang on the two hat stands.
+Pranks never cost a friend health. A slap can still send somebody into real traffic, and that does hurt. Tools last as long as the host's session: the house has a shelf to leave them on. Hats belong to the crew for good once they're home and hang on the two hat stands.
 
 **Three cities.** Every night the map in the house shows three cards, one city each. The host picks at the map, everybody sees the same cards and going back and forth brings back the same streets. A card shows the city, tonight's twist, what there is to steal and what turns up only there. Finds the crew has never had are black outlines.
 
@@ -135,7 +136,7 @@ Any one of the three opens the garage repair. Each can only be won once.
 
 The first card of the very first night has no twist.
 
-**Two kinds of money.** Dollars belong to the night: you spend them at bars, muggers take them, a lost crawl empties the crew's pot. Bottle caps belong to you: nothing ever takes them away, not even a lost crawl. Every $10 that gets home is a cap, a dare is 20, and the first time the crew brings home a new trophy everybody gets 25. The starting wallet no longer grows with what you banked before.
+**Two kinds of money.** Dollars belong to the night: you spend them at bars, muggers take them. Bottle caps belong to you: nothing ever takes them away. Every $10 that gets home is a cap, a dare is 20, and the first time the crew brings home a new trophy everybody gets 25. The starting wallet no longer grows with what you banked before.
 
 **Secret dares.** When the crawl starts everybody gets one dare only they can read, never the same one twice in a row: get hit by a car, fall over four times, put a friend on the floor, floor two strangers, try the special at one particular bar, drink at four bars, go through four bins, walk home in something you found, be the last one home, get home hammered, carry the trophy yourself, drag a friend home, or stand next to the statue once it's awake. It pays the moment it's done and the crew only then hears what it was. If a friend is acting strangely, that's probably why.
 
@@ -180,7 +181,7 @@ It should feel like a fun night out that goes wrong, not horror from the first m
 
 **Everything is worth something.** From the first second there is something to pick up: bottles, chairs, signs, tools, and the furniture and neon inside the bars. Small things go in your pockets. Big things take both hands, so you can't fight while you carry them. There are no material types to learn. At home each thing goes on one of two piles:
 
-- **The sell pile** counts toward tonight's target.
+- **The sell pile** pays into the crew's money. (Written when there was a target; to be settled when it's built.)
 - **The workbench pile** builds gear.
 
 **Drinking multiplies the loot.** Drinks no longer pay by themselves. What you bring through the door is worth up to triple, depending on how drunk you are when you carry it in. Sober hands are safe, drunk hands are rich. This has to stay the biggest decision of the night, because it's what makes the game ours.
@@ -285,7 +286,7 @@ How sloshed you are **when you walk in your front door** decides what the night 
 | Hammered | 70% | +100% | the newest two |
 | Blackout | 90% | +200% | all of them |
 
-You wake up sober with those powers, so a run of messy nights builds a character and one failed night loses it all. Getting that drunk is also what makes the walk dangerous. Water and sandwiches are the other side of the bet: an easier walk for less pay. The panel under the crew target shows your level, what it pays and how far the next one is.
+You wake up sober with those powers, so a run of messy nights builds a character and one failed night loses it all. Getting that drunk is also what makes the walk dangerous. Water and sandwiches are the other side of the bet: an easier walk for less pay. The panel under the crew's haul shows your level, what it pays and how far the next one is.
 
 The host reads the player's synced sobriety at the home trigger, multiplies that player's unsecured stops, and stores the level (`NetworkPlayer.HomeTier`). Kept powers are derived from the replicated mix and level, so everyone and any late joiner sees the same. They survive a reroll in the briefing and are at stake again once the run starts. A leaving player's are gone. The bonus counts toward the crew target.
 
@@ -293,13 +294,13 @@ The host reads the player's synced sobriety at the home trigger, multiplies that
 
 - Spend wallet cash on drinks. The first eligible order at a new bar earns $50 to carry, then $75, $100 and another $25 per additional stop. Each player has their own streak. A mixer costs $2 extra and adds $25 to that stop. The meeting bar, Water and Energy Drink never pay.
 - Use Tab and click Track Home to navigate back early. Track Bars resumes the crawl. Last call always points home. Crossing home before sunrise banks your haul once and locks further purchases. At sunrise, any earnings still outside are lost.
-- Each crew target equals the plain payouts from the configured stop count. Nights 1–5 use 3, 4, 5, 6 and 8 stops, yielding $225, $350, $500, $675 and $1,100. Multiple players can contribute at the same bar. Only banked money meets the goal. The live total includes money still at risk.
-- Meeting the target adds $5 to everyone's next starting wallet. Each $150 you personally bank in the current session adds $5 to future wallets, capped at $60 personal bonus. Core Mode has neither bonus: see *Two kinds of money*. Missing the target still advances the night. Scars and bedtime tasks remain future work.
+- There is no target. Nights 1–5 have 6, 7, 8, 9 and 11 bars (Core Mode: always 5). Multiple players can earn at the same bar. The live total includes money still at risk.
+- Each $150 you personally bank in the current session adds $5 to future wallets, capped at $60 personal bonus. Core Mode has no such bonus: see *Two kinds of money*. Scars and bedtime tasks remain future work.
 - Lifetime earnings and discovered recipes persist on this device. They are records only. Wallet bonuses come from the current host session.
 
 ### Street encounters
 
-The host first tries to place a different stop on each leg from the meeting door through the nearest unvisited bars up to the quota, then on the way home. The first planned street stop offers food, dice or a mystery can. The planner also aims to cover at least three quarters of sampled routes within nine metres. Short or obstructed streets can miss a stop. Players can take detours or skip encounters. Each stop resolves once for the whole crew until the next city. Street purchases use pocket cash and never count toward bar earnings.
+The host first tries to place a different stop on each leg from the meeting door through the nearest unvisited bars (three fewer than the city has), then on the way home. The first planned street stop offers food, dice or a mystery can. The planner also aims to cover at least three quarters of sampled routes within nine metres. Short or obstructed streets can miss a stop. Players can take detours or skip encounters. Each stop resolves once for the whole crew until the next city. Street purchases use pocket cash and never count toward bar earnings.
 
 | Sign | What happens |
 |---|---|
@@ -603,7 +604,7 @@ One shared pistol on a cyan stand and one maple bat on an orange stand appear ou
 - The pistol has a six-round magazine, a 32 m range and 0.42 seconds between shots. Solid cover stops rounds. Gunfire alerts nearby pedestrians up to 23 m away. Recoil pushes harder at high intoxication. Shots and swings use the existing balance, ragdoll and prop damage systems.
 - With Fireball active, press F / B to spend one pistol round on the travelling fireball instead of an ordinary shot. This uses both cooldowns. Spark Dust shortens the Fireball cooldown to 1.3 seconds. With the bat or an empty pistol, drop it to cast by hand.
 - Carry a pistol near a cyan cartridge box outside every other crawl bar to collect six spare rounds, up to 18. Each box is shared and single-use. Press R or X to refill the magazine from reserves in 1.15 seconds. Reloading blocks shots and drops. Being knocked down interrupts it. Both ammunition counts travel with the pistol.
-- Reach home before sunrise to store your equipped bat or pistol, even on a zero-earnings run. Select the locker button during briefing to cycle between empty hands, a bat and the most recently saved pistol. Starting empty keeps everything safe. A street weapon takes priority over a selection. The chosen weapon leaves storage at run start and must make it home again. Lockers persist on the same host.
+- Reach home before sunrise to store your equipped bat or pistol, even on a zero-earnings run. Use the locker in the house (or its button behind Tab) to cycle between empty hands, a bat and the most recently saved pistol. Starting empty keeps everything safe. A street weapon takes priority over a selection. The chosen weapon leaves storage at run start and must make it home again. Lockers persist on the same host.
 
 ### Proposed weapon progression
 

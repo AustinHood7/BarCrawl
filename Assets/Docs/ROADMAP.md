@@ -1,6 +1,6 @@
 # BarCrawl: Development Roadmap
 
-_Last updated: 2026-12-29. Status comes from reading the code, not from a play session._
+_Last updated: 2026-12-29. Status comes from the code (with the drunk-pass work merged in) and from scripted tests, not from a night played by people._
 
 What we build next and why. The rules of each system live in [GDD.md](GDD.md), and how the code works is in [CLAUDE.md](../../CLAUDE.md). Milestones M0 to M8 from the December 13 version are replaced by the list below. The old text is in git history.
 
@@ -8,20 +8,19 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 
 ## 1. Where the game stands
 
-**The core mode (a 1–4 player co-op crawl) can be played from start to finish, and the nights repeat.** Movement, bars, fighting and the city are well ahead of the old plan. What is thin is the reason to keep playing: there is nothing to choose or build between nights, and the last two phases are result screens.
+**The core mode (a 1–4 player co-op crawl) can be played from start to finish, and the nights repeat.** Movement, bars, fighting and the city are well ahead of the old plan. The game now starts in the crew's house, which is also where every night ends. What is still thin is the reason to keep playing: in the full game nothing can be bought or built at home yet. Core Mode, a switch in the house, already has a first version of that: a garage to repair, things to steal, tools, hats and bottle caps.
 
 ### The loop, phase by phase
 
 | Phase | State | What works | What is missing |
 |---|---|---|---|
-| **Connect** | Works | Host online by code, LAN, solo. Four players at most. Joining mid-run is allowed. | Settings menu, a quit button, Steam invites |
-| **Briefing** | Works | New city, host reroll, walk-in meeting bar, wardrobe, weapon locker, target shown | Nothing that blocks the loop |
-| **Run: earn** | Works | Bars with their own menus, 24 drinks, traits and mixes, items, rising payouts, house nights | A fixed target that the new structure replaces (see 2) |
+| **House** | Works | The game loads into it, solo, without a menu. Phone to invite or join (online by code, LAN), city board, wardrobe, weapon locker, keg, fridge with photos. Joining mid-run is allowed | Settings menu, a quit button, Steam invites. Furniture of your own |
+| **Briefing** | Works | Walk-in meeting bar by the taxi. Core Mode skips it and goes straight from the house into the run | Nothing that blocks the loop |
+| **Run: earn** | Works | Bars with their own menus, 24 drinks, traits and mixes, items, rising payouts, house nights. No target | Something to spend the money on in the full game |
 | **Run: trouble** | Works | Street encounters, rival crews, chaos meter, brawls, muggings, weapons, traffic | Police |
-| **Run: get home** | Partly | Last call at 12 minutes, sunrise at 15, unbanked money lost, friends can help each other up | Dragging or carrying a friend. Anything to do once you are home and others are not |
-| **Home** | Placeholder | A result card with a "Go to sleep" button | The bedtime routine |
-| **Score** | Placeholder | The same card with a "Next night" button | Awards and scars. Guests see only a summary, not the per-player rows |
-| **Next night** | Partly | New city, higher target up to night 5, small wallet bonus | Choosing where to go, a home base, something to save up for |
+| **Run: get home** | Works | Last call at 12 minutes, sunrise at 15, unbanked money lost, friends help each other up or drag each other home. Whoever is in early waits in the house | Carrying a friend. More to do once you are home and others are not |
+| **The morning after** | Works | Everybody is back in the house with one card and a row for every player, on every machine | Awards, scars, the bedtime routine |
+| **Next night** | Partly | Three cities on the board, more bars and cash up to night 5, small wallet bonus | Twists and pay per city in the full game (Core Mode has twists), something to save up for |
 
 ### Everything around the loop
 
@@ -30,10 +29,11 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 | Drunk movement, first and third person | Built, with an automated movement test |
 | Combat, weapons, throwing, knockouts | Built. The most developed system in the game |
 | Generated cities, special areas, weather, traffic, pedestrians | Built for three New York themes |
-| Characters and wardrobe | Built: four painted bodies with shared clothes |
+| Characters and wardrobe | Built: the Jock is everybody's body for now, two more new bodies walk the streets, four older painted bodies share clothes |
 | Multiplayer | Built. Scripted checks exist for up to four copies on one PC. The docs have no record of a full night played by people on separate machines |
+| Core Mode | Built: house with garage, stealing, tools and hats, dares, photos, bottle caps, three cities with twists, a hunting statue. Skin suits are in the code with a two-copy check |
 | Sound | Generated in code for combat and weather. No audio files, no music |
-| Police, scars, bedtime routine, drag and carry, Steam | Not started |
+| Police, scars, bedtime routine, carrying, Steam | Not started |
 
 ---
 
@@ -76,11 +76,11 @@ Grain Rot notes come from its press release, fan wikis and one review, not from 
 
 ### What this changes in the code
 
-- **Loading.** `ConnectionMenu` shows a menu first and a city is generated as soon as a session starts. Both change: start in the house, and generate the city only when the crew leaves.
-- **Inviting.** A solo game and an online game are two different kinds of session today. Inviting friends from a solo house means restarting the session behind a short fade, or always starting online. Restarting keeps the game playable without internet.
-- **Phases.** `NightManager` needs a House phase. It replaces Home, Score and part of Briefing.
+- **Loading (done).** The game starts a solo session in the house by itself. The city is still generated when the session starts and again whenever the host picks another one, not when the crew leaves: that keeps the map on the wall live, and a built game stands in the house about two seconds after it starts.
+- **Inviting (done).** Going online or joining restarts the session behind a short fade, so the game stays playable without internet. The crew's money, shelf and night come along.
+- **Phases (done).** `NightPhase.House` is new. Home lasts four seconds, then the next night begins by itself.
 - **Saving.** Looks, lockers, recipes and lifetime earnings are already saved in PlayerPrefs under separate keys. The house needs a proper save file for savings, furniture and upgrades.
-- **Quota.** `quotaByNight` also sets the number of bars and the starting cash. Both need a new source.
+- **Quota (done).** Bars in town and starting cash have their own lists per night now (`barsByNight`, `cashByNight`, `coreCashByNight`), with the numbers the quota used to give.
 - **Models.** The bars already have a painted sofa, TV, rug, booths and lamps that can furnish a first house. A bed and kitchen are missing.
 - **Cities.** All three are New York neighbourhoods. Travel will not feel like travel until one looks and plays differently.
 
@@ -92,14 +92,14 @@ In order. Each step ends in something to play.
 
 ### Step 1: Wake up in your house
 
-- [ ] The game loads straight into a small furnished house, solo, with the player walking.
-- [ ] Invite and join from inside the house. Friends arrive at the front door.
-- [ ] Wardrobe and weapon locker become things you walk up to.
-- [ ] A board by the door with the three existing cities. The host picks, everyone sees it, and the crew leaves.
-- [ ] Remove the crew target.
-- [ ] After the night, everyone is back in the house with the results, guests included.
+- [x] The game loads straight into a small furnished house, solo, with the player walking.
+- [x] Invite and join from inside the house, on the phone by the front door. Friends arrive at the front door. _LAN is tested with two copies. Online by code uses the same steps but hasn't been tried between two machines._
+- [x] Wardrobe and weapon locker become things you walk up to.
+- [x] A board with the three existing cities. The host picks, everyone sees it, and the crew leaves.
+- [x] Remove the crew target, and what missing it cost in Core Mode.
+- [x] After the night, everyone is back in the house with the results, guests included.
 
-**Done when:** a crew goes house, city, house, city without seeing a menu.
+**Done when:** a crew goes house, city, house, city without seeing a menu. _Two copies of the game do (`WakeCheck`). People haven't yet._
 
 ### Step 2: A build friends can play
 
@@ -123,8 +123,9 @@ In order. Each step ends in something to play.
 
 ### Step 4: Bring everyone home
 
-- [ ] Drag a knocked-out friend. Their weight pulls on your balance. Then carry: faster, and a stagger drops them.
-- [ ] A dragged player who crosses the finish line counts as home.
+- [x] Drag a knocked-out friend. Their weight pulls on your balance.
+- [ ] Carry them: faster, and a stagger drops them.
+- [x] A dragged player who crosses the finish line counts as home.
 - [ ] Rework knockouts so a rescue is worth it. Today you wake by yourself after 6–10 seconds.
 - [ ] Something for players who are already home: watch a friend, or go back out to help.
 - [ ] Scars from bad nights that show on your character the next morning.
