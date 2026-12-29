@@ -163,7 +163,7 @@ Not ordered. Pick from here after Step 4, or move one up, based on playtest note
 - First person by default, third person optional.
 - 1–4 player online co-op is the core. Solo must work.
 - HP is separate from balance.
-- Failure costs the night, never the tour. No quota that ends a run.
+- Failure costs the night, never what you have built up. No quota that ends a run.
 - The house is the lobby and the home of everything persistent.
 - No fixed number of nights. The crew chooses where to go next.
 - A new generated city each night. Last call at 02:00, sunrise at 05:00, 15 real minutes at most.
