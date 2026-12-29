@@ -418,6 +418,7 @@ static class FirstPersonPlayTest
             bool captured = false;
             float maxDepth = 0f;
             float maxReach = 0f;
+            float hitAt = -1f;
             while (Now < until)
             {
                 Vector2 step = Vector2.Lerp(wind, -wind, (float)(Now - sweepStart) / 0.18f);
@@ -428,6 +429,9 @@ static class FirstPersonPlayTest
                 approach = Mathf.Min(approach, projected);
                 follow = Mathf.Max(follow, projected);
                 bool show = sample.Item1 == "left" || sample.Item1 == "down";
+                // A picture stalls the editor for a while that depends on the body being drawn. Take that time out of
+                // the sweep, or a heavier model lands its punch late and seems to have no follow-through.
+                double before = Now;
                 if (show && !setup && Now >= until - 0.38)
                 {
                     Shot(cam, $"Logs/arc_{sample.Item1}_start.png");
@@ -443,6 +447,9 @@ static class FirstPersonPlayTest
                     Shot(cam, sample.Item1 == "left" ? "Logs/fp_whip.png" : "Logs/arc_down_mid.png");
                     captured = true;
                 }
+                double stall = Now - before;
+                until += stall; sweepStart += stall;
+                if (hitAt < 0 && rb.linearVelocity.sqrMagnitude > 0.001f) hitAt = (float)(Now - sweepStart);
                 maxDepth = Mathf.Max(maxDepth, cam.transform.InverseTransformPoint(combat.FistWorld).z);
                 maxReach = Mathf.Max(maxReach, Vector3.Distance(cam.transform.position, combat.FistWorld));
                 yield return null;
@@ -452,7 +459,7 @@ static class FirstPersonPlayTest
             yield return 0.30f;
             Vector3 kick = Quaternion.Inverse(start) * rb.linearVelocity;
             float settled = cam.transform.InverseTransformPoint(combat.FistWorld).z;
-            Log($"whip: {sample.Item1}, kick {kick}, arc {approach:F2} to {follow:F2}, reach {maxReach:F2}, depth {rest:F2} -> {maxDepth:F2} -> {settled:F2}");
+            Log($"whip: {sample.Item1}, kick {kick}, arc {approach:F2} to {follow:F2}, reach {maxReach:F2}, depth {rest:F2} -> {maxDepth:F2} -> {settled:F2}, contact at {hitAt:F2} s");
             if ((sample.Item1 == "left" || sample.Item1 == "right" || sample.Item1 == "down") &&
                 (approach > -0.14f || follow < 0.13f || follow - approach < 0.48f))
                 missed.Add(sample.Item1 + " insufficient arc");

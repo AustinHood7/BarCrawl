@@ -125,8 +125,10 @@ public class WeatherSystem : MonoBehaviour
         double clock = Clock;
         long slot = (long)(clock / Slot);
         float into = (float)(clock - slot * (double)Slot);
-        Now = Force ?? At(gen.Seed, slot);
-        var m = Force.HasValue ? Of(Force.Value) : Mix.Lerp(Of(At(gen.Seed, slot > 0 ? slot - 1 : 0)), Of(Now), Mathf.SmoothStep(0f, 1f, into / Fade));
+        // A night with a storm on the card has nothing but.
+        Sky? held = Force ?? (Twists.Now == Twist.Storm ? Sky.Storm : null);
+        Now = held ?? At(gen.Seed, slot);
+        var m = held.HasValue ? Of(held.Value) : Mix.Lerp(Of(At(gen.Seed, slot > 0 ? slot - 1 : 0)), Of(Now), Mathf.SmoothStep(0f, 1f, into / Fade));
 
         // Ground takes a while to soak, longer to dry. Whoever arrives late starts from what it should be by now.
         float wantWet = Mathf.Clamp01(m.rain * 1.6f), wantSnow = Mathf.Clamp01(m.snow * 1.15f), dt = Time.deltaTime;

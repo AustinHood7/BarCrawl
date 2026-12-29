@@ -3,7 +3,7 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>What a grabbable prop is. The byte value is synced: only append.</summary>
-public enum PropKind : byte { Bottle, Plank, Pipe, TrafficCone, Crate, CafeChair, Stool, MooseHead }
+public enum PropKind : byte { Bottle, Plank, Pipe, TrafficCone, Crate, CafeChair, Stool, MooseHead, Jukebox, Goose }
 
 /// <summary>
 /// A loose physics prop you can grab, swing around and smash things with (R.E.P.O.-style).
@@ -39,7 +39,12 @@ public class GrabbableProp : NetworkBehaviour
         new Spec { name = "Chair",        model = "Street/CafeChair", mass = 5f, health = 40f, hitScale = 1f, fragility = 0.45f },
         new Spec { name = "Bar stool",    model = "Interior/Int_Stool", mass = 4.5f, health = 50f, hitScale = 1f, fragility = 0.4f },
         new Spec { name = "Moose head",   model = "Interior/Int_HMoose", mass = 7f, health = 9999f, hitScale = 1.1f, fragility = 0f },
+        new Spec { name = "Jukebox",      model = "Interior/Int_HJukebox", mass = 11f, health = 9999f, hitScale = 1.1f, fragility = 0f },
+        new Spec { name = "Goose",        model = "Interior/Int_HGoose", mass = 4f, health = 9999f, hitScale = .8f, fragility = 0f },
     };
+
+    /// <summary>Stolen for the house, not for hitting people with.</summary>
+    public static bool IsTrophy(PropKind kind) => kind is PropKind.MooseHead or PropKind.Jukebox or PropKind.Goose;
 
     [Header("Impacts")]
     [Tooltip("Relative speed (m/s) below which an impact does nothing.")]
@@ -122,6 +127,10 @@ public class GrabbableProp : NetworkBehaviour
             _visual.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
     }
 
+    readonly NetworkVariable<bool> _taken = new();
+    /// <summary>A trophy somebody has had their hands on tonight (host-written).</summary>
+    public bool Taken => _taken.Value;
+
     bool _hung;   // host: still on the wall it was made for
 
     /// <summary>Host, right after Spawn: hang it up. It stays put until somebody takes it.</summary>
@@ -132,9 +141,29 @@ public class GrabbableProp : NetworkBehaviour
         Body.isKinematic = true;
     }
 
+    internal bool Hung => _hung;
+
+    /// <summary>Owner: this thing is making a noise. Everybody hears it, and the host lets it matter.</summary>
+    [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
+    internal void HonkRpc()
+    {
+        CombatFX.Honk(transform.position);
+        if (TryGetComponent<GooseLife>(out var goose)) goose.Honked();
+        ServerHeard();
+    }
+
+    /// <summary>Host: whoever is holding this gives themselves away.</summary>
+    internal void ServerHeard()
+    {
+        if (!IsServer) return;
+        if (NightManager.Instance != null) NightManager.Instance.HearNoise(transform.position);
+        if (HolderId != NoHolder && PedestrianNet.Instance != null) PedestrianNet.Instance.Overheard(HolderId, transform.position);
+    }
+
     // Host: off the wall, and everybody in the room saw who did it.
     void TakeDown(ulong who)
     {
+        if (IsTrophy(Kind) && !_taken.Value) _taken.Value = true;
         if (!_hung) return;
         _hung = false;
         Body.isKinematic = false;
@@ -233,6 +262,8 @@ public class GrabbableProp : NetworkBehaviour
         Colliders = _spec.model == null ? GetComponents<Collider>() : GetComponentsInChildren<Collider>();
         var phys = new PhysicsMaterial("Prop") { bounciness = 0.15f, dynamicFriction = 0.5f, staticFriction = 0.6f };
         foreach (var c in Colliders) c.sharedMaterial = phys;
+        if (Kind == PropKind.Goose) gameObject.AddComponent<GooseLife>();
+        if (Kind == PropKind.Jukebox) gameObject.AddComponent<JukeboxLife>();
     }
 
     void BuildPrimitive(Transform visual, PropKind kind)
@@ -378,7 +409,7 @@ public class GrabbableProp : NetworkBehaviour
             dir = dir.normalized;
             float power = speed * massFactor * _spec.hitScale;
             if (victim.IsOwner) victim.ApplyHitLocal(dir * power, power >= heavyHitForce);
-            else victim.ReceiveHitRpc(dir * power, power >= heavyHitForce);
+            else { victim.BlameRpc(); victim.ReceiveHitRpc(dir * power, power >= heavyHitForce); }
             Shake(0.12f + 0.02f * power);
         }
         else if (Active && PedestrianBody.From(c.collider) is PedestrianBody ped)

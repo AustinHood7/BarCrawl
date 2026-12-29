@@ -27,15 +27,7 @@ public class PingMarker : MonoBehaviour
         _color = color;
         if (_sharedMat == null)
         {
-            _sharedMat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            _sharedMat.SetFloat("_Surface", 1f); // transparent
-            _sharedMat.SetFloat("_Blend", 1f);   // additive
-            _sharedMat.SetOverrideTag("RenderType", "Transparent");
-            _sharedMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            _sharedMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.One);
-            _sharedMat.SetInt("_ZWrite", 0);
-            _sharedMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            _sharedMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            _sharedMat = FlatLook.Particles("Ping", null, true);   // see-through, light on light
         }
         _mat = new Material(_sharedMat);
 

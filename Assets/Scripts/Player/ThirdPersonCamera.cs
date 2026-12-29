@@ -144,6 +144,8 @@ public class ThirdPersonCamera : MonoBehaviour
     }
     private bool _showcase;
     public bool Portrait { get; set; }
+    /// <summary>Degrees round the character from its front, for a look at its back.</summary>
+    public float ShowcaseTurn { get; set; }
     Light _wardrobeLight;
     private float _preShowcaseYaw, _preShowcasePitch;
     public Quaternion YawRotation => Quaternion.Euler(0f, _yaw, 0f);
@@ -240,10 +242,24 @@ public class ThirdPersonCamera : MonoBehaviour
         _roll = 0f;
     }
 
+    bool _bodyHidden, _posing;
+    /// <summary>The whole local body for one picture taken from outside, then back to how it was.</summary>
+    internal void PoseForPhoto(bool on)
+    {
+        if (target != null)
+        {
+            if (target.TryGetComponent<GearView>(out var gear)) gear.ForPhoto(on);
+            if (target.TryGetComponent<KitView>(out var kit)) kit.ForPhoto(on);
+        }
+        if (on && _bodyHidden) { ShowBody(true); _posing = true; if (_fpBody != null) _fpBody.HideArms(); }
+        else if (!on && _posing) { ShowBody(false); _posing = false; }
+    }
+
     /// <summary>Hide the local body in first person (keep its shadow), restore it otherwise.</summary>
     void ShowBody(bool show)
     {
         if (_bodyRenderers == null || _bodyShadowModes == null) return;
+        _bodyHidden = !show;
         for (int i = 0; i < _bodyRenderers.Length; i++)
         {
             var r = _bodyRenderers[i];
@@ -339,7 +355,7 @@ public class ThirdPersonCamera : MonoBehaviour
             FocusedOpponent = FocusedOpponent == null ? FindOpponent() : null;
         if (_showcase)
         {
-            float front = target.eulerAngles.y + 180f;
+            float front = target.eulerAngles.y + 180f + ShowcaseTurn;
             _targetYaw = _yaw + Mathf.DeltaAngle(_yaw, front);
             _targetPitch = Portrait ? 1f : 5f;
         }

@@ -160,7 +160,7 @@ Shops still sell knuckles, jackets, shoes, salts, money belts and sandwiches. Th
 
 ### Next: some of them aren't people
 
-**Status: planned, nothing in this section is built except the statue.** It changes the Core Mode run described above. The full game stays as it is. All numbers are first guesses.
+**Status: planned, nothing in this section is built except the statue and the body of the first alien** (model, rig and its own movement, 3.5 m; a harmless local stand-in can show it in a street, but none of the rules below exist yet)**.** It changes the Core Mode run described above. The full game stays as it is. All numbers are first guesses.
 
 > Some of the people in this town aren't people, and only drunk people can tell.
 
@@ -194,7 +194,7 @@ Splitting up gets more loot and sets them off. That is the choice the crew keeps
 
 **Last call.** The music stops. Everyone on the street turns to look at you, and the skins come off. Then it's a sprint home. The front door becomes a real doorway on the street, not a teleport, so you can defend it or run back out for a friend.
 
-**The monsters.** Big, grotesque and different from each other. Each has one rule you can say in a sentence, and most of them need a friend to get you out.
+**The monsters.** They are aliens, and the skin suits are how they pass for people. Big, grotesque and different from each other. Each has one rule you can say in a sentence, and most of them need a friend to get you out.
 
 | Monster | Rule |
 |---|---|
@@ -223,7 +223,7 @@ Splitting up gets more loot and sets them off. That is the choice the crew keeps
 **Order of work**
 
 1. **The Village only:** the blind start, loot everywhere, the two piles, the drink multiplier, the skin suits, and the sprint at last call to a real front door. The skin suit starts as a prototype that stretches the characters we already have.
-2. **Play it.** Is grabbing things while drunk fun by itself? Is the skin suit scary? Only then a proper monster model, which is the biggest unknown: the statue only swaps between fixed poses, and these have to move well.
+2. **Play it.** Is grabbing things while drunk fun by itself? Is the skin suit scary? Only then a proper monster model, which is the biggest unknown: the statue only swaps between fixed poses, and these have to move well. (One alien body was built ahead of this order in December 2026 and does move well, so the unknown is smaller; the questions above still need a playtest.)
 3. **After that:** the trolley, the chest and its guard, then the other monsters one at a time.
 
 **Still open**

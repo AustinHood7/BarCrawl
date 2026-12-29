@@ -95,7 +95,10 @@ public partial class NetworkPlayer : NetworkBehaviour
     void ApplyAppearance()
     {
         var a = _appearance.Value;
-        if (a.valid) AppearanceTarget?.Apply(a);
+        if (!a.valid) return;
+        if (_kit.Value.Hat != Loot.None) { a.hat = 0; a.hair = 3; }   // a find on your head: nothing under it but a buzz cut
+        DressFor(ref a);
+        AppearanceTarget?.Apply(a);
     }
 
     void OnAppearanceChanged(PlayerAppearance _, PlayerAppearance __) => ApplyAppearance();
@@ -293,6 +296,8 @@ public partial class NetworkPlayer : NetworkBehaviour
         {
             _appearance.Value = PlayerAppearance.Load();
             Local = this;
+            Purse.Open();
+            _outfit.Value = Purse.Worn;
             OpenLocker();
             LifetimeEarnings = PlayerPrefs.GetInt(BankKey,0);
             foreach (DrinkType drink in Enum.GetValues(typeof(DrinkType)))
@@ -345,6 +350,9 @@ public partial class NetworkPlayer : NetworkBehaviour
         TickGrip();
         TickDrag();
         TickPlunger();
+        TickKit();
+        TickWares();
+        TickEyes();
         if (FireInFlight) DrawFireball();
         if (IsOwner) OwnerUpdate();
         else RemoteUpdate();
@@ -571,6 +579,8 @@ public partial class NetworkPlayer : NetworkBehaviour
     }
 
     // ─────────────────────────── name tag ───────────────────────────
+
+    internal Renderer NameTag => _tag != null ? _tag.renderer : null;
 
     void CreateNameTag()
     {

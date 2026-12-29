@@ -292,6 +292,9 @@ public class FirstPersonBody : MonoBehaviour
         }
     }
 
+    /// <summary>Not in this picture. They're back by the end of the frame.</summary>
+    internal void HideArms() { ShowPart(_arms, false); ShowPart(_legs, false); }
+
     void ShowArms(bool on)
     {
         ShowPart(_arms, on);

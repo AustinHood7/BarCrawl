@@ -31,6 +31,7 @@ public class PedestrianIK : MonoBehaviour
         return Time.time - _switchStarted >= 0.16f;
     }
     Transform _phone, _hand;
+    float _filmReach = 0.48f, _filmPalm = 0.05f;   // how far out the phone is held, and how far up the palm it sits
 
     /// <summary>Current head look weight (0 = the clip's own head).</summary>
     public float LookWeight => _lookWeight;
@@ -253,7 +254,7 @@ public class PedestrianIK : MonoBehaviour
             aim.y = Mathf.Clamp(aim.y, -0.5f, 0.5f);
             Vector3 fwd = aim.sqrMagnitude > 0.01f ? aim.normalized : root.forward;
             Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
-            Vector3 at = (head != null ? head.position : root.position + Vector3.up * 1.6f) + fwd * 0.48f + right * 0.07f - Vector3.up * 0.1f;   // out in front, held up to film
+            Vector3 at = (head != null ? head.position : root.position + Vector3.up * 1.6f) + fwd * _filmReach + right * 0.07f - Vector3.up * 0.1f;   // out in front, held up to film
             float w = Mathf.SmoothStep(0f, 1f, _film);
             _anim.SetIKPositionWeight(AvatarIKGoal.RightHand, w);
             _anim.SetIKRotationWeight(AvatarIKGoal.RightHand, w * 0.7f);
@@ -323,17 +324,22 @@ public class PedestrianIK : MonoBehaviour
         // In the palm, facing where we film (screen toward the face).
         Vector3 fwd = _look - _hand.position; fwd.y *= 0.3f;
         if (fwd.sqrMagnitude < 0.01f) fwd = transform.forward;
-        _phone.SetPositionAndRotation(_hand.position + fwd.normalized * 0.05f + Vector3.up * 0.03f, Quaternion.LookRotation(fwd.normalized, Vector3.up));
+        _phone.SetPositionAndRotation(_hand.position + fwd.normalized * _filmPalm + Vector3.up * 0.03f, Quaternion.LookRotation(fwd.normalized, Vector3.up));
     }
 
     void MakePhone()
     {
         _hand = _anim != null && _anim.isHuman ? _anim.GetBoneTransform(HumanBodyBones.RightHand) : null;
         if (_hand == null) { _film = 0f; _filmFrame = -10; return; }
+        // Short arms hold it nearer (or the elbow locks straight), big hands further up the palm.
+        Transform upper = _anim.GetBoneTransform(HumanBodyBones.RightUpperArm), lower = _anim.GetBoneTransform(HumanBodyBones.RightLowerArm);
+        Transform knuckle = _anim.GetBoneTransform(HumanBodyBones.RightMiddleProximal);
+        if (upper != null && lower != null)
+            _filmReach = Mathf.Min(0.48f, 0.82f * (Vector3.Distance(upper.position, lower.position) + Vector3.Distance(lower.position, _hand.position)));
+        if (knuckle != null) _filmPalm = Mathf.Max(0.05f, 0.62f * Vector3.Distance(_hand.position, knuckle.position));
         var lit = Shader.Find("Universal Render Pipeline/Lit");
-        var unlit = Shader.Find("Universal Render Pipeline/Unlit");
         if (_phoneMat == null && lit != null) { _phoneMat = new Material(lit) { name = "PedPhone" }; _phoneMat.SetColor("_BaseColor", new Color(0.05f, 0.05f, 0.06f)); }
-        if (_screenMat == null && unlit != null) { _screenMat = new Material(unlit) { name = "PedPhoneScreen" }; _screenMat.SetColor("_BaseColor", new Color(0.75f, 0.9f, 1.4f)); }
+        if (_screenMat == null) _screenMat = FlatLook.Make("PedPhoneScreen", new Color(0.75f, 0.9f, 1.4f));
 
         var phone = GameObject.CreatePrimitive(PrimitiveType.Cube);
         Destroy(phone.GetComponent<Collider>());

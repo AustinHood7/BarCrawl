@@ -62,13 +62,18 @@ public static class LankySetup
     }
 
     [MenuItem("BarCrawl/Character/Swap In Frat21")]
-    public static void SwapFrat21()
+    public static void SwapFrat21() => SwapPainted("Assets/Characters/Frat21/Frat21.prefab");
+
+    /// <summary>The body every player gets. It keeps its own clothes (FixedOutfit); build it with BarCrawl/Art/Build New Cast.</summary>
+    [MenuItem("BarCrawl/Character/Swap In Jock")]
+    public static void SwapJock() => SwapPainted(NewCastSetup.Art + "/Jock.prefab");
+
+    static void SwapPainted(string path)
     {
-        const string path = "Assets/Characters/Frat21/Frat21.prefab";
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
         var avatar = model != null ? model.GetComponent<Animator>()?.avatar : null;
         if (avatar == null || !avatar.isHuman || !avatar.isValid)
-            throw new System.InvalidOperationException("Frat21 needs a valid Humanoid avatar");
+            throw new System.InvalidOperationException(path + " needs a valid Humanoid avatar");
         var log = new StringBuilder();
         Install(log, model, avatar, false);
         Debug.Log(log.ToString());
@@ -140,7 +145,7 @@ public static class LankySetup
             {
                 foreach (var comp in old.GetComponents<Component>())
                 {
-                    if (comp is Transform || comp is Animator || comp is CharacterOutfit || comp == null) continue;
+                    if (comp is Transform || comp is Animator || comp is CharacterOutfit || comp is FixedOutfit || comp == null) continue;
                     if (go.GetComponent(comp.GetType()) != null) continue;
                     UnityEditorInternal.ComponentUtility.CopyComponent(comp);
                     UnityEditorInternal.ComponentUtility.PasteComponentAsNew(go);

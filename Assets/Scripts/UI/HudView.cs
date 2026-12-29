@@ -37,6 +37,9 @@ public class HudView : MonoBehaviour
         public string city, clock, next, chaosName;
         public int chaos, chaosLevel, goal;
         public bool core;
+        /// <summary>Core Mode: your secret dare (null = none).</summary>
+        public string dare;
+        public bool dareDone;
         public bool lastCallPassed;
         /// <summary>Run progress 0..1 (start → sunrise) and where last call falls on that line.</summary>
         public float progress, lastCallMark;
@@ -58,6 +61,9 @@ public class HudView : MonoBehaviour
         public bool client, banked;
         public string city, title, button;
         public bool met, core, over;
+        /// <summary>Core Mode: bottle caps you have, got tonight, and for what.</summary>
+        public int caps, capsTonight;
+        public string capsWhy;
         public int goal;
         public ResultRow[] rows; // null for clients (only the host knows everyone)
     }
@@ -398,6 +404,12 @@ public class HudView : MonoBehaviour
         for (int i = 1; i <= Sloshed.Top; i++)
             UIKit.Img(gauge, "Tick", UIKit.Rounded(3), new Color(1f, 1f, 1f, 0.7f)).rectTransform.At(UIKit.Left, new Vector2(344f * Sloshed.Start(i) - 1.5f, 0f), new Vector2(3f, 18f));
 
+        // Your secret for tonight, right under it.
+        _dare = UIKit.Panel(_sloshed, "Dare", UIKit.Pink, 0.14f, 16).At(UIKit.TopLeft, new Vector2(0f, -94f), new Vector2(380f, 84f));
+        _dareHead = L(_dare, "Head", "", UIKit.Face.Display, 20f, UIKit.Pink, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -8f), new Vector2(344f, 24f));
+        _dareText = L(_dare, "What", "", UIKit.Face.Bold, 20f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.TopLeft, new Vector2(18f, -31f), new Vector2(344f, 48f));
+        _dareText.textWrappingMode = TextWrappingModes.Normal;
+
         _perkText = L(_root, "Mix", "", UIKit.Face.Bold, 23f, UIKit.Text, TextAlignmentOptions.BottomRight,
             UIKit.BottomRight,new Vector2(-30f,130f),new Vector2(610f,186f));
         _perkText.raycastTarget = false;
@@ -611,6 +623,14 @@ public class HudView : MonoBehaviour
         _quotaValue.text = $"${d.crew} <color=#BBAAD2>/ ${goal}</color>";
         _quotaMet.gameObject.SetActive(d.secured >= goal);
         SetSloshed(d.drunk);
+        _dare.gameObject.SetActive(d.dare != null);
+        if (d.dare != null)
+        {
+            _dareHead.text = d.dareDone ? $"DARE DONE   ·   +{Purse.ForDare} CAPS" : $"YOUR SECRET DARE   ·   {Purse.ForDare} CAPS";
+            _dareHead.color = d.dareDone ? UIKit.Good : UIKit.Pink;
+            _dareText.text = d.dare;
+            _dareText.color = d.dareDone ? UIKit.Muted : UIKit.Text;
+        }
         int worth = Sloshed.Pay(d.carried, Sloshed.Tier(d.drunk));
         string mine = d.home ? $"You banked ${d.carried}" : worth > d.carried ? $"You carry ${d.carried}, worth ${worth}" : $"You carry ${d.carried}";
         _drinksText.text = $"{mine}   ·   {d.drinks} {(d.drinks == 1 ? "stop" : "stops")}\n" +
@@ -619,7 +639,8 @@ public class HudView : MonoBehaviour
         _route.button.interactable = !d.home && !d.lastCallPassed;
     }
 
-    RectTransform _sloshed;
+    RectTransform _sloshed, _dare;
+    TextMeshProUGUI _dareHead, _dareText;
     Fade _sloshedFade;
     TextMeshProUGUI _sloshedName, _sloshedPay;
     Image _sloshedFill;
@@ -773,7 +794,7 @@ public class HudView : MonoBehaviour
         _rewardText.rectTransform.anchoredPosition = new Vector2(0f, core ? -160f : -201f);
         _mixHint.rectTransform.anchoredPosition = new Vector2(0f, core ? -200f : -232f);
         if (core) _mixHint.text = "The drunker you are when you get home, the more it pays.";
-        _rewardText.text = reward > 0 ? $"+${reward} for an alcoholic drink   ·   Bank it at home" : "No more earnings here";
+        _rewardText.text = reward > 0 ? $"+${reward} for an alcoholic drink   ·   Bank it at home" : core ? "Paid here already. Another round only gets you drunker" : "No more earnings here";
         var c = UIKit.Neon(accent);
         _menuVenue.text = venue;
         _menuVenue.color = Color.Lerp(c, Color.white, 0.55f);
@@ -810,6 +831,7 @@ public class HudView : MonoBehaviour
         _rStatus.root.Find("Border").GetComponent<Image>().color = UIKit.A(c, 0.6f);
         _rScar.root.gameObject.SetActive(!d.met);
         _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   Lifetime ${d.lifetime}   ·   Next wallet +${d.bonus}";
+        if (d.core) _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   <color=#FFC55C><b>+{d.capsTonight} caps</b>{(d.capsWhy == "" ? "" : $" ({d.capsWhy})")}, you have {d.caps}</color>";
         var saved = NetworkPlayer.Local ? NetworkPlayer.Local.Stash.Saved : WeaponKind.None;
         if (d.banked && saved != WeaponKind.None) _rHome.text += $"   ·   {saved} saved";
         // The receipt: how you came home, what it paid, what's still in your blood tomorrow.

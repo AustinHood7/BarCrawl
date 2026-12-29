@@ -13,15 +13,19 @@ public partial class NightManager
     [SerializeField] private int[] coreQuotaByNight = { 2, 3, 4, 5, 6 };
     [Tooltip("Dollars per player added for every night past the end of that list.")]
     [SerializeField] private int coreRaise = 100;
-    [SerializeField, Min(1)] private float coreCrawlSeconds = 420f;
-    [SerializeField, Min(1)] private float coreReturnSeconds = 120f;
+    [SerializeField, Min(1)] private float coreBarSeconds = 540f;
+    [SerializeField, Min(1)] private float coreHomeSeconds = 180f;
+    [Tooltip("Bars in town, every night: three are a night's work, five leave a choice.")]
+    [SerializeField, Min(1)] private int coreBars = 5;
 
     readonly NetworkVariable<int> _crew = new(1);
 
     public bool Core => _night.Value.Core;
     public int Crew => Mathf.Max(1, _crew.Value);
-    float CrawlSeconds => Core ? coreCrawlSeconds : crawlSeconds;
-    float ReturnSeconds => Core ? coreReturnSeconds : returnSeconds;
+    float CrawlSeconds => Core ? coreBarSeconds : crawlSeconds;
+    float ReturnSeconds => Core ? coreHomeSeconds : returnSeconds;
+    /// <summary>Seconds from last call to sunrise.</summary>
+    public float ReturnLength => ReturnSeconds;
 
     int CoreGoal => Crew * (Target(Night.Quota) + coreRaise * Mathf.Max(0, Night.Number - coreQuotaByNight.Length));
 
@@ -68,7 +72,7 @@ public partial class NightManager
     void CoreModeRpc(bool on, RpcParams args = default)
     {
         if (args.Receive.SenderClientId != NetworkManager.ServerClientId || !CanSwitchCore || on == Core) return;
-        foreach (var player in ServerPlayers()) player.ServerLosePlunger();
+        foreach (var player in ServerPlayers()) { player.ServerLoseKit(); player.ServerWear(Loot.None); }
         _night.Value = MakeNight(1, _night.Value.Theme, keepTheme: true, core: on);
         TickCrew();
     }

@@ -39,6 +39,21 @@ public static class CityLook
         _sky.SetColor("_Zenith", Color.Lerp(t.skyZenith, fog * .55f, overcast) + new Color(.16f, .19f, .28f) * flash);
     }
 
+    /// <summary>Less light from the sky (1 = as usual): the town's own glow goes when its lamps do.</summary>
+    public static void Dim(CityTheme t, float light)
+    {
+        if (t == null || !t.overrideAtmosphere) return;
+        Ambient(t, Moonlight * light);
+        DynamicGI.UpdateEnvironment();
+    }
+
+    static void Ambient(CityTheme t, float light)
+    {
+        RenderSettings.ambientSkyColor = Color.Lerp(t.ambientColor * 1.6f, t.shadowTint * 0.45f, 0.25f) * light;
+        RenderSettings.ambientEquatorColor = t.ambientColor * 1.2f * light;
+        RenderSettings.ambientGroundColor = Color.Lerp(t.ambientColor * 0.45f, t.lampColor * 0.12f, 0.35f) * light;
+    }
+
     public static void ApplyAtmosphere(CityTheme t)
     {
         if (t == null || !t.overrideAtmosphere) return;
@@ -50,9 +65,7 @@ public static class CityLook
 
         // Trilight: light from above a little cooler and brighter, the ground bounce darker and warmer.
         RenderSettings.ambientMode = AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = Color.Lerp(t.ambientColor * 1.6f, t.shadowTint * 0.45f, 0.25f) * Moonlight;
-        RenderSettings.ambientEquatorColor = t.ambientColor * 1.2f * Moonlight;
-        RenderSettings.ambientGroundColor = Color.Lerp(t.ambientColor * 0.45f, t.lampColor * 0.12f, 0.35f) * Moonlight;
+        Ambient(t, Moonlight);
 
         var shader = Resources.Load<Shader>("CityProps/NightSky");
         if (shader != null && shader.isSupported)

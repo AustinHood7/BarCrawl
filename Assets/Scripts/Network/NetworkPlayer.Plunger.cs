@@ -8,34 +8,38 @@ using UnityEngine;
 /// if thrown, strangers go through the ordinary throw rules, a friend's own machine moves them (out cold they slide along).
 /// Who has a gun, and the next shot, are replicated, so late joiners see both. The rope is drawn locally (<see cref="PlungerGun"/>).
 /// You keep it from night to night. Miss the sunrise or lose the crawl with it on you and it's gone, left at home it's safe.
+/// It takes one of your two places like any other find (NetworkPlayer.Kit.cs), and knocked out you drop it.
 /// </summary>
 public partial class NetworkPlayer
 {
     public const float PlungeRange = 14f;
     const float PlungeCooldown = 2.4f, PlungeSpeed = 11f;
-    enum Kit : byte { None, Carried, AtHome }
     /// <summary>What the plunger found. Wire values.</summary>
     public enum Stuck : byte { Nothing, Wall, Prop, Person, Friend }
 
-    readonly NetworkVariable<Kit> _plunger = new();
+    readonly NetworkVariable<bool> _plungerHome = new();
     readonly NetworkVariable<double> _plungeAt = new();
     readonly NetworkVariable<bool> _pregamed = new();
 
     /// <summary>Had the one drink you get before the crawl (host-written, a new night clears it).</summary>
     public bool Pregamed { get => _pregamed.Value; internal set { if (IsServer) _pregamed.Value = value; } }
-    public bool OwnsPlunger => _plunger.Value != Kit.None;
-    public bool CarriesPlunger => _plunger.Value == Kit.Carried;
-    public bool PlungerAtHome => _plunger.Value == Kit.AtHome;
+    public bool OwnsPlunger => CarriesPlunger || PlungerAtHome;
+    /// <summary>In your hands or your pocket (NetworkPlayer.Kit.cs).</summary>
+    public bool CarriesPlunger => _kit.Value.Has(Loot.Plunger);
+    public bool PlungerAtHome => _plungerHome.Value;
     /// <summary>Seconds until it can fire again.</summary>
     public float PlungeWait => IsSpawned ? Mathf.Max(0f, (float)(_plungeAt.Value - NetworkManager.ServerTime.Time)) : 0f;
-    /// <summary>Every machine: where the gun points while it's up (null = put away).</summary>
+    /// <summary>Every machine: where the gun (or the camera) points while it's up (null = put away).</summary>
     public Vector3? PlungerAim => Time.time < _plungeShown ? _plungePoint : null;
 
-    internal void ServerGivePlunger() { if (IsServer) _plunger.Value = Kit.Carried; }
-    internal void ServerMovePlunger() { if (IsServer && OwnsPlunger) _plunger.Value = CarriesPlunger ? Kit.AtHome : Kit.Carried; }
-    internal void ServerLosePlunger() { if (IsServer && CarriesPlunger) _plunger.Value = Kit.None; }
+    internal void ServerGivePlunger() { if (IsServer && !ServerTake(Loot.Plunger)) _plungerHome.Value = true; }
+    internal void ServerMovePlunger()
+    {
+        if (!IsServer) return;
+        if (ServerPutDown(Loot.Plunger)) _plungerHome.Value = true;
+        else if (PlungerAtHome && ServerTake(Loot.Plunger)) _plungerHome.Value = false;
+    }
 
-    bool _plungeHeld;
     float _plungeShown = -1f;
     Vector3 _plungePoint;
     PlungerGun _gunView;
@@ -45,16 +49,12 @@ public partial class NetworkPlayer
     void TickPlunger()
     {
         if (OwnsPlunger && _gunView == null) _gunView = PlungerGun.Attach(this);
-        if (!IsOwner || _input == null) return;
-        bool held = _input.BlockHeld, pressed = held && !_plungeHeld;
-        _plungeHeld = held;
-        if (pressed && CanPlunge && !_pc.InputBlocked && Camera.main != null)
-            Plunge(_drunk.SwayAim(ViewAim(Camera.main, PlungeRange), 9f));
+        if (!IsOwner) return;   // Q / LB is read in TickKit
         if (PlungerAim is Vector3 at && !_pc.OrderPointingAt.HasValue) _pc.OrderPointingAt = at;   // the arm comes up like for ordering
     }
 
     // Host and owner.
-    bool CanPlunge => CoreMode.On && CarriesPlunger && PlungeWait <= 0f && !KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp && !Dragging && !HoldsProp();
+    bool CanPlunge => CoreMode.On && _kit.Value.Hand == Loot.Plunger && PlungeWait <= 0f && !KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp && !Dragging && !HoldsProp();
 
     bool HoldsProp()
     {
@@ -140,6 +140,7 @@ public partial class NetworkPlayer
             else if (caught.GetComponentInParent<NetworkPlayer>() is NetworkPlayer friend)
             {
                 what = Stuck.Friend; id = friend.OwnerClientId;
+                friend.ServerBlame(OwnerClientId);
                 friend.YankedRpc(flat);
             }
         }

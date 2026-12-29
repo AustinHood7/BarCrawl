@@ -1,0 +1,21 @@
+Meshy 7.5 text-to-3D, generated 2026-12-29 through the MCP for Blender add-on (own key).
+Raw GLBs (1.1-1.8 M triangles) and NewCast_raw.blend: Logs/meshy_raw (not in git).
+
+Jock     task 01a2c02c-7cf6-7359-9580-3ed7bafea482  t-pose  32,000 tris  1.75 m  (first called Frat2)
+Curls    task 01a2c02e-8ebf-74b6-b072-34526f013f87  t-pose  40,000 tris  1.65 m  (first called Denim2)
+Varsity  task 01a2c030-7465-7437-a9e7-6a492327a8ad  t-pose  30,000 tris  1.75 m  (first called Bomber2)
+Alien    task 01a2c032-0ad3-77a9-9049-7341c4698c41  a-pose  45,000 tris  2.0 m as generated, 3.5 m in the game: see ArtSource/Alien/SOURCES.txt
+
+Game meshes (NewCast.blend): seams welded, Decimate (collapse), new UVs (smart project 60 deg, concave pack),
+base colour baked from the raw model at 2048. Jock only: four star logos painted off the shoes
+and the back number removed.
+
+In the game since 2026-12-29, in the clothes they came in:
+  sh ArtSource/NewCast/run.sh [Jock|Curls|Varsity ...] [--regions] [--stats]
+build.py puts each body on Frat21's 66-bone skeleton (finger joints measured per hand) and writes
+<Name>.blend and Assets/Characters/NewCast/<Name>.fbx. regions.py bakes <Name>_Regions.png
+(R hair, G top, B legwear, A skin; rules per body from colour and place in the rest pose) and <Name>.json
+(the painted skin colour and how bright each region usually is). Then in Unity: BarCrawl/Art/Build New Cast.
+
+Measured by hand in the rest pose and kept in Assets/Editor/NewCastSetup.cs (metres from the head joint):
+the lips (where a glass goes), the eyes (for glasses and patches) and the bare face across.

@@ -405,6 +405,7 @@ public partial class CityGenerator : MonoBehaviour
     /// <summary>Removes the generated city and shows the hand-built street again.</summary>
     public void Clear()
     {
+        if (Application.isPlaying) CityNavMesh.CityGoing();
         if (_root != null)
         {
             // Destroy is deferred. Remove old colliders before the next layout and spawn checks.
@@ -863,6 +864,21 @@ public partial class CityGenerator : MonoBehaviour
 
         Vector3 spawnWorld = _root.TransformPoint(spawnCenter);
         var chosen = new List<Lot>();
+        // Core Mode: a short walk from bar to bar, and a long one home from the last of them.
+        if (CoreMode.On)
+            for (float gap = 150f; gap >= 75f; gap -= 12f)
+                for (float spacing = 60f; spacing >= 45f; spacing -= 5f)
+                {
+                    chosen.Clear();
+                    foreach (var lot in pool)
+                    {
+                        if (chosen.Count >= count) return chosen;
+                        if (!ClearCorner(lot) || (lot.front - spawnWorld).magnitude < 28f || home != null && (lot.front - home.front).magnitude < gap) continue;
+                        if (chosen.TrueForAll(c => (c.front - lot.front).magnitude >= spacing)) chosen.Add(lot);
+                    }
+                    if (chosen.Count >= count) return chosen;
+                }
+        chosen.Clear();
         // As far apart as they'll go: the walk between bars is where the night happens.
         for (float spacing = 110f; spacing > 4f && chosen.Count < count; spacing *= 0.88f)
         {

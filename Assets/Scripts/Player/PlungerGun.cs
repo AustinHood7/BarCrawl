@@ -51,7 +51,7 @@ public sealed class PlungerGun : MonoBehaviour
 
     void LateUpdate()
     {
-        bool up = _net.PlungerAim.HasValue, own = _net.CarriesPlunger;
+        bool up = _net.PlungerAim.HasValue && Time.time - _fired < 1f, own = _net.CarriesPlunger;
         var rig = _net.IsOwner ? _net.Controller.CameraRig : null;
         bool eyes = rig != null && rig.FirstPerson && !_net.Controller.IsFallen;
         bool show = (own || up) && (up || !eyes) && _hand != null && _chest != null;

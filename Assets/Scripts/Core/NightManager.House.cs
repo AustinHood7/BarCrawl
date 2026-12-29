@@ -3,10 +3,10 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>Something you can stand at and use in the crew's house. Wire values: append only.</summary>
-public enum HouseSpot : byte { None, Door, Map, Keg, Bench }
+public enum HouseSpot : byte { None, Door, Map, Keg, Bench, Cameras, Leashes, Hats, Fridge, Whistles, Fingers, Horns, Extinguishers, Machine }
 
 /// <summary>Big things stolen for the house, one bit each in <see cref="NightManager.HouseState.Trophies"/>. Append only (saved).</summary>
-public enum Trophy : byte { Moose }
+public enum Trophy : byte { Moose, Jukebox, Goose }
 
 /// <summary>
 /// The crew's house (Core Mode only): where you wake up, plan the night, set out from and come back to.
@@ -24,7 +24,12 @@ public partial class NightManager
         public byte Trophies;     // see Trophy
         public bool Garage;       // repaired
         public bool Plunger;      // the crew knows how to build it
-        public bool Equals(HouseState o) => Fund == o.Fund && Trophies == o.Trophies && Garage == o.Garage && Plunger == o.Plunger;
+        public int Found;         // every kind of find that ever got home, one bit per Loot (saved)
+        public ulong Shelf;       // how many of each tool are at home, for this crawl: four bits per Loot
+        public bool Equals(HouseState o) => Fund == o.Fund && Trophies == o.Trophies && Garage == o.Garage && Plunger == o.Plunger && Found == o.Found && Shelf == o.Shelf;
+        public readonly int Count(Loot item) => (int)(Shelf >> ((int)item * 4) & 15UL);
+        public void Put(Loot item, int count) => Shelf = Shelf & ~(15UL << ((int)item * 4)) | (ulong)Mathf.Clamp(count, 0, 15) << ((int)item * 4);
+        public bool HasFound(Loot item) => (Found & (1 << (int)item)) != 0;
         public bool Has(Trophy t) => (Trophies & (1 << (int)t)) != 0;
     }
 
@@ -56,16 +61,14 @@ public partial class NightManager
         else if (!on && House != null) { Destroy(House.gameObject); House = null; }
     }
 
-    /// <summary>The crawl bar with a moose on the wall tonight (-1 = none, or the crew already has it).</summary>
-    public int MooseBar
-    {
-        get
-        {
-            if (!Core || city == null || !city.HasCity || _house.Value.Has(Trophy.Moose)) return -1;
-            foreach (var bar in city.Bars) if (bar != null && bar.TrophyWall != null) return bar.Index;
-            return -1;
-        }
-    }
+    public const int JukeboxCash = 10;
+    public const float GooseSeconds = 2f;
+    /// <summary>What's worth stealing, in words.</summary>
+    public static string TrophyName(Trophy t) => t switch { Trophy.Moose => "moose head", Trophy.Jukebox => "jukebox", _ => "goose" };
+    public static string TrophyGives(Trophy t) => t switch { Trophy.Moose => "Looks great", Trophy.Jukebox => $"+${JukeboxCash} each, every night", _ => "It bites you awake faster" };
+    static Trophy? TrophyFrom(PropKind kind) => kind switch { PropKind.MooseHead => Trophy.Moose, PropKind.Jukebox => Trophy.Jukebox, PropKind.Goose => Trophy.Goose, _ => null };
+    /// <summary>Any stolen thing will do: it's about commitment.</summary>
+    public bool AnyTrophy => _house.Value.Trophies != 0;
 
     /// <summary>What the crew should be after next, in one line.</summary>
     public string NextGoal
@@ -73,11 +76,13 @@ public partial class NightManager
         get
         {
             var h = _house.Value;
-            if (!h.Has(Trophy.Moose)) return MooseBar >= 0 ? $"Steal the moose head from {Concept(MooseBar).Name}" : "Find a pub with a moose head";
+            string steal = !TrophyOut ? null : TrophyBar >= 0 ? $"Steal the {TrophyName(TonightsTrophy)} from {Concept(TrophyBar).Name}" :
+                GooseHome is { } home ? $"Steal the goose. It lives by the {home.name.ToLowerInvariant().Replace("the ", "")}" : null;
+            if (!AnyTrophy) return steal ?? "Find something to steal";
             if (!h.Garage) return $"Repair the garage: ${GarageCost}";
             var me = NetworkPlayer.Local;
             if (me != null && !me.OwnsPlunger) return h.Plunger ? $"Build another plunger gun: ${PlungerCost}" : $"Build the plunger gun: ${PlungerCost}";
-            return "Bank the target";
+            return steal ?? "Bank the target";
         }
     }
 
@@ -98,12 +103,28 @@ public partial class NightManager
                 return !before ? "The night's over for you. Wait for the others" : host ? "Start the crawl" : "Ready when the host is";
             case HouseSpot.Map:
                 can = host && before;
-                return !before ? "Tonight's city" : host ? "Different city" : "The host picks the city";
+                if (!before) return "Tonight's city";
+                var o = _offers.Value;
+                if (!host || o.Count < 2) return host ? "Tonight's city" : "The host picks the city. Argue";
+                var other = o[(Chosen + 1) % o.Count];
+                return $"Go to {city.GetTheme(other.Theme).displayName} instead   ·   {Twists.Name(other.Twist)}";
             case HouseSpot.Keg:
                 can = before && !player.Pregamed;
                 return !before ? "Tapped out" : player.Pregamed ? "One before you go. That was it" : "Have one on the house";
+            case HouseSpot.Machine:   // your own caps, your own screen
+                can = true;
+                return $"Spend bottle caps   ·   you have {Purse.Caps}";
+            case HouseSpot.Fridge:   // looking is free, and only happens on your own screen
+                can = _roll.Count + _fridge.Count > 0;
+                return !can ? "Nothing worth remembering yet" : _roll.Count > 0 ? "Last night's photos" : "The crew's best photos";
+            case HouseSpot.Cameras or HouseSpot.Leashes or HouseSpot.Whistles or HouseSpot.Fingers or HouseSpot.Horns or HouseSpot.Extinguishers:
+                return ShelfOffer(OnShelf(spot), h.Count(OnShelf(spot)), player, out can);
+            case HouseSpot.Hats:
+                var next = NextHat(player.Kit.Hat);
+                can = next != player.Kit.Hat;
+                return !can ? "Nothing on the stand yet. Hats turn up in the streets" : next == Loot.None ? "Take it off" : $"Wear the {LootTable.Get(next).Name.ToLowerInvariant()}";
             case HouseSpot.Bench:
-                if (!h.Has(Trophy.Moose)) return $"The garage is a wreck. Needs a moose head and ${GarageCost}";
+                if (!AnyTrophy) return $"The garage is a wreck. Needs something stolen and ${GarageCost}";
                 if (!h.Garage)
                 {
                     can = h.Fund >= GarageCost;
@@ -116,6 +137,36 @@ public partial class NightManager
                 return $"Build a plunger gun   ${PlungerCost} of the crew's ${h.Fund}";
         }
         return null;
+    }
+
+    /// <summary>What lies at this place on the shelf.</summary>
+    public static Loot OnShelf(HouseSpot spot) => spot switch
+    {
+        HouseSpot.Cameras => Loot.Camera, HouseSpot.Leashes => Loot.Leash, HouseSpot.Whistles => Loot.Whistle, HouseSpot.Fingers => Loot.Finger,
+        HouseSpot.Horns => Loot.Horn, HouseSpot.Extinguishers => Loot.Extinguisher, _ => Loot.None,
+    };
+
+    // Where a thing turns up, so an empty place on the shelf tells you where to look.
+    string CityOf(Loot item)
+    {
+        for (int i = 0; city != null && i < city.ThemeCount; i++) if (Array.IndexOf(LootTable.Of(city.GetTheme(i)), item) >= 0) return city.GetTheme(i).displayName;
+        return "town";
+    }
+
+    string ShelfOffer(Loot item, int count, NetworkPlayer player, out bool can)
+    {
+        string name = LootTable.Get(item).Name.ToLowerInvariant();
+        bool has = player.Kit.Has(item);
+        can = has || count > 0 && (player.Kit.Hand == Loot.None || player.Kit.Pocket == Loot.None);
+        return has ? $"Leave the {name} for the crew" : can ? $"Take the {name}   ·   {LootTable.Get(item).Does}" : count > 0 ? "Hands and pocket full" :
+            _house.Value.HasFound(item) ? $"No {name} left" : $"Empty. Somebody in {CityOf(item)} lost something";
+    }
+
+    // The next one along on the stand, bare-headed last.
+    Loot NextHat(Loot now)
+    {
+        for (int i = (int)now + 1; i < LootTable.Count; i++) if (LootTable.Get((Loot)i).Worn && _house.Value.HasFound((Loot)i)) return (Loot)i;
+        return Loot.None;
     }
 
     public void UseHouse(HouseSpot spot)
@@ -138,14 +189,21 @@ public partial class NightManager
         {
             case HouseSpot.Door: ServerSetPhase(NightPhase.Run); break;
             case HouseSpot.Map:
-                var n = _night.Value;
-                _night.Value = MakeNight(n.Number, city != null && city.ThemeCount > 0 ? (n.Theme + 1) % city.ThemeCount : n.Theme, keepTheme: true);
+                ServerNextCity();
                 break;
             case HouseSpot.Keg:
                 player.Pregamed = true;
                 player.ServerSetMix(player.Mix.Pour(Drinks.Get(DrinkType.Lager), Mixer.Plain));
                 player.DrinkRpc(DrinkType.Lager, Mixer.Plain);
                 break;
+            case HouseSpot.Cameras or HouseSpot.Leashes or HouseSpot.Whistles or HouseSpot.Fingers or HouseSpot.Horns or HouseSpot.Extinguishers:
+                var item = OnShelf(spot);
+                int count = h.Count(item);
+                if (player.ServerPutDown(item)) h.Put(item, count + 1);
+                else if (count > 0 && player.ServerTake(item)) h.Put(item, count - 1);
+                SetHouse(h, false);
+                break;
+            case HouseSpot.Hats: player.ServerWear(NextHat(player.Kit.Hat)); break;
             case HouseSpot.Bench:
                 if (!h.Garage)
                 {
@@ -180,13 +238,14 @@ public partial class NightManager
     /// <summary>A stolen thing crossed the front door, carried, thrown or dragged by a plunger.</summary>
     public void ServerTrophyHome(GrabbableProp prop)
     {
-        if (!IsServer || !Core || _phase.Value != NightPhase.Run || prop == null || !prop.IsSpawned || prop.Kind != PropKind.MooseHead) return;
+        if (!IsServer || !Core || _phase.Value != NightPhase.Run || prop == null || !prop.IsSpawned || TrophyFrom(prop.Kind) is not Trophy what) return;
         var h = _house.Value;
-        if (!h.Has(Trophy.Moose))
+        if (!h.Has(what))
         {
-            h.Trophies |= 1 << (int)Trophy.Moose;
+            h.Trophies |= (byte)(1 << (int)what);
             SetHouse(h, true);
-            HouseNewsRpc("THE MOOSE IS HOME");
+            HouseNewsRpc($"THE {TrophyName(what).ToUpperInvariant()} IS HOME   ·   +{Purse.ForTrophy} CAPS EACH");
+            foreach (var player in ServerPlayers()) player.ServerCaps(Purse.ForTrophy, CapsFor.Trophy);
         }
         prop.NetworkObject.Despawn(true);
     }
@@ -201,6 +260,7 @@ public partial class NightManager
             var prop = GrabbableProp.All[i];
             if (prop != null && prop.HolderId == player.OwnerClientId) ServerTrophyHome(prop);
         }
+        ServerLootHome(player);
         ServerPutInHouse(player);
     }
 
@@ -218,7 +278,7 @@ public partial class NightManager
         foreach (var player in ServerPlayers())
         {
             if (_home.Contains(player.OwnerClientId)) continue;
-            player.ServerLosePlunger();
+            player.ServerLoseKit();
             ServerPutInHouse(player);
         }
     }
@@ -226,15 +286,16 @@ public partial class NightManager
     /// <summary>The target was missed: the crew's money and everything in their hands is gone. The house stays.</summary>
     void ServerHouseLost()
     {
-        foreach (var player in ServerPlayers()) player.ServerLosePlunger();
+        foreach (var player in ServerPlayers()) player.ServerLoseKit();
         var h = _house.Value;
         h.Fund = 0;
+        h.Shelf = 0;
         SetHouse(h, false);
     }
 
     // ── saving (host) ──
 
-    [Serializable] class HouseSave { public int trophies; public bool garage, plunger; }
+    [Serializable] class HouseSave { public int trophies; public bool garage, plunger; public int found; }
     const string HouseKey = "house.host";
     /// <summary>Tests: start with an empty house and never touch the saved one.</summary>
     internal static bool ThrowawayHouse;
@@ -246,7 +307,7 @@ public partial class NightManager
         if (!ThrowawayHouse && PlayerPrefs.HasKey(HouseKey))
         {
             var save = JsonUtility.FromJson<HouseSave>(PlayerPrefs.GetString(HouseKey));
-            if (save != null) { state.Trophies = (byte)save.trophies; state.Garage = save.garage; state.Plunger = save.plunger; }
+            if (save != null) { state.Trophies = (byte)save.trophies; state.Garage = save.garage; state.Plunger = save.plunger; state.Found = save.found; }
         }
         _house.Value = state;
     }
@@ -255,7 +316,7 @@ public partial class NightManager
     {
         _house.Value = state;
         if (!save || ThrowawayHouse) return;
-        PlayerPrefs.SetString(HouseKey, JsonUtility.ToJson(new HouseSave { trophies = state.Trophies, garage = state.Garage, plunger = state.Plunger }));
+        PlayerPrefs.SetString(HouseKey, JsonUtility.ToJson(new HouseSave { trophies = state.Trophies, garage = state.Garage, plunger = state.Plunger, found = state.Found }));
         PlayerPrefs.Save();
     }
 }

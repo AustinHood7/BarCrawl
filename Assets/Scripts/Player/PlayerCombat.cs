@@ -521,6 +521,7 @@ public class PlayerCombat : MonoBehaviour
             {
                 if (friend == _net || friend.Controller.IsFallen || !_kicked.Add(friend)) continue;
                 hit = friend.transform;
+                friend.BlameRpc();
                 friend.ReceiveHitRpc(dir * power, false, GuardDirection.Low);
             }
             else if (ped != null)
@@ -1802,6 +1803,7 @@ public class PlayerCombat : MonoBehaviour
                 Vector3 dir = victim.transform.position - transform.position;
                 dir.y = 0f;
                 dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : fwd;
+                victim.BlameRpc();
                 victim.ReceiveHitRpc((dir + push).normalized * power, heavy, incoming);
                 blocked = true;
                 continue;
@@ -1914,9 +1916,10 @@ public class PlayerCombat : MonoBehaviour
             - (_drunk.CrewGuard ? .10f : 0f) - (_drunk.Combo(Trait.Loose,Trait.Wobbly) ? .16f : 0f);
         float full = impulse.magnitude;
         if (_drunk.Can(DrinkMove.ThickSkin)) impulse *= .45f;   // it still hurts, it just doesn't move you
+        if (_drunk.Wears(Ware.DuckRing)) impulse *= WareTable.DuckShove;   // the other way round
         if (_drunk.IsStaggering) { impulse *= staggerDodge; full *= staggerDodge; }   // already lurching: rolls with it
         LastTakenImpulse = impulse.magnitude;
-        float damage = hurts ? full * damagePerForce * (1f - 0.3f * _drunk.Drunk) * (_drunk.Wears(BarGood.Jacket) ? .65f : 1f) : 0f;   // liquid courage
+        float damage = hurts ? full * damagePerForce * (1f - 0.3f * _drunk.Drunk) * (_drunk.Wears(BarGood.Jacket) ? .65f : 1f) * (_drunk.Wears(Ware.DuckRing) ? WareTable.DuckDamage : 1f) : 0f;   // liquid courage
         if (_net != null) _net.TakeDamage(damage);
         Took?.Invoke(LastBlock, damage, impulse);
         _nextJab = Mathf.Max(_nextJab, Time.time + 0.16f + 0.2f * _drunk.Impaired);
@@ -1949,7 +1952,7 @@ public class PlayerCombat : MonoBehaviour
     /// <summary>Owner: somebody put the boot in while you were down. No balance left to lose, only health.</summary>
     internal void TakeBoot(Vector3 push)
     {
-        float damage = PedestrianBody.BootDamage * (1f - 0.3f * _drunk.Drunk) * (_drunk.Wears(BarGood.Jacket) ? .65f : 1f);
+        float damage = PedestrianBody.BootDamage * (1f - 0.3f * _drunk.Drunk) * (_drunk.Wears(BarGood.Jacket) ? .65f : 1f) * (_drunk.Wears(Ware.DuckRing) ? WareTable.DuckDamage : 1f);
         if (_net != null) _net.TakeDamage(damage);
         Took?.Invoke(BlockResult.None, damage, push);
         if (_pc.CameraRig != null) _pc.CameraRig.AddShake(0.28f);

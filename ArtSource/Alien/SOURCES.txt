@@ -1,0 +1,19 @@
+Meshy 7.5 text-to-3D, generated 2026-12-29 through the MCP for Blender add-on (own key).
+Task 01a2c032-0ad3-77a9-9049-7341c4698c41, a-pose, 1.13 M triangles, 2.0 m as generated.
+Raw GLB: Logs/meshy_raw/Alien.glb (not in git). Without it only build.py can be rerun.
+
+  sh ArtSource/Alien/run.sh mesh.py            raw GLB -> AlienMesh.blend, Alien_Color / _Normal / _Rough.png (about 30 s)
+  sh ArtSource/Alien/run.sh build.py [--pose]  skeleton and weights -> Alien.blend, Assets/Characters/Alien/Alien.fbx
+  sh ArtSource/Alien/run.sh preview.py <file.blend> <tag> [x0 x1 z0 z1 [views]]   check sheet -> Logs/alien_<tag>.png
+Then in Unity: BarCrawl/Art/Build Alien, BarCrawl/Test/Alien Review.
+
+mesh.py: scaled to 3.5 m, seams welded, Decimate (collapse) to 45,000 triangles, new UVs (smart project),
+colour, normal and roughness baked from the raw model at 2048.
+
+build.py: its own skeleton, 50 bones (41 deform), front -Y, its left +X. Three clawed fingers a hand, and the foot
+bone runs from the raised heel to the ball (it walks on its toes). The joints are in JOINTS, measured from slices of
+this sculpt; the two sides differ as sculpted and the upper body sits 4 cm off centre. Weights come from position,
+not from Blender's automatic weights: bones blend across the plane that halves each joint, the collar stays on the
+chest, teeth and gums go with the head, claws are rigid. Vertex colour: R cloth, G claws.
+--pose renders three test poses to Logs/alien_pose_*.png: look at elbows, knees, fingers and the neck after any
+change to JOINTS or the weights.

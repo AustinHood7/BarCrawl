@@ -18,6 +18,7 @@ public sealed class DivePatron : MonoBehaviour
     const float GlassRadius = .029f;
     float phase, palmLength;
     Vector3 faceLocal = Vector3.forward;
+    Vector2 lipAt = new(-.045f, .155f);   // where the glass goes, up and forward of the head joint
     readonly Transform[,] knuckles = new Transform[4,3];   // right index to little finger
 
     public static void Dress(Animator anim, PedestrianBody ped, int group, int id, Material ale)
@@ -39,6 +40,8 @@ public sealed class DivePatron : MonoBehaviour
         a.chest = Bone(HumanBodyBones.Chest) ?? Bone(HumanBodyBones.Spine);
         a.head = Bone(HumanBodyBones.Head);
         if (a.head) a.faceLocal = Quaternion.Inverse(a.head.rotation) * ped.transform.forward;   // dressed before the first pose
+        // Bodies that know where their mouth is: the glass sits a little under and in front of the lips.
+        if (anim.TryGetComponent(out FixedOutfit own)) a.lipAt = own.Mouth + new Vector2(-.035f, .03f);
         a.left = Bone(HumanBodyBones.LeftUpperArm);
         a.right = Bone(HumanBodyBones.RightUpperArm);
         a.elbow = Bone(HumanBodyBones.RightLowerArm);
@@ -166,7 +169,7 @@ public sealed class DivePatron : MonoBehaviour
         Vector3 rest = seated || leaning
             ? transform.TransformPoint(new Vector3(.19f,seated ? .88f : .96f,seated ? .28f : .34f))
             : right.position + transform.TransformDirection(new Vector3(-.02f,-.27f,.33f));
-        Vector3 lip = head.position + transform.up * -.045f + facing * .155f;
+        Vector3 lip = head.position + transform.up * lipAt.x + facing * lipAt.y;
         Reach(right, elbow, wrist, Vector3.Lerp(rest,lip,sip) - grip, new Vector3(.7f,-1f,0f));
         Hold(fingers, up, palm);
         pint.transform.SetPositionAndRotation(wrist.position + grip, glass);

@@ -18,9 +18,12 @@ Shader "BarCrawl/PaintedCloth"
         _EyeTint("Eyes",Color)=(0,0,0,0)
         _Smoothness("Rough paint",Range(0,1))=0.13
         _Metallic("Metal",Range(0,1))=0
+        [HideInInspector] _Gilded("Solid gold",Range(0,1))=0
         _Cull("Cull",Float)=2
         _Cutoff("Cutoff",Range(0,1))=0.5
         [Toggle(_TRIM)] _Trim("Faceted trim",Float)=0
+        [Toggle(_WHOLE)] _Whole("One mesh in one outfit",Float)=0
+        _RegionLuma("Usual brightness of hair, top, legwear",Vector)=(0.1,0.1,0.1,0)
     }
     SubShader
     {
@@ -34,6 +37,7 @@ Shader "BarCrawl/PaintedCloth"
             #pragma vertex LitPassVertex
             #pragma fragment LitPassFragment
             #pragma shader_feature_local_fragment _TRIM
+            #pragma shader_feature_local_fragment _WHOLE
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile _ _ADDITIONAL_LIGHTS_VERTEX _ADDITIONAL_LIGHTS
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
@@ -107,8 +111,9 @@ Shader "BarCrawl/PaintedCloth"
                 return paint;
             }
             half _ShirtStyle;
+            half _Gilded;
             half4 _SkinBalance, _SkinTone, _HatTint;
-            half4 _HairTint, _ShirtTint, _PantsTint, _EyeTint;
+            half4 _HairTint, _ShirtTint, _PantsTint, _EyeTint, _RegionLuma;
             void PaintedSurface(float2 uv, out SurfaceData s)
             {
                 // Blender offsets exposed skin two UV tiles on transferred garments.
@@ -118,6 +123,21 @@ Shader "BarCrawl/PaintedCloth"
                 #if defined(_TRIM)
                     // UV.x selects pigment, UV.y varies between hand-cut facets.
                     s.albedo = (uv.x < -1 ? _HatTint.rgb : uv.x < 0 ? _HairTint.rgb : s.albedo) * uv.y;
+                #elif defined(_WHOLE)
+                    // A body that comes in its own clothes: the map says what is hair, top and legwear, its alpha what is skin.
+                    half4 mask = SAMPLE_TEXTURE2D(_Regions,sampler_Regions,uv);
+                    half luma = dot(s.albedo,half3(0.27,0.60,0.13));
+                    s.albedo *= lerp(half3(1,1,1),_SkinTone.rgb,mask.a*_SkinTone.a);
+                    // A dye lands at the cloth's usual brightness and keeps its painted folds and highlights.
+                    half3 weights = mask.rgb * half3(_HairTint.a,_ShirtTint.a,_PantsTint.a);
+                    half3 shade = min(2.2h,luma/max(_RegionLuma.rgb,0.004h));
+                    half3 dye = weights.r*shade.r*_HairTint.rgb + weights.g*shade.g*_ShirtTint.rgb + weights.b*shade.b*_PantsTint.rgb;
+                    s.albedo = lerp(s.albedo,dye,saturate(weights.r+weights.g+weights.b));
+                    half gold = _Gilded * saturate(mask.g+mask.b);
+                    s.albedo = lerp(s.albedo,half3(0.98h,0.50h,0.07h)*(0.22h+luma*1.9h),gold*0.9h);
+                    s.smoothness = lerp(s.smoothness,0.72h,gold);
+                    s.metallic = lerp(s.metallic,0.45h,gold);
+                    s.emission += gold*half3(0.16h,0.085h,0.012h);
                 #else
                     if (uv.x < -0.05)
                     {
@@ -147,6 +167,12 @@ Shader "BarCrawl/PaintedCloth"
                     half plaid = mask.g * printMasks.x * step(1.5h,_ShirtStyle);
                     s.albedo = lerp(s.albedo,half3(0.83h,0.65h,0.43h)*shade,0.79h*stripe);
                     s.albedo *= 1-plaid;
+                    // Bought gold: every bit of cloth, polished, and a glint of its own because there's no sun to catch.
+                    half gold = _Gilded * saturate(mask.g+mask.b);
+                    s.albedo = lerp(s.albedo,half3(0.98h,0.50h,0.07h)*(0.22h+luma*1.9h),gold*0.9h);
+                    s.smoothness = lerp(s.smoothness,0.72h,gold);
+                    s.metallic = lerp(s.metallic,0.45h,gold);
+                    s.emission += gold*half3(0.16h,0.085h,0.012h);
                     // Restrict eye colour to the dark iris. Preserve the whites and the pupil.
                     half iris = smoothstep(0.002h,0.027h,luma) * (1-smoothstep(0.049h,0.19h,luma));
                     s.albedo = lerp(s.albedo,_EyeTint.rgb * (0.29h+luma*2),weights.a*iris);

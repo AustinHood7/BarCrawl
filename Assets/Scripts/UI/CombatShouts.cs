@@ -9,12 +9,17 @@ public class CombatShouts : MonoBehaviour
 {
     /// <summary>Duration a Pursue event carries when it's a friend stepping in.</summary>
     public const float Friend = 2f;
-    /// <summary>The same for somebody whose moose just walked out.</summary>
+    /// <summary>The same for somebody whose moose (or jukebox) just walked out.</summary>
     public const float Robbed = 2.5f;
+    /// <summary>And for somebody who heard you coming with it.</summary>
+    public const float Loud = 3f;
     const int Voices = 8;
 
     static readonly string[] Join = { "OI! THAT'S MY MATE!", "TOUCH HIM AGAIN!", "HOLD MY PINT!", "YOU'RE DEAD, PAL!", "WE GOT A PROBLEM?!" };
     static readonly string[] Moose = { "OI! THAT'S OUR MOOSE!", "PUT GERALD BACK!", "MOOSE THIEF!", "NOT GERALD!" };
+    static readonly string[] Jukebox = { "THAT'S OUR JUKEBOX!", "I HAD THREE SONGS LEFT!", "PUT THE MUSIC BACK!", "JUKEBOX THIEF!" };
+    static readonly string[] TooLoud = { "TURN THAT OFF!", "PEOPLE ARE SLEEPING!", "NOT THIS SONG AGAIN!", "WHERE DID YOU GET THAT?!" };
+    static readonly string[] Goose = { "UNHAND THAT GOOSE!", "THAT'S BRENDA!", "SHE BITES, YOU KNOW!", "GOOSE THIEF!" };
     static readonly string[] Chase = { "COME HERE!", "WHERE YOU GOING?!", "YOU WANT SOME?!", "GET BACK HERE!" };
     static readonly string[] Charge = { "RAAAAGH!", "TIMBERRR!", "HAVE IT!", "INCOMIIING!" };
     static readonly string[] Bail = { "NOPE! NOPE! NOPE!", "I'M TOO DRUNK FOR THIS!", "NOT THE FACE!", "I DON'T EVEN KNOW THEM!" };
@@ -47,7 +52,8 @@ public class CombatShouts : MonoBehaviour
         switch (reaction)
         {
             case PedReaction.Pursue when Mathf.Approximately(duration, Friend): Say(body, Join, roll, CombatFX.Voice.Hey, true); break;
-            case PedReaction.Pursue when Mathf.Approximately(duration, Robbed): Say(body, Moose, roll, CombatFX.Voice.Roar, true); break;
+            case PedReaction.Pursue when Mathf.Approximately(duration, Robbed): Say(body, Steals == Trophy.Jukebox ? Jukebox : Moose, roll, CombatFX.Voice.Roar, true); break;
+            case PedReaction.Pursue when Mathf.Approximately(duration, Loud): Say(body, Steals == Trophy.Goose ? Goose : TooLoud, roll, CombatFX.Voice.Roar, true); break;
             case PedReaction.Pursue: if (Chance(0.6f)) Say(body, Chase, roll, CombatFX.Voice.Hey); break;
             case PedReaction.Rush: Say(body, Charge, roll, CombatFX.Voice.Roar, true); break;
             case PedReaction.Counter when body.LoadingHeavy: Say(body, BigOne, roll, CombatFX.Voice.Roar, true); break;
@@ -66,6 +72,8 @@ public class CombatShouts : MonoBehaviour
                 break;
         }
     }
+
+    static Trophy Steals => NightManager.Instance != null ? NightManager.Instance.TonightsTrophy : Trophy.Moose;
 
     static void Say(PedestrianBody body, string[] lines, int roll, CombatFX.Voice voice, bool urgent = false)
     {

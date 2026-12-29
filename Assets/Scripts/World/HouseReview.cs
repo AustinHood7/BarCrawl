@@ -118,6 +118,7 @@ public sealed class HouseReview : MonoBehaviour
 
     IEnumerator Use()
     {
+        foreach (var album in FindObjectsByType<PhotoView>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (album.Open) { album.Close(); yield return null; yield return null; }   // last night's photos come up first
         _in.InteractOverride = true; yield return null; _in.InteractOverride = false;
         yield return Wait(.3f);
     }
@@ -138,14 +139,15 @@ public sealed class HouseReview : MonoBehaviour
         string news = "";
         _night.HouseNews += t => news += t + "; ";
         if (_pc.CameraRig) _pc.CameraRig.FirstPerson = true;
-        Expect(_night.House == null && _night.MooseBar < 0, "no house in the full game");
+        Expect(_night.House == null && _night.TrophyBar < 0, "no house in the full game");
 
         int seed = _night.Night.Seed;
         _night.SetCoreMode(true);
         yield return City(seed);
+        for (int i = 0; i < 3 && !LootTable.IsVillage(_night.Theme); i++) { seed = _night.Night.Seed; _night.ServerNextCity(); yield return City(seed); }   // the moose lives there
         var house = _night.House;
         Expect(house != null && house.Contains(_me.transform.position) && !_pc.IsFallen, $"woke up at home, at {house.transform.InverseTransformPoint(_me.transform.position)}");
-        Expect(_night.MooseBar >= 0, $"a pub with a moose tonight: bar {_night.MooseBar}; next: {_night.NextGoal}");
+        Expect(_night.TrophyBar >= 0, $"a pub with a moose tonight: bar {_night.TrophyBar}; next: {_night.NextGoal}");
         Cursor.lockState = CursorLockMode.Locked;
         Shot("house_wake");
         yield return null;
@@ -166,6 +168,9 @@ public sealed class HouseReview : MonoBehaviour
         yield return City(seed);
         Expect(_night.Night.Seed != seed && _night.Night.Theme != theme && _night.House == house && _night.SpotFor(_me) == HouseSpot.Map, "another city, still standing at the map");
         View("house_map2", o + new Vector3(-4.6f, 1.95f, -.9f), o + new Vector3(-7f, 1.95f, -.9f), 62f);
+        int home = seed;
+        for (int i = 0; i < 2; i++) { seed = _night.Night.Seed; yield return Go(HouseSpot.Map, Vector3.left); yield return Use(); yield return City(seed); }
+        Expect(_night.Night.Seed == home && _night.Night.Theme == theme, "once round the three cards: the same city as before");
         yield return Go(HouseSpot.Bench, Vector3.forward);
         yield return Use();
         Expect(!_night.HouseNow.Garage, "no moose, no garage: " + _night.HouseOffer(HouseSpot.Bench, _me, out _));
@@ -193,7 +198,7 @@ public sealed class HouseReview : MonoBehaviour
         yield return Moose(house);
 
         // Repair, build, take it along.
-        Expect(news.Contains("THE MOOSE IS HOME"), "news: " + news);
+        Expect(news.Contains("THE MOOSE HEAD IS HOME"), "news: " + news);
         int fund = _night.HouseNow.Fund;
         Expect(fund == _me.Bank && fund > 0, $"crew money ${fund}, my bank ${_me.Bank}");
         _night.CompleteHome();
@@ -204,7 +209,7 @@ public sealed class HouseReview : MonoBehaviour
         _night.StartNextNight();
         yield return City(seed);
         Expect(_night.CurrentPhase == NightPhase.Briefing && _night.Night.Number == 2 && house.Contains(_me.transform.position) && !_me.Pregamed, $"night {_night.Night.Number} starts at home; next: {_night.NextGoal}");
-        Expect(_night.MooseBar < 0 && !GrabbableProp.All.Any(p => p.Kind == PropKind.MooseHead), "no second moose");
+        Expect(!GrabbableProp.All.Any(p => p.Kind == PropKind.MooseHead), "no second moose");
         Cursor.lockState = CursorLockMode.Locked;
         yield return Go(HouseSpot.Bench, Vector3.forward);
         Shot("house_at_wreck");
@@ -278,7 +283,7 @@ public sealed class HouseReview : MonoBehaviour
 
     IEnumerator Moose(CrewHouse house)
     {
-        int index = _night.MooseBar;
+        int index = _night.TrophyBar;
         var bar = _night.City.Bars[index];
         var moose = GrabbableProp.All.FirstOrDefault(p => p.Kind == PropKind.MooseHead);
         Expect(moose != null && (moose.transform.position - bar.TrophyWall.position).magnitude < .3f, $"moose on the wall of {_night.Concept(index).Name}");

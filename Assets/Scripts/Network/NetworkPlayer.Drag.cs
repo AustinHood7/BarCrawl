@@ -12,13 +12,13 @@ using UnityEngine;
 public partial class NetworkPlayer
 {
     public const float DragReach = 2.2f;
-    const float DragSpeed = 0.55f, DragSpeedTwo = 0.8f, DragBreak = 4.2f;
+    const float DragSpeed = 0.55f, DragSpeedTwo = 0.8f, LeashSpeed = 0.9f, DragBreak = 4.2f;
 
     struct Haul : INetworkSerializeByMemcpy
     {
         public ulong Client;
         public byte Limb;
-        public bool On;
+        public bool On, Leash;   // leash: no hand needed (NetworkPlayer.Kit.cs)
     }
 
     readonly NetworkVariable<Haul> _haul = new();
@@ -27,7 +27,7 @@ public partial class NetworkPlayer
     bool _dragHeld, _dragWanted;   // wanted: Grab is held and hasn't caught anybody yet
     float _nextDragAsk, _outSince;
 
-    CharacterRagdoll Body => _limp != null ? _limp : _limp = GetComponentInChildren<CharacterRagdoll>();
+    internal CharacterRagdoll Body => _limp != null ? _limp : _limp = GetComponentInChildren<CharacterRagdoll>();
 
     public bool Dragging => IsSpawned && _haul.Value.On;
     /// <summary>Who this player is dragging.</summary>
@@ -78,7 +78,7 @@ public partial class NetworkPlayer
         if (Dragging)
         {
             _dragWanted = false;   // once lost, a grip takes a new press
-            if (!held || _pc.IsFallen || _pc.InputBlocked || _drunk.IsStaggering || Armed) DropDragRpc();
+            if (!held && !_haul.Value.Leash || _pc.IsFallen || _pc.InputBlocked || _drunk.IsStaggering || Armed) DropDragRpc();
         }
         else if (_dragWanted && HelpTarget != null && CanDrag && Time.time >= _nextDragAsk)
         {
@@ -145,7 +145,7 @@ public partial class NetworkPlayer
     void StepDrag()
     {
         StepTowed();
-        if (IsOwner) StepBurden();
+        if (IsOwner) { StepBurden(); StepLeash(); }
     }
 
     // Every machine, for the body being dragged.
@@ -169,6 +169,12 @@ public partial class NetworkPlayer
             }
         }
         _passing.RemoveWhere(p => p == null);
+        // The statue has you by the wrist (NightManager.Hunter.cs), or an alien does (NightManager.Skins.cs).
+        if (Body != null && Body.Active && NightManager.Instance != null && NightManager.Instance.MonsterHand(this, Body.LimbEnd(0)) is Vector3 stone)
+        {
+            towed = true;
+            Body.Pull(ulong.MaxValue, 0, stone, 900f);
+        }
         if (towed && !IsOwner) Body.Follow(transform.position);
     }
 
@@ -190,7 +196,7 @@ public partial class NetworkPlayer
         Vector3 pull = Vector3.ProjectOnPlane(limb - TowHand(limb), Vector3.up);
         float taut = Mathf.Clamp01(pull.magnitude / 1.2f);
         // Snagged on something, you hardly get anywhere until it comes loose.
-        _pc.Burden = Mathf.Lerp(victim.Haulers() > 1 ? DragSpeedTwo : DragSpeed, 0.12f, Mathf.InverseLerp(0.3f, 1f, taut));
+        _pc.Burden = Mathf.Lerp(_haul.Value.Leash ? LeashSpeed : victim.Haulers() > 1 ? DragSpeedTwo : DragSpeed, 0.12f, Mathf.InverseLerp(0.3f, 1f, taut));
         Vector3 back = Vector3.ProjectOnPlane(limb - transform.position, Vector3.up).normalized;
         _drunk.ApplyImpulse(back * ((0.25f + taut) * (0.5f + 1.6f * _drunk.Impaired) * Time.fixedDeltaTime), false);
     }

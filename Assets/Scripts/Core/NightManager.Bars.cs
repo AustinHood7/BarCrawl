@@ -24,6 +24,7 @@ public partial class NightManager
     {
         var info = Drinks.Get(drink);
         int price = Price(info, additive);
+        if (Core && _night.Value.Twist == Twist.DrunkTown && info.Alcoholic) price = Mathf.Max(1, price / 2);
         if (venue < 0) return price;
         var night = Concept(venue).Night;
         if (night == HouseNight.HappyHour) return Mathf.Max(1, price / 2);

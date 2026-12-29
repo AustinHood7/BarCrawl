@@ -411,8 +411,9 @@ public class PlayerController : MonoBehaviour
                                     simpleFacingCommitment * d) * inputMag;
 
         bool sprinting = _input.SprintHeld && hasInput && !InputBlocked;
-        bool shoes = _drunk.Wears(BarGood.Shoes);
-        _currentSpeed = Mathf.MoveTowards(_currentSpeed, sprinting ? sprintSpeed * (shoes ? 1.12f : 1f) * (1f + _drunk.Level(Trait.Wired) * .28f + (_drunk.Liability ? .18f : 0f)) : walkSpeed, sprintTransitionSpeed * dt);
+        bool shoes = _drunk.Wears(BarGood.Shoes), skates = _drunk.Wears(Ware.Skates);
+        float soles = skates ? WareTable.SkateSpeed : _drunk.Wears(Ware.Slippers) ? WareTable.SlipperSpeed : 1f;
+        _currentSpeed = Mathf.MoveTowards(_currentSpeed, sprinting ? sprintSpeed * (shoes ? 1.12f : 1f) * (1f + _drunk.Level(Trait.Wired) * .28f + (_drunk.Liability ? .18f : 0f)) * soles : walkSpeed * soles, sprintTransitionSpeed * dt);
 
         // --- Recover the control velocity physics left us with (removes last frame's drift) ---
         Vector3 rbHoriz = new Vector3(_rb.linearVelocity.x, 0f, _rb.linearVelocity.z);
@@ -463,7 +464,9 @@ public class PlayerController : MonoBehaviour
         float momentum = RunUp * Mathf.Clamp01(ctrlSpeed / Mathf.Max(0.1f, sprintSpeed));
         accel *= Mathf.Lerp(1f, runUpGrip, momentum);
         accel *= 1f - wastedGripLoss * _drunk.Wasted;
+        if (Twists.Slippery) accel *= Twists.StormGrip;
         if (shoes) accel *= 1.5f;
+        if (skates) accel *= WareTable.SkateGrip;
         if (!hasInput) accel *= 1f - .46f * _drunk.Level(Trait.Loose);
         else if (ctrlSpeed > .5f && align < .8f) accel *= 1f - .35f * _drunk.Level(Trait.Fearless);
         if (_drunk.Combo(Trait.Fearless,Trait.Wired))
@@ -646,7 +649,24 @@ public class PlayerController : MonoBehaviour
         _rb.linearVelocity = v;
     }
 
-    float TakeoffSpeed => jumpForce * (1f + (_drunk.Combo(Trait.Loose,Trait.Wired) ? .22f : 0f));
+    float TakeoffSpeed => jumpForce * (_drunk.Wears(Ware.MoonBoots) ? WareTable.MoonJump : 1f) * (1f + (_drunk.Combo(Trait.Loose,Trait.Wired) ? .22f : 0f));
+
+    float _boostAt = -99f;
+    /// <summary>Seconds until the keg pack has pressure again.</summary>
+    public float BoostWait => Mathf.Max(0f, _boostAt + WareTable.BoostWait - Time.time);
+
+    /// <summary>Keg pack: up, and on the way you were going (or facing).</summary>
+    void Boost()
+    {
+        _boostAt = Time.time;
+        Vector3 v = _rb.linearVelocity, way = Vector3.ProjectOnPlane(v, Vector3.up);
+        way = way.sqrMagnitude > 1f ? way.normalized : transform.forward;
+        _rb.linearVelocity = new Vector3(v.x, WareTable.BoostUp, v.z) + way * WareTable.BoostAhead;
+        _drunk.ApplyImpulse(-way * (1.2f + 1.6f * _drunk.Impaired));
+        if (CameraRig != null) CameraRig.AddShake(.25f);
+        OnJumped?.Invoke(true);
+        if (TryGetComponent<NetworkPlayer>(out var net)) net.Boosted();
+    }
 
     void HandleJump()
     {
@@ -677,6 +697,7 @@ public class PlayerController : MonoBehaviour
             Vector2 rnd = Random.insideUnitCircle;
             _drunk.ApplyImpulse(new Vector3(rnd.x, 0f, rnd.y) * Drunk);
         }
+        else if (_jumpQueued && !InputBlocked && !_isGrounded && !Dodging && BoostWait <= 0f && _drunk.Wears(Ware.KegPack)) Boost();
         _jumpQueued = false;
 
         if (!_isGrounded)
@@ -735,6 +756,12 @@ public class PlayerController : MonoBehaviour
             Vector2 rnd = Random.insideUnitCircle.normalized;
             Vector3 dir = (transform.forward + new Vector3(rnd.x, 0f, rnd.y)).normalized;
             _drunk.ApplyImpulse(dir * (excess * landingImpulse * (_drunk.Combo(Trait.Loose,Trait.Wired) ? 1.45f : 1f)));
+        }
+        // Springs under your feet: they give it all back, somewhere.
+        if (_isGrounded && !_wasGrounded && -_lastVerticalSpeed > 3f && _drunk.Wears(Ware.MoonBoots))
+        {
+            Vector2 way = Random.insideUnitCircle.normalized;
+            _drunk.ApplyImpulse(new Vector3(way.x, 0f, way.y) * (WareTable.MoonLanding * Mathf.Lerp(.35f, 1f, _drunk.Impaired)));
         }
         _wasGrounded = _isGrounded;
         _lastVerticalSpeed = _rb.linearVelocity.y;

@@ -59,26 +59,37 @@ public partial class NetworkPlayer
         _health.Value = Mathf.Max(0f, _health.Value - dealt);
         _grit.Value = _health.Value > 0f ? Mathf.Min(35f, _grit.Value + dealt * GritShare) : 0f;
         _gritUntil = Time.time + GritSeconds;
-        if (_health.Value > 0f) return;
+        if (_health.Value <= 0f) ServerGoDown();
+    }
+
+    /// <summary>Host: the lights go out. False if an extra life took it instead.</summary>
+    internal bool ServerGoDown()
+    {
+        _health.Value = 0f;
+        _grit.Value = 0f;
         if (Mix.Can(DrinkMove.ExtraLife))
         {
             // The one knockout that doesn't count. The power is spent, the rest of the mix stays.
             ServerSetMix(Mix.Without(DrinkMove.ExtraLife));
             _health.Value = WakeHealth;
             SecondWindRpc();
-            return;
+            return false;
         }
         bool salts = ServerUseGood(BarGood.Salts);
         _wakeHealth = salts ? MaxHealth : WakeHealth;
         bool friend = FriendNear(), cold = ++_knockouts > 1 && friend && !salts;
         float down = salts ? 2.2f : cold ? ColdSeconds : friend ? CrewKnockoutSeconds : KnockoutSeconds;
+        // A goose that lives with you has opinions about you lying in the street.
+        if (NightManager.Instance != null && NightManager.Instance.Core && NightManager.Instance.HouseNow.Has(Trophy.Goose)) down = Mathf.Max(2f, down - NightManager.GooseSeconds);
         _cold.Value = cold;
         _outAt = Time.time;
         KnockoutLength = down;
         _knockedOut.Value = true;
         _wakeAt = Time.time + down;
         KnockOutRpc(down);
+        ServerSpillKit();
         if (PedestrianNet.Instance != null) PedestrianNet.Instance.KnockedOut(this);
+        return true;
     }
 
     [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
@@ -201,7 +212,9 @@ public partial class NetworkPlayer
         if (!IsServer) return;
         if (_grit.Value > 0f && Time.time >= _gritUntil) _grit.Value = Mathf.Max(0f, _grit.Value - 14f * Time.deltaTime);
         if (!_knockedOut.Value) return;
-        if (_wakeAt > 0f && DraggedBy != null) _wakeAt = Mathf.Max(_wakeAt, Time.time + 1.5f);   // you don't wake up in somebody's grip
+        bool taken = NightManager.Instance != null && NightManager.Instance.Taken(this);
+        if (taken) { _wakeAt = Mathf.Max(_wakeAt, Time.time + 3f); _outAt = Mathf.Max(_outAt, Time.time - KnockoutSeconds + 3f); }   // stone hands and claws don't let go because you woke up
+        else if (_wakeAt > 0f && DraggedBy != null) _wakeAt = Mathf.Max(_wakeAt, Time.time + 1.5f);   // you don't wake up in somebody's grip
         // Out cold and everybody left, went home or went down too: lying there longer is just waiting.
         else if (_cold.Value && Time.time >= _outAt + KnockoutSeconds && !FriendNear()) _wakeAt = 0f;
         if (Time.time < _wakeAt) return;

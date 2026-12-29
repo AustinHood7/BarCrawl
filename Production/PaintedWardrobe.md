@@ -12,6 +12,8 @@ For the nape check use Frat21, Bouncer, Square jaw, Quiff and Denim shirt. Choos
 
 ## Current collection
 
+The default player body and most of the crowd are now the new cast (Jock, Curls, Varsity; see `ArtSource/NewCast/SOURCES.txt`). They wear what they were sculpted in and are not part of this collection yet: on them the wardrobe shows skin, hair, top and bottom colour only. Everything below applies to Frat21, Denim, Bomber and Regular, and to the new bodies once they are refitted.
+
 Frat21, Denim, Bomber and Regular retain their own skeletons, hands and default heads. Each can wear all four shirts, legwear sets and shoes independently. Shirt fabric and dyes are separate from the shirt cut. Each head offers all nine cuts. The four original styles are the backward cap, waves, high fade and receding. The additional styles are quiff, knot, buzz, mohawk and curls. The backward cap is part of its hairstyle. Wire frames, shades, a bandana and a chain are bone attachments. The bartender retains his uniform.
 
 The stocky, wiry and bouncer builds are Blender shape keys on the upper and lower body meshes. Square, hollow and crooked face shapes act on Skin and Original. These variations reuse the original limb lengths and animations. The wardrobe does not change the player's underlying avatar. The pieces meet at fitted openings. The shirt includes the arms to the wrists, legwear includes the exposed legs to the ankles, and shoes include the feet. There is no separate undressed body.

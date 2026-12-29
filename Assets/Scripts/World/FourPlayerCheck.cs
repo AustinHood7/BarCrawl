@@ -641,6 +641,7 @@ public class FourPlayerCheck : MonoBehaviour
                 yield return new WaitForSecondsRealtime(1f);
             }
             while (!night.Planned) yield return null;
+            night.DareOverride = Dare.Drag;
             night.StartRun();
         }
         while (night.CurrentPhase != NightPhase.Run || NetworkPlayer.All.Count < 2 || !CityNavMesh.Ready) yield return null;
@@ -832,6 +833,7 @@ public class FourPlayerCheck : MonoBehaviour
             yield return new WaitForSecondsRealtime(.3f);
             Expect(night.IsHome(guest.OwnerClientId) && guest.HauledHome && guest.HomeTier == tier && guest.Bank - bank == due,
                 $"dragged home in {Time.realtimeSinceStartup - began:0.0} s: home {night.IsHome(guest.OwnerClientId)}, hauled {guest.HauledHome}, paid ${guest.Bank - bank} of $100");
+            if (core) Expect(me.Challenge.Done && Purse.Tonight(CapsFor.Dare) == Purse.ForDare, $"dared to: {Purse.Caps} caps");
             limit = Time.realtimeSinceStartup + 12f;
             while (NetworkPlayer.All.Count > 1 && Time.realtimeSinceStartup < limit) yield return null;
             if (core)
@@ -955,7 +957,8 @@ public class FourPlayerCheck : MonoBehaviour
         if (host) night.SetCoreMode(true);
         while ((!night.Core || night.House == null || night.City.Seed != night.Night.Seed) && Time.realtimeSinceStartup < limit) yield return null;
         yield return new WaitForSecondsRealtime(1.5f);
-        Expect(night.House != null && NetworkPlayer.All.TrueForAll(p => night.House.Contains(p.transform.position)), $"both in the house, moose bar {night.MooseBar}, seed {night.Night.Seed}");
+        for (float t = 0f; t < 8f && !NetworkPlayer.All.TrueForAll(p => night.House.Contains(p.transform.position)); t += Time.unscaledDeltaTime) yield return null;   // the other one may still be building the city
+        Expect(night.House != null && NetworkPlayer.All.TrueForAll(p => night.House.Contains(p.transform.position)), $"both in the house, trophy bar {night.TrophyBar}, seed {night.Night.Seed}");
         Expect((NetworkPlayer.All[0].transform.position - NetworkPlayer.All[1].transform.position).magnitude > 1f, "each on their own spot");
         void At(HouseSpot spot, Vector3 look) => me.Controller.Teleport(night.House.At(spot) + Vector3.up * 1.05f, Quaternion.LookRotation(look));
 
@@ -1065,6 +1068,545 @@ public class FourPlayerCheck : MonoBehaviour
         Application.Quit(good ? 0 : 1);
     }
 
+    // The camera roll between machines (-photos), about 40 s, with made-up pictures since there's no graphics card here. A guest
+    // started later with -late as well only looks at what it was sent when it joined.
+    IEnumerator PhotosCheck(bool host, NetworkManager nm)
+    {
+        float limit = Time.realtimeSinceStartup + 90f;
+        bool late = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-late") >= 0, good = true;
+        string role = host ? "host" : late ? "late" : "guest";
+        void Expect(bool ok, string what) { good &= ok; Debug.Log($"PhotosCheck {role} {(ok ? "ok  " : "FAIL")} {what}"); }
+        CameraRoll.Blank = true;
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity || NetworkPlayer.All.Count < 2) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        var input = me.GetComponent<PlayerInputReader>();
+        PedestrianNet.Calm = true;
+        input.MoveOverride = Vector2.zero; input.LookDegreesOverride = Vector2.zero;
+        WaitForSecondsRealtime Wait(float s) => new(s);
+        int Sum() { int sum = 17; foreach (var p in night.LastNight) { sum = sum * 31 + p.Info.Id; foreach (var b in p.Jpg) sum = unchecked(sum * 31 + b); } return sum; }
+        if (!late)
+        {
+            yield return Wait(1.5f);
+            if (host) night.SetCoreMode(true);
+            while ((!night.Core || night.City.Seed != night.Night.Seed) && Time.realtimeSinceStartup < limit) yield return null;
+            yield return Wait(host ? 5f : 1f);
+            if (host) night.StartRun();
+            while (night.CurrentPhase != NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
+            yield return Wait(3f);
+            if (host) foreach (var p in NetworkPlayer.All) p.SetSobrietyRpc(.4f);   // drunk enough for it to be worth a picture
+            yield return Wait(1f);
+            me.Controller.Drunkness.ForceFall(me.transform.forward, true);   // flat on the pavement, both of us
+            yield return Wait(6f);
+            var roll = night.GetComponent<CameraRoll>();
+            Expect(roll.Count >= 1, $"{roll.Count} pictures on this camera");
+            if (host) { yield return Wait(1f); night.ServerSetPhase(NightPhase.Home); }
+        }
+        while (!night.RollReady && Time.realtimeSinceStartup < limit) yield return null;
+        yield return Wait(late ? 1f : 2.5f);
+        int mine = 0, theirs = 0;
+        foreach (var p in night.LastNight) if (p.Info.Client == NetworkManager.ServerClientId) mine++; else theirs++;
+        Expect(night.RollReady && mine > 0 && theirs > 0 && night.Fridge.Count >= 1, $"{mine} of the host's and {theirs} of the guest's arrived, {night.Fridge.Count} on the fridge, sum {Sum()}");
+        if (!late)
+        {
+            Photo other = null;
+            foreach (var p in night.LastNight) if (!night.OnFridge(p) && (other == null || p.Info.Id < other.Info.Id)) other = p;
+            Expect(other != null, "one that isn't up yet");
+            if (!host && other != null) night.PinPhoto(other);
+            for (float t = 0f; t < 6f && other != null && !night.OnFridge(other); t += Time.unscaledDeltaTime) yield return null;
+            yield return Wait(.6f);
+            Expect(other != null && night.OnFridge(other) && night.Fridge.Count == 1, $"the guest's pick is up here too, in place of the best one: {night.Fridge.Count} from tonight");
+        }
+        Debug.Log($"PhotosCheck {role} pass={good}");
+        // Somebody may still be on their way in.
+        yield return Wait(host ? 22f : late ? .5f : 20f);
+        nm.Shutdown();
+        yield return Wait(.6f);
+        Application.Quit(good ? 0 : 1);
+    }
+
+    // Core Mode: what the guest wears on both machines, dares that stay secret until they're done, caps to the right person. About
+    // 25 s. A third one started with -late as well only checks what it can see of the others.
+    IEnumerator CapsCheck(bool host, NetworkManager nm)
+    {
+        float limit = Time.realtimeSinceStartup + 70f;
+        bool late = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-late") >= 0, good = true;
+        string role = host ? "host" : late ? "late" : "guest";
+        void Expect(bool ok, string what) { good &= ok; Debug.Log($"CapsCheck {role} {(ok ? "ok  " : "FAIL")} {what}"); }
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity || NetworkPlayer.All.Count < (late ? 3 : 2)) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        var input = me.GetComponent<PlayerInputReader>();
+        PedestrianNet.Calm = true; TrafficSystem.Harmless = true;
+        input.MoveOverride = Vector2.zero; input.LookDegreesOverride = Vector2.zero;
+        WaitForSecondsRealtime Wait(float s) => new(s);
+        ulong hostId = NetworkManager.ServerClientId;
+        var first = NetworkPlayer.All.Find(p => p.OwnerClientId == hostId);
+        var worn = new Outfit { Feet = Ware.MoonBoots, Back = Ware.KegPack, Hat = Ware.Viking, Face = Ware.EyePatch, Colour = Ware.Gold };
+        if (late)
+        {
+            yield return Wait(2f);
+            var them = NetworkPlayer.All.Find(p => p.Shown.Equals(worn));
+            Expect(them != null && them.GetComponent<GearView>() != null, "somebody here wears the lot");
+            Expect(NetworkPlayer.All.TrueForAll(p => p.IsOwner || p.Challenge.Kind == Dare.None), "I can't read anybody's dare");
+            Expect(me.Challenge.Kind != Dare.None && Purse.Caps == 0, $"mine: {Dares.Text(me.Challenge, night)}");
+            Debug.Log($"CapsCheck {role} pass={good}");
+            yield return Wait(.5f);
+            nm.Shutdown(); yield return Wait(.6f); Application.Quit(good ? 0 : 1);
+            yield break;
+        }
+        var guest = NetworkPlayer.All.Find(p => p.OwnerClientId != hostId);
+        yield return Wait(1.5f);
+        if (host) night.SetCoreMode(true);
+        while ((!night.Core || night.City.Seed != night.Night.Seed) && Time.realtimeSinceStartup < limit) yield return null;
+        if (!host) me.PutOn(worn);
+        yield return Wait(host ? 5f : 1f);
+        Expect(guest.Shown.Equals(worn) && guest.GetComponent<GearView>() != null && !first.Wears(Ware.MoonBoots), "the guest is dressed up here too");
+        var told = new System.Collections.Generic.List<string>();
+        night.DareDone += (id, what) => told.Add($"{(id == hostId ? "host" : "guest")}: {what}");
+        if (host) { night.DareOverride = Dare.Friend; night.StartRun(); }
+        while (night.CurrentPhase != NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
+        yield return Wait(1.5f);
+        Expect(me.Challenge.Kind == Dare.Friend && !me.Challenge.Done && (host || first.Challenge.Kind == Dare.None), $"my dare: {Dares.Text(me.Challenge, night)}; the other one's is none of my business");
+
+        // Somewhere flat, face to face. The guest floors the host, then the other way round.
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(0f, 299.5f, 0f); floor.transform.localScale = new Vector3(60f, 1f, 60f);
+        yield return Wait(.3f);
+        me.Controller.Teleport(new Vector3(0f, 301.03f, host ? 3f : 0f), Quaternion.LookRotation(host ? Vector3.back : Vector3.forward));
+        yield return Wait(host ? 2f : 2.5f);
+        if (!host) { first.BlameRpc(); first.ReceiveHitRpc(Vector3.forward * 14f, true); }
+        yield return Wait(1.5f);
+        Expect(told.Count == 1 && told[0].StartsWith("guest") && Purse.Caps == (host ? 0 : Purse.ForDare), $"{string.Join(", ", told)}; {Purse.Caps} caps here");
+        yield return Wait(4f);
+        if (host) { guest.BlameRpc(); guest.ReceiveHitRpc(Vector3.back * 14f, true); }
+        yield return Wait(host ? 1.5f : 2f);
+        Expect(told.Count == 2 && told[1].StartsWith("host") && Purse.Caps == Purse.ForDare && me.Challenge.Done, $"{string.Join(", ", told)}; {Purse.Caps} caps here");
+
+        // The keg pack, as the host sees it.
+        yield return Wait(host ? 4f : 4.5f);
+        float top = 0f;
+        if (!host) { input.HoldJumpOverride = true; input.JumpOverride = true; yield return Wait(.45f); input.JumpOverride = true; }
+        for (float t = 0f; t < 2.5f; t += Time.unscaledDeltaTime) { top = Mathf.Max(top, guest.transform.position.y - 301f); yield return null; }
+        input.HoldJumpOverride = false;
+        Expect(top > 2.2f, $"the guest took off: {top:0.0} m up");
+        // Home: the haul in caps, to whoever carried it.
+        if (host)
+        {
+            var list = (NetworkList<NightManager.DrinkRecord>)typeof(NightManager).GetField("_drinks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(night);
+            list.Add(new NightManager.DrinkRecord { Client = guest.OwnerClientId, Bar = 0, Reward = 120 });
+            night.ServerPlayerReachedHome(guest.OwnerClientId);
+        }
+        yield return Wait(1f);
+        int haul = night.Earnings(guest.OwnerClientId) / Purse.DollarsPerCap;
+        Expect(haul >= 12 && Purse.Caps == Purse.ForDare + (host ? 0 : haul), $"guest home with ${night.Earnings(guest.OwnerClientId)}: {Purse.Caps} caps here");
+        Debug.Log($"CapsCheck {role} pass={good}");
+        // Somebody may still be on their way in.
+        yield return Wait(host ? 26f : 24f);
+        nm.Shutdown();
+        yield return Wait(.6f);
+        Application.Quit(good ? 0 : 1);
+    }
+
+    // Host alone, about 50 s: a new city every few frames or so, often in the middle of the last one's NavMesh bake.
+    IEnumerator RerollCheck(NetworkManager nm)
+    {
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        var night = NightManager.Instance;
+        yield return new WaitForSecondsRealtime(1f);
+        night.SetCoreMode(true);
+        yield return new WaitForSecondsRealtime(1f);
+        float end = Time.realtimeSinceStartup + 45f;
+        int cities = 0, during = 0;
+        while (Time.realtimeSinceStartup < end)
+        {
+            if (!CityNavMesh.Ready) during++;
+            night.ServerNextCity(); cities++;
+            float wait = Time.realtimeSinceStartup + Random.Range(0f, .22f);
+            do yield return null; while (Time.realtimeSinceStartup < wait);
+        }
+        for (float t = 0f; t < 10f && !CityNavMesh.Ready; t += Time.unscaledDeltaTime) yield return null;
+        Debug.Log($"RerollCheck host pass={CityNavMesh.Ready && during > 3} {cities} cities, {during} of them during a bake");
+        nm.Shutdown();
+        yield return new WaitForSecondsRealtime(.6f);
+        Application.Quit(0);
+    }
+
+    // Core Mode in Brooklyn: the same three cards on both machines, the goose in a guest's arms, and every new tool used by the
+    // guest on the host. About 60 s. None of it may cost the host health.
+    IEnumerator CitiesCheck(bool host, NetworkManager nm)
+    {
+        float limit = Time.realtimeSinceStartup + 100f;
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity || NetworkPlayer.All.Count < 2) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        var input = me.GetComponent<PlayerInputReader>();
+        PedestrianNet.Calm = true;
+        input.MoveOverride = Vector2.zero; input.LookDegreesOverride = Vector2.zero;
+        bool good = true; string role = host ? "host" : "guest";
+        void Expect(bool ok, string what) { good &= ok; Debug.Log($"CitiesCheck {role} {(ok ? "ok  " : "FAIL")} {what}"); }
+        WaitForSecondsRealtime Wait(float s) => new(s);
+        static Vector3 Level(Vector3 v) { v.y = 0f; return v; }
+        void Stand(Vector3 at, Vector3 look) { me.Controller.Teleport(at, Quaternion.LookRotation(Level(look) + Vector3.forward * .001f)); if (me.Controller.CameraRig) me.Controller.CameraRig.Snap(); }
+        yield return Wait(1f);
+        if (me.Controller.CameraRig) me.Controller.CameraRig.FirstPerson = true;
+        if (host)
+        {
+            night.SetCoreMode(true);
+            yield return Wait(.5f);
+            for (int i = 0; i < 3 && night.Night.Twist == Twist.None; i++) night.ServerNextCity();
+            // A stormy Brooklyn, whichever card it was.
+            var v = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(night);
+            var n = v.Value;
+            for (int i = 0; i < night.City.ThemeCount; i++) if (night.City.GetTheme(i).displayName == "Brooklyn") n.Theme = i;
+            n.Twist = Twist.Storm; n.Seed = 4711 + 7919;
+            v.Value = n;
+        }
+        while ((!night.Core || night.Night.Twist != Twist.Storm || night.City.Seed != night.Night.Seed || night.LootSpotsNow.Count == 0) && Time.realtimeSinceStartup < limit) yield return null;
+        var guest = NetworkPlayer.All.Find(p => p.OwnerClientId != NetworkManager.ServerClientId);
+        var first = NetworkPlayer.All.Find(p => p.OwnerClientId == NetworkManager.ServerClientId);
+        IEnumerator Stage(int n) { if (host) guest.Cash = 9000 + n; while (guest.Cash != 9000 + n && Time.realtimeSinceStartup < limit) yield return null; }
+        yield return Wait(host ? 6f : 1f);
+        var o = night.Offers;
+        Expect(o.Count == 3 && Twists.Now == Twist.Storm && night.TonightsTrophy == Trophy.Goose && night.GooseHome != null, $"cards {o.A.Theme}/{o.A.Seed}/{o.A.Twist} {o.B.Theme}/{o.B.Seed}/{o.B.Twist} {o.C.Theme}/{o.C.Seed}/{o.C.Twist}");
+        if (host) night.StartRun();
+        while (night.CurrentPhase != NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
+        yield return Wait(1f);
+
+        // A flat place above town. The goose comes too, and the guest takes it.
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(0f, 299.5f, 0f); floor.transform.localScale = new Vector3(60f, 1f, 60f);
+        yield return Wait(.3f);
+        Stand(new Vector3(0f, 301.03f, host ? 14f : 0f), host ? Vector3.back : Vector3.forward);
+        yield return Wait(1f);
+        var goose = GrabbableProp.All.Find(p => p && p.Kind == PropKind.Goose);
+        Expect(goose != null, "a goose here too");
+        if (goose != null)
+        {
+            if (host) { goose.Body.linearVelocity = Vector3.zero; goose.Body.position = goose.transform.position = new Vector3(0f, 300.05f, 1.3f); }
+            yield return Wait(.3f);
+            if (!host) goose.RequestGrabRpc();
+            for (float t = 0f; t < 5f && goose.HolderId != guest.OwnerClientId; t += Time.unscaledDeltaTime) yield return null;
+            Expect(goose.Taken && goose.HolderId == guest.OwnerClientId && goose.IsOwner == !host, "in the guest's hands");
+            yield return Wait(1f);
+            if (host)
+            {
+                night.ServerTrophyHome(goose);
+            }
+            for (float t = 0f; t < 5f && !night.HouseNow.Has(Trophy.Goose); t += Time.unscaledDeltaTime) yield return null;
+            Expect(night.HouseNow.Has(Trophy.Goose), "and home");
+        }
+
+        // One tool after the other.
+        IEnumerator Press() { input.CoverOverride = true; yield return Wait(.15f); input.CoverOverride = false; yield return Wait(.1f); }
+        int used = 0; guest.FindUsed += _ => used++;
+        float health = first.Health;
+        IEnumerator Ready(int stage, Loot item, float apart, float sobriety)
+        {
+            while ((first.Controller.IsFallen || first.Controller.IsGettingUp) && Time.realtimeSinceStartup < limit) yield return null;
+            if (host) { guest.ServerLoseKit(); guest.ServerTake(item); me.SetSobrietyRpc(sobriety); }
+            Stand(new Vector3(0f, 301.03f, host ? apart : 0f), host ? Vector3.back : Vector3.forward);
+            yield return Wait(2f);   // nobody falls again right after getting up
+            yield return Stage(stage);
+            yield return Wait(.3f);
+            if (!host) yield return Press();
+        }
+        bool down = false;
+        IEnumerator Watch(float seconds) { down = false; for (float t = 0f; t < seconds; t += Time.unscaledDeltaTime) { down |= first.Controller.IsFallen; yield return null; } }
+        yield return Ready(1, Loot.Finger, 1.8f, 1f);
+        yield return Watch(1.8f);
+        float far = Level(first.transform.position - guest.transform.position).magnitude;
+        Expect(used == 1 && down && far > 3f && first.Health >= health, $"slapped: down {down}, {far:0.0} m away, health {first.Health:0}");
+        yield return Ready(2, Loot.Horn, 5f, .05f);
+        yield return Watch(1.5f);
+        Expect(used == 2 && down && first.Health >= health, $"air horn and a wasted friend: down {down}, health {first.Health:0}");
+        yield return Ready(3, Loot.Extinguisher, 3f, 1f);
+        float white = 0f, from = guest.transform.position.z;
+        for (float t = 0f; t < 1.4f; t += Time.unscaledDeltaTime) { white = Mathf.Max(white, me.Blinded); yield return null; }
+        Expect(used == 3 && (host ? white > .9f : white == 0f) && first.Health >= health, $"foam: white {white:0.0} on this screen, used {used}, health {first.Health:0}, the guest slid to {guest.transform.position.z:0.0}");
+
+        // The cab: the host stands in the road, the guest on the pavement asks for it. Ordinary cars do hurt, so not those.
+        TrafficSystem.Harmless = true;
+        var layout = PedestrianSystem.Instance.Layout;
+        Vector3 walk = night.City.MeetingDoor.position + night.City.MeetingDoor.forward * 2f;
+        bool planned = WildCab.Plan(layout, walk, out var drive);
+        Vector3 road = layout.World(drive.AlongZ ? new Vector3(drive.Line, 0f, drive.Target) : new Vector3(drive.Target, 0f, drive.Line));
+        if (host) { guest.ServerLoseKit(); guest.ServerTake(Loot.Whistle); }
+        Stand((host ? road : walk) + Vector3.up * 1.1f, host ? walk - road : road - walk);
+        yield return Wait(1f);
+        yield return Stage(4);
+        yield return Wait(.3f);
+        if (!host) typeof(NetworkPlayer).GetMethod("HailRpc", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(me, new object[] { road });
+        int cabs = 0; down = false; Vector3 at = default;
+        for (float t = 0f; t < 6f; t += Time.unscaledDeltaTime) { cabs = Mathf.Max(cabs, WildCab.Count); down |= first.Controller.IsFallen; yield return null; }
+        Expect(planned && used == 4 && cabs == 1 && down && first.Health >= health, $"one cab on this screen, host down {down}, health {first.Health:0}");
+        Debug.Log($"CitiesCheck {role} pass={good}");
+        yield return Wait(host ? 3f : .5f);
+        nm.Shutdown();
+        yield return Wait(.6f);
+        Application.Quit(good ? 0 : 1);
+    }
+
+    // Core Mode in The Village: the statue as two machines see it, and what the finds do to a friend. About 50 s.
+    // The host leads through the stages with the guest's cash, which is replicated anyway.
+    IEnumerator StatueCheck(bool host, NetworkManager nm)
+    {
+        float limit = Time.realtimeSinceStartup + 100f;
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity || NetworkPlayer.All.Count < 2) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        var input = me.GetComponent<PlayerInputReader>();
+        PedestrianNet.Calm = true;
+        input.MoveOverride = Vector2.zero; input.LookDegreesOverride = Vector2.zero;
+        bool good = true; string role = host ? "host" : "guest";
+        void Expect(bool ok, string what) { good &= ok; Debug.Log($"StatueCheck {role} {(ok ? "ok  " : "FAIL")} {what}"); }
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        NetworkVariable<T> Var<T>(string field) => (NetworkVariable<T>)typeof(NightManager).GetField(field, Hidden).GetValue(night);
+        static Vector3 Level(Vector3 v) { v.y = 0f; return v; }
+        void Stand(Vector3 at, Vector3 look) { me.Controller.Teleport(at, Quaternion.LookRotation(Level(look) + Vector3.forward * .001f)); if (me.Controller.CameraRig) me.Controller.CameraRig.Snap(); }
+        WaitForSecondsRealtime Wait(float s) => new(s);
+        yield return Wait(1f);
+        if (me.Controller.CameraRig) me.Controller.CameraRig.FirstPerson = true;
+        me.NoBlinking = true;
+        if (host)
+        {
+            night.SetCoreMode(true);
+            yield return Wait(.5f);
+            var n = night.Night;
+            for (int i = 0; i < night.City.ThemeCount; i++) if (LootTable.IsVillage(night.City.GetTheme(i))) n.Theme = i;
+            n.Seed++;
+            Var<NightManager.NightInfo>("_night").Value = n;
+        }
+        while ((!night.Core || !LootTable.IsVillage(night.Theme) || night.City.Seed != night.Night.Seed || night.HunterBody == null || night.LootSpotsNow.Count == 0) && Time.realtimeSinceStartup < limit) yield return null;
+        var guest = NetworkPlayer.All.Find(p => p.OwnerClientId != NetworkManager.ServerClientId);
+        var first = NetworkPlayer.All.Find(p => p.OwnerClientId == NetworkManager.ServerClientId);
+        IEnumerator Stage(int n) { if (host) guest.Cash = 9000 + n; while (guest.Cash != 9000 + n && Time.realtimeSinceStartup < limit) yield return null; }
+        yield return Wait(host ? 6f : 1f);   // the guest may still be building the city
+        var hunter = night.Hunter;
+        Expect(hunter.Mode == HunterMode.Plinth && (night.HunterBody.Position - hunter.Position).magnitude < .01f && night.LootSpotsNow.Count >= 6, $"statue on its plinth, {night.LootSpotsNow.Count} places to search");
+        if (host) { night.HunterWakesOverride = 9999f; night.StartRun(); }
+        while (night.CurrentPhase != NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
+        yield return Wait(.8f);
+
+        // The host picks a straight line. The statue at the far end, both players at the near one, the host with a stone head on.
+        Vector3 a = default, b = default;
+        if (host)
+        {
+            bool lane = false;
+            for (float r = 0f; r < 40f && !lane; r += 2.5f)
+                for (int i = 0; i < 144 && !lane; i++)
+                    lane = CityNavMesh.Sample(night.City.MeetingDoor.position + Quaternion.Euler(0f, i / 12 * 30f, 0f) * Vector3.forward * r, 1f, out a) &&
+                        CityNavMesh.Sample(a + Quaternion.Euler(0f, i % 12 * 30f, 0f) * Vector3.forward * 14f, .5f, out b) &&
+                        !UnityEngine.AI.NavMesh.Raycast(a, b, out _, UnityEngine.AI.NavMesh.AllAreas) && NetworkPlayer.Clear(a + Vector3.up * 1.6f, b + Vector3.up * 1.6f);
+            Expect(lane, "a clear 14 m");
+            me.ServerTake(Loot.StatueHead);
+            Stand(a + Vector3.up * 1.05f - (b - a).normalized * 1.2f, a - b);
+            night.HunterWatchedOverride = true;
+            var s = night.Hunter; s.Mode = HunterMode.Loose; s.Position = b; Var<NightManager.HunterState>("_hunter").Value = s;
+            yield return Wait(1f);
+        }
+        yield return Stage(1);
+        if (!host) Stand(first.transform.position + Level(night.Hunter.Position - first.transform.position).normalized * 1.2f, night.Hunter.Position - first.transform.position);
+        yield return Wait(1.2f);
+        if (host) night.HunterWatchedOverride = null;
+        yield return Wait(.3f);
+        Vector3 was = night.Hunter.Position;
+        yield return Wait(1.5f);
+        Expect(guest.SeesHunter && first.Disguised && (night.Hunter.Position - was).magnitude < .05f, $"the guest watches it: moved {(night.Hunter.Position - was).magnitude:0.00} m");
+        yield return Stage(2);
+        was = night.Hunter.Position;
+        if (!host) Stand(me.transform.position, me.transform.position - night.Hunter.Position);
+        yield return Wait(1.8f);
+        Expect((night.Hunter.Position - was).magnitude > 2f && (night.HunterBody.Position - night.Hunter.Position).magnitude < .6f, $"back turned: it came {(night.Hunter.Position - was).magnitude:0.0} m");
+        while (!guest.KnockedOut && Time.realtimeSinceStartup < limit) yield return null;
+        if (host) night.HunterWatchedOverride = false;   // the host may end up looking at it, which would stop it
+        yield return Wait(.4f);
+        Expect(night.Hunter.Mode == HunterMode.Dragging && !first.KnockedOut, "it took the guest, not the one with the stone head");
+        Vector3 fell = guest.transform.position;
+        yield return Wait(6f);
+        var hips = guest.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Hips).position;
+        Expect(Level(guest.transform.position - fell).magnitude > 3f && Level(hips - guest.transform.position).magnitude < 1.5f, $"dragged {Level(guest.transform.position - fell).magnitude:0.0} m, body {Level(hips - guest.transform.position).magnitude:0.0} m from the player on this screen");
+        yield return Stage(3);
+        if (host)
+        {
+            night.HearNoise(me.transform.position);
+            night.FlashHunter(night.Hunter.Position + Vector3.up * 1.5f - Vector3.forward * .2f, Vector3.forward);
+            Expect(night.Hunter.Mode == HunterMode.Resting, "a flash makes it let go");
+            night.HunterWatchedOverride = true;
+            me.ServerWear(Loot.None);
+            me.ServerTake(Loot.Leash);
+        }
+        while ((guest.KnockedOut || guest.Controller.IsFallen || guest.Controller.IsGettingUp) && Time.realtimeSinceStartup < limit) yield return null;
+        yield return Wait(.8f);
+
+        // On the pad: a leash, a flash, a dropped thing.
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floor.transform.position = new Vector3(0f, 299.5f, 0f); floor.transform.localScale = new Vector3(60f, 1f, 60f);
+        yield return Wait(.3f);
+        Stand(new Vector3(0f, 301.03f, host ? 0f : 3.6f), host ? Vector3.forward : Vector3.back);
+        yield return Wait(1.2f);
+        float Apart() => Level(first.transform.position - guest.transform.position).magnitude;
+        IEnumerator Press() { input.CoverOverride = true; yield return Wait(.15f); input.CoverOverride = false; yield return Wait(.1f); }
+        if (host) yield return Press(); else yield return Wait(.25f);
+        yield return Wait(.6f);
+        Expect(first.Leashed == guest, "the host has the guest on the leash");
+        float from = Apart();
+        yield return Stage(4);
+        if (host) yield return Press();
+        yield return Wait(1.6f);
+        Expect(Apart() < from - 1f, $"yanked from {from:0.0} to {Apart():0.0} m");
+        yield return Stage(5);
+        if (host) { me.ServerLoseKit(); guest.ServerTake(Loot.Camera); }
+        while ((guest.Controller.IsFallen || guest.Controller.IsGettingUp) && Time.realtimeSinceStartup < limit) yield return null;
+        Stand(new Vector3(0f, 301.03f, host ? 0f : 5f), host ? Vector3.forward : Vector3.back);
+        yield return Wait(1f);
+        int flashes = 0; float white = 0f;
+        guest.Flashed += () => flashes++;
+        if (!host) yield return Press();
+        for (float t = 0f; t < 1.2f; t += Time.unscaledDeltaTime) { white = Mathf.Max(white, me.Blinded); yield return null; }
+        Expect(flashes == 1 && (host ? white > .9f : white == 0f), $"one flash, white {white:0.0} on this screen");
+        yield return Stage(6);
+        int things = night.LootSpotsNow.Count;
+        yield return Wait(.5f);
+        if (!host) { me.TakeDamage(60f); me.TakeDamage(60f); }
+        while (!guest.KnockedOut && Time.realtimeSinceStartup < limit) yield return null;
+        yield return Wait(.6f);
+        Expect(guest.Kit.Hand == Loot.None && night.LootSpotsNow.Count == things + 1 && night.LootSpotsNow[things].Item == Loot.Camera, "knocked out, the camera lies there");
+        if (host)
+        {
+            Stand(night.LootSpotsNow[things].Position + new Vector3(0f, 1.03f, -1f), Vector3.forward);
+            yield return Wait(.4f);
+            night.RequestSearch(things);
+        }
+        yield return Wait(1.2f);
+        Expect(first.Kit.Hand == Loot.Camera && night.LootSpotsNow[things].Used, "and the host has it now");
+        Debug.Log($"StatueCheck {role} pass={good}");
+        yield return Wait(host ? 3f : .5f);
+        nm.Shutdown();
+        yield return Wait(.6f);
+        Application.Quit(good ? 0 : 1);
+    }
+
+    // Core Mode in The Village: skin suits as two machines see them. Together, apart, together again, caught, carried, pulled free. About 50 s.
+    // The host leads through the stages with the guest's cash, which is replicated anyway.
+    IEnumerator SkinsCheck(bool host, NetworkManager nm)
+    {
+        float limit = Time.realtimeSinceStartup + 110f;
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity || NetworkPlayer.All.Count < 2) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        var input = me.GetComponent<PlayerInputReader>();
+        PedestrianNet.Calm = true;
+        input.MoveOverride = Vector2.zero; input.LookDegreesOverride = Vector2.zero;
+        bool good = true; string role = host ? "host" : "guest";
+        void Expect(bool ok, string what) { good &= ok; Debug.Log($"SkinsCheck {role} {(ok ? "ok  " : "FAIL")} {what}"); }
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        NetworkVariable<T> Var<T>(string field) => (NetworkVariable<T>)typeof(NightManager).GetField(field, Hidden).GetValue(night);
+        static Vector3 Level(Vector3 v) { v.y = 0f; return v; }
+        void Stand(Vector3 ground, Vector3 look) { me.Controller.Teleport(ground + Vector3.up * 1.05f, Quaternion.LookRotation(Level(look) + Vector3.forward * .001f)); if (me.Controller.CameraRig) me.Controller.CameraRig.Snap(); }
+        WaitForSecondsRealtime Wait(float s) => new(s);
+        IEnumerator Until(System.Func<bool> done, float most) { float end = Mathf.Min(limit, Time.realtimeSinceStartup + most); while (!done() && Time.realtimeSinceStartup < end) yield return null; }
+        yield return Wait(1f);
+        if (host)
+        {
+            night.SetCoreMode(true);
+            yield return Wait(.5f);
+            var n = night.Night;
+            for (int i = 0; i < night.City.ThemeCount; i++) if (LootTable.IsVillage(night.City.GetTheme(i))) n.Theme = i;
+            n.Seed++;
+            Var<NightManager.NightInfo>("_night").Value = n;
+        }
+        yield return Until(() => night.Core && LootTable.IsVillage(night.Theme) && night.City.Seed == night.Night.Seed && night.SkinsNow.Count == 3 && night.SkinBody(2) != null, 60f);
+        var guest = NetworkPlayer.All.Find(p => p.OwnerClientId != NetworkManager.ServerClientId);
+        var first = NetworkPlayer.All.Find(p => p.OwnerClientId == NetworkManager.ServerClientId);
+        IEnumerator Stage(int n) { if (host) guest.Cash = 9000 + n; while (guest.Cash != 9000 + n && Time.realtimeSinceStartup < limit) yield return null; }
+        yield return Wait(host ? 6f : 1f);   // the guest may still be building the city
+        var skins = night.SkinsNow;
+        NightManager.SkinState Skin() => skins[0];
+        bool same = skins.Count == 3;
+        for (int i = 0; same && i < 3; i++) same &= skins[i].Mode == SkinMode.Wearing && PedestrianSystem.Instance.Find(skins[i].Ped) != null && night.SkinBody(i) != null;
+        Expect(same, $"three walkers wear a skin, and they are in this machine's crowd too ({(skins.Count == 3 ? $"{skins[0].Ped}, {skins[1].Ped}, {skins[2].Ped}" : skins.Count.ToString())})");
+        if (host) { night.HunterWakesOverride = 9999f; night.SkinGraceOverride = 9999f; night.StartRun(); }
+        yield return Until(() => night.CurrentPhase == NightPhase.Run, 10f);
+        yield return Wait(.8f);
+
+        // The host picks a straight line: the alien at one end, the two of us together 20 m along it.
+        Vector3 a = default, b = default;
+        if (host)
+        {
+            bool lane = false;
+            for (float r = 0f; r < 40f && !lane; r += 2.5f)
+                for (int i = 0; i < 144 && !lane; i++)
+                    lane = CityNavMesh.Sample(night.City.MeetingDoor.position + Quaternion.Euler(0f, i / 12 * 30f, 0f) * Vector3.forward * r, 1f, out a) &&
+                        CityNavMesh.Sample(a + Quaternion.Euler(0f, i % 12 * 30f, 0f) * Vector3.forward * 22f, .5f, out b) &&
+                        !UnityEngine.AI.NavMesh.Raycast(a, b, out _, UnityEngine.AI.NavMesh.AllAreas) && NetworkPlayer.Clear(a + Vector3.up * 1.6f, b + Vector3.up * 1.6f);
+            Expect(lane, "a clear 22 m");
+            Stand(a + (b - a).normalized * 20f, a - b);
+            yield return Wait(.3f);
+        }
+        yield return Stage(1);
+        if (!host) Stand(first.transform.position - Vector3.up * 1.05f + Vector3.Cross(Vector3.up, first.transform.forward) * 1.5f, first.transform.forward);
+        yield return Wait(1f);
+        if (host) night.SkinPut(0, a);
+        yield return Until(() => Skin().Mode == SkinMode.Loose && night.SkinBody(0).Body != null, 5f);
+        yield return Wait(3f);
+        var view = night.SkinBody(0);
+        Expect(Skin().Mode == SkinMode.Loose && !night.Alone(first) && !night.Alone(guest), "side by side: it leaves us be");
+        Expect(view.Body != null && Level(view.Position - Skin().Position).magnitude < 1f && PedestrianSystem.Instance.Find(Skin().Ped) == null,
+            $"the alien stands where the host says on this screen ({Level(view.Position - Skin().Position).magnitude:0.0} m off), its walker is gone from the crowd");
+        Vector3 lair = Skin().Position, along = Level(first.transform.position - lair).normalized;
+
+        // The guest wanders off toward it: more than twelve metres from the host.
+        yield return Stage(2);
+        if (!host) Stand(lair + along * 7f, -along);
+        yield return Until(() => Skin().Mode == SkinMode.Hunting, 4f);
+        Expect(Skin().Mode == SkinMode.Hunting && Skin().Prey == guest.OwnerClientId + 1, $"the guest walks off alone: it goes for the guest ({Skin().Mode}, prey {Skin().Prey})");
+        yield return Stage(3);
+        if (!host) Stand(first.transform.position - Vector3.up * 1.05f + Vector3.Cross(Vector3.up, first.transform.forward) * 1.5f, first.transform.forward);
+        yield return Until(() => Skin().Mode == SkinMode.Loose, 4f);
+        Expect(Skin().Mode == SkinMode.Loose, "back with the host: it stops");
+
+        // Off again, and this time it gets there.
+        yield return Stage(4);
+        if (host) night.SkinPut(0, lair);
+        yield return Wait(.4f);
+        if (!host) Stand(lair + along * 3f, -along);
+        yield return Until(() => guest.KnockedOut, 12f);
+        yield return Wait(.3f);
+        Expect(guest.KnockedOut && !first.KnockedOut && Skin().Mode == SkinMode.Carrying && Skin().Prey == guest.OwnerClientId + 1, "caught: the guest is out and it has them");
+        Vector3 fell = guest.transform.position;
+        yield return Wait(4f);
+        var hips = guest.GetComponentInChildren<Animator>().GetBoneTransform(HumanBodyBones.Hips).position;
+        Vector3 claw = night.MonsterHand(guest) ?? Vector3.zero;
+        Expect(night.Taken(guest) && Level(guest.transform.position - fell).magnitude > 2f && (hips - claw).magnitude < 2f,
+            $"carried {Level(guest.transform.position - fell).magnitude:0.0} m, the body {(hips - claw).magnitude:0.0} m from the claw on this screen");
+
+        // The host comes and takes hold of the guest.
+        yield return Stage(5);
+        if (host)
+        {
+            for (int tries = 0; tries < 4 && !me.Dragging; tries++)
+            {
+                Stand(guest.transform.position - Vector3.up * 1.05f + Vector3.Cross(Vector3.up, along) * 1.1f, guest.transform.position - me.transform.position);
+                yield return Wait(.2f);
+                input.GrabOverride = true;
+                yield return Until(() => me.Dragging, 1.5f);
+                if (!me.Dragging) { input.GrabOverride = false; yield return Wait(.2f); }
+            }
+        }
+        yield return Until(() => Skin().Mode == SkinMode.Cowed, 12f);
+        Expect(Skin().Mode == SkinMode.Cowed && !night.Taken(guest), "a friend takes hold of you: it lets go and cowers");
+        yield return Wait(1.5f);
+        Expect(view.Body.Height < 2.4f, $"it is down to {view.Body.Height:0.0} m on this screen");
+        if (host) input.GrabOverride = false;
+        yield return Until(() => !guest.KnockedOut && !guest.Controller.IsFallen && !guest.Controller.IsGettingUp, 20f);
+        Expect(!guest.KnockedOut, "the guest is up again");
+        yield return Stage(6);
+        Debug.Log($"SkinsCheck {role} pass={good}");
+        yield return Wait(.6f);
+        Application.Quit(good ? 0 : 1);
+    }
+
     IEnumerator Run(bool host)
     {
         Application.runInBackground = true;
@@ -1084,6 +1626,36 @@ public class FourPlayerCheck : MonoBehaviour
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-bars")>=0)
         {
             yield return BarsCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-photos")>=0)
+        {
+            yield return PhotosCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-reroll")>=0)
+        {
+            yield return RerollCheck(nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-caps")>=0)
+        {
+            yield return CapsCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-cities")>=0)
+        {
+            yield return CitiesCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-skins")>=0)
+        {
+            yield return SkinsCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-statue")>=0)
+        {
+            yield return StatueCheck(host,nm);
             yield break;
         }
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-house")>=0)

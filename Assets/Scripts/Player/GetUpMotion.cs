@@ -330,6 +330,7 @@ public class GetUpMotion
             float up = _ankle * Mathf.Cos(heel * Mathf.Deg2Rad) + _ball * Mathf.Sin(heel * Mathf.Deg2Rad);
             Vector3 step = Vector3.up * (0.25f * Mathf.Min(0.3f, Vector3.ProjectOnPlane(to - (origin + frame * at), Vector3.up).magnitude) * Mathf.Sin(end * Mathf.PI));
             Reach(leg, World(at, up) + step, pole, to, start, end);
+            KneeOffFloor(leg, start);
             Quaternion turn = frame * Quaternion.Euler(heel, side * 9f, 0f), bent = frame * Quaternion.Euler(heel * 0.25f, side * 9f, 0f);
             leg.end.t.rotation = Quaternion.Slerp(Quaternion.Slerp(leg.end.captured, turn * leg.end.rest, start), leg.end.to, end);
             if (toes != null) toes.t.rotation = Quaternion.Slerp(Quaternion.Slerp(toes.captured, bent * toes.rest, start), toes.to, end);
@@ -371,6 +372,27 @@ public class GetUpMotion
         Vector3 hinge = Vector3.Cross(bend, way), lower = way * d - joint;
         Put(m.upper, Quaternion.LookRotation(joint, Vector3.Cross(joint, hinge)) * Quaternion.Inverse(m.restUpper) * m.upper.rest, start, end);
         Put(m.lower, Quaternion.LookRotation(lower, Vector3.Cross(lower, hinge)) * Quaternion.Inverse(m.restLower) * m.lower.rest, start, end);
+    }
+
+    // Between the pose somebody lies in and the first key a knee can swing through the floor, more so on long legs.
+    // Near the ground the knee is slowed down instead of stopped (so nothing kinks), the thigh lifts by that much and
+    // the shin is aimed back at where the ankle was. Eased in with the pose: a body lying with a knee in the ground doesn't jump.
+    void KneeOffFloor(Limb leg, float start)
+    {
+        const float sink = 0.02f, band = 0.07f;
+        Vector3 hip = leg.upper.t.position, knee = leg.lower.t.position, ankle = leg.end.t.position;
+        float low = Ground(knee, _ground, 0.6f) - sink;
+        if (knee.y >= low + band) return;
+        Vector3 thigh = knee - hip;
+        float length = thigh.magnitude;
+        if (length < 1e-4f) return;
+        float height = low + band * Mathf.Exp((knee.y - low) / band - 1f);
+        float now = Mathf.Acos(Mathf.Clamp(thigh.y / length, -1f, 1f)), want = Mathf.Acos(Mathf.Clamp((height - hip.y) / length, -1f, 1f));
+        Vector3 axis = Vector3.Cross(thigh, Vector3.up);
+        if (now <= want || axis.sqrMagnitude < 1e-8f) return;
+        leg.upper.t.rotation = Quaternion.AngleAxis((now - want) * Mathf.Rad2Deg * Mathf.SmoothStep(0f, 1f, start), axis.normalized) * leg.upper.t.rotation;
+        knee = leg.lower.t.position;
+        leg.lower.t.rotation = Quaternion.FromToRotation(leg.end.t.position - knee, ankle - knee) * leg.lower.t.rotation;
     }
 
     // The solid ground under a point (never a person or a loose prop), or the fallback if there's a drop or a wall there.

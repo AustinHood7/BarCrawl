@@ -47,21 +47,21 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
     static readonly string[] Frames = { "None", "Wire rounds", "Shades", "Thick frames", "Aviators" };
     static readonly string[] Shirts = { "Original", "Bar league", "Flannel" };
     static readonly string[] Collars = { "Original", "Bandana", "Gold chain" };
-    static readonly string[] HairTones = { "Original", "Espresso", "Honey", "Copper", "Silver", "Plum" };
-    static readonly string[] Dyes = { "Original", "Oxblood", "Teal", "Mustard", "Slate", "Moss", "Plum", "Black" };
+    internal static readonly string[] HairTones = { "Original", "Espresso", "Honey", "Copper", "Silver", "Plum" };
+    internal static readonly string[] Dyes = { "Original", "Oxblood", "Teal", "Mustard", "Slate", "Moss", "Plum", "Black" };
     static readonly string[] Eyes = { "Original", "Blue", "Green", "Amber", "Grey" };
     static readonly string[] HatDyes = { "Original", "Oxblood", "Teal", "Mustard", "Navy", "Moss", "Pink", "Charcoal", "Cream" };
-    static readonly string[] Tones = { "Original", "Pale", "Fair", "Tan", "Olive", "Brown", "Deep" };
+    internal static readonly string[] Tones = { "Original", "Pale", "Fair", "Tan", "Olive", "Brown", "Deep" };
     static Color Hex(int v) => new Color32((byte)(v>>16),(byte)(v>>8),(byte)v,255);
-    static readonly Color[] HairColors = { Color.clear, Hex(0x4c302b), Hex(0xe7ae64), Hex(0xb84c2a), Hex(0xa8a9ac), Hex(0x824361) };
-    static readonly Color[] DyeColors = { Color.clear, Hex(0xb13e46), Hex(0x278581), Hex(0xdf952c), Hex(0x4c6590), Hex(0x748450), Hex(0x945179), Hex(0x383341) };
+    internal static readonly Color[] HairColors = { Color.clear, Hex(0x4c302b), Hex(0xe7ae64), Hex(0xb84c2a), Hex(0xa8a9ac), Hex(0x824361) };
+    internal static readonly Color[] DyeColors = { Color.clear, Hex(0xb13e46), Hex(0x278581), Hex(0xdf952c), Hex(0x4c6590), Hex(0x748450), Hex(0x945179), Hex(0x383341) };
     static readonly Color[] EyeColors = { Color.clear, Hex(0x57b5d7), Hex(0x6ab187), Hex(0xe79638), Hex(0xbabed1) };
 
     static readonly Color[] HatColors = { Color.clear, Hex(0x9a2f36), Hex(0x2a8580), Hex(0xd59a2f), Hex(0x34456f), Hex(0x64733f), Hex(0xd8688f), Hex(0x3a363f), Hex(0xd9c6a0) };
     // What each hat is made of until somebody dyes it.
     static readonly Color[] HatCloth = { Color.clear, Hex(0xa2343a), Hex(0x4a6650), Hex(0x2f5673), Hex(0xa8323c), Hex(0x8d6238), Hex(0xef6a1e) };
     // Linear skin colours; the painted shading of each face is kept.
-    static readonly Vector3[] Complexion = { Vector3.zero, new(.86f,.47f,.36f), new(.82f,.38f,.25f), new(.62f,.27f,.15f), new(.50f,.23f,.115f), new(.33f,.130f,.066f), new(.17f,.066f,.038f) };
+    internal static readonly Vector3[] Complexion = { Vector3.zero, new(.86f,.47f,.36f), new(.82f,.38f,.25f), new(.62f,.27f,.15f), new(.50f,.23f,.115f), new(.33f,.130f,.066f), new(.17f,.066f,.038f) };
     /// <summary>Is the hairstyle hidden under a hat?</summary>
     public static bool HatOn(PlayerAppearance a) => a.hat % Hats.Length != 0;
 
@@ -142,6 +142,8 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
     /// <summary>One stranger, the same on every machine. Mostly their own clothes, recoloured, with a few swaps that suit them.</summary>
     public static void DressCrowd(Animator anim, int seed)
     {
+        // A body in its own clothes only changes colour.
+        if (anim && anim.TryGetComponent(out FixedOutfit own)) { own.DressCrowd(seed); return; }
         var outfit = Attach(anim);
         if (!outfit) return;
         var rng = new System.Random(seed ^ 0x3d2716);
@@ -233,6 +235,12 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
             layer.SetBlendShapeWeight(i,choice%(options+1) == i+1 ? 100f : 0f);
     }
 
+    /// <summary>Everything they have on in one bought colour (null = their own), and whether it shines. Counts from the next Apply.</summary>
+    public Color? Dye;
+    public bool Gilded;
+    /// <summary>Something else is on their feet.</summary>
+    public bool Shod { set => feet.gameObject.SetActive(!value); }
+
     public void Apply(PlayerAppearance a)
     {
         if (!a.valid) return;
@@ -295,6 +303,7 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
             block.SetColor("_HairTint",hairDye);
             block.SetColor("_ShirtTint",shirtDye);
             block.SetColor("_PantsTint",pantsDye);
+            block.SetFloat("_Gilded",Gilded && !flesh ? 1 : 0);
             block.SetVector("_SkinBalance",Balance(source));
             Vector4 mix=tone; mix.w=flesh ? 1 : 0;
             block.SetVector("_SkinTone",mix);
@@ -309,8 +318,8 @@ public sealed class PaintedOutfit : MonoBehaviour, IAppearanceTarget
         Paint(skin,model,none,none,tint,true);
         Paint(lids,model,none,none,tint,true);
         block.SetVector("_Groom",Vector4.zero);
-        Paint(shirt,upper,DyeColors[a.topColor % DyeColors.Length],none,none,false);
-        Paint(legs,lower,none,DyeColors[a.bottomColor % DyeColors.Length],none,false);
+        Paint(shirt,upper,Dye ?? DyeColors[a.topColor % DyeColors.Length],none,none,false);
+        Paint(legs,lower,none,Dye ?? DyeColors[a.bottomColor % DyeColors.Length],none,false);
         Color strands=tint;
         // Modelled locks read the colour even when the painted hair keeps its own.
         if (tint.a==0) { strands=textiles[donor].originalHair; strands.a=0; }

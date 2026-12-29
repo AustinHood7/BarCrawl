@@ -52,7 +52,7 @@ public sealed class CrowdLife : MonoBehaviour
     }
 
     /// <summary>A chosen way of standing, if this body can do it.</summary>
-    public void Force(Stance stance) => _stance = stance == Stance.Hip && _outfit && _outfit.Stout ? Stance.Pocket : stance;
+    public void Force(Stance stance) => _stance = stance == Stance.Hip && (_outfit ? _outfit.Stout : GetComponent<FixedOutfit>()) ? Stance.Pocket : stance;
 
     void Awake()
     {
@@ -245,8 +245,7 @@ public sealed class CrowdLife : MonoBehaviour
         {
             _case = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "CrowdPhone" };
             _case.SetColor("_BaseColor", new Color(.05f, .05f, .06f));
-            _glow = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { name = "CrowdPhoneScreen" };
-            _glow.SetColor("_BaseColor", new Color(.75f, .9f, 1.4f));
+            _glow = FlatLook.Make("CrowdPhoneScreen", new Color(.75f, .9f, 1.4f));
         }
         GameObject Part(PrimitiveType type, Transform parent, Vector3 at, Vector3 size, Material m)
         {

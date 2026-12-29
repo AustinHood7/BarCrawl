@@ -56,7 +56,7 @@ static class CrowdLifeTest
         cam.transform.SetPositionAndRotation(new Vector3(0, .98f, 8f), Quaternion.Euler(3f, 180f, 0f));
         cam.transform.position += Vector3.up * .42f;
 
-        string[] models = { "Denim", "Bomber", "Regular", "Denim", "Bomber", "Regular", "Denim", "Bomber" };
+        string[] models = { "Jock", "Curls", "Varsity", "Regular", "Jock", "Curls", "Varsity", "Regular" };
         var stances = new[] { CrowdLife.Stance.Loose, CrowdLife.Stance.Loose, CrowdLife.Stance.Hip, CrowdLife.Stance.Hip, CrowdLife.Stance.Pocket, CrowdLife.Stance.Pocket, CrowdLife.Stance.Phone, CrowdLife.Stance.Phone };
         for (int i = 0; i < 8; i++)
         {
@@ -91,7 +91,7 @@ static class CrowdLifeTest
         if (t > 2.2f + shot * 1.7f && shot < 6)
         {
             // Two of the shots catch everybody with their eyes shut.
-            foreach (var (_, anim, _) in people) if (shot == 5) anim.GetComponent<PaintedOutfit>().Lids(0);
+            foreach (var (_, anim, _) in people) if (shot == 5 && anim.TryGetComponent(out PaintedOutfit lids)) lids.Lids(0);   // painted eyes stay open
             Shoot($"Logs/life_{shot}.png", 2400, 560); shot++;
             if (shot == 6)
             {

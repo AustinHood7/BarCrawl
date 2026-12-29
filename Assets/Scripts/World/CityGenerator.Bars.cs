@@ -302,6 +302,15 @@ public partial class CityGenerator
             spot.type = LightType.Point; spot.color = new Color(1f, .82f, .56f); spot.intensity = 5f; spot.range = 3f; spot.shadows = LightShadows.None;
         }
 
+        if (CoreMode.On)
+            foreach (var (side, z) in new[] { (-1, -.62f), (1, -.62f), (-1, -1.4f), (1, -1.4f), (-1, -2.3f), (1, -2.3f), (-1, -3.2f), (1, -3.2f) })
+            {
+                var stand = new GameObject("TrophyFloor").transform;
+                stand.SetParent(row, false);
+                stand.SetLocalPositionAndRotation(new Vector3(cx + side * (half - skin - .32f), y, z), Quaternion.Euler(0f, side > 0 ? -90f : 90f, 0f));
+                venue.TrophyFloor.Add(stand);
+            }
+
         // Walls: whatever fits between the tall pieces.
         float[] hang = { -.75f, -.75f };
         turnTo = r.Next(2);
@@ -338,7 +347,7 @@ public partial class CityGenerator
     /// <summary>The same colour, a little lighter or darker: two bars of a kind never match exactly.</summary>
     static Color Tone(Color c, System.Random r) { float k = .84f + .32f * (float)r.NextDouble(); return new Color(c.r * k, c.g * k, c.b * k); }
 
-    static readonly string[] Keepers = { "NPC/Regular", "NPC/Denim", "NPC/Bomber" };
+    static readonly string[] Keepers = { "NPC/Regular", "NPC/Jock", "NPC/Curls", "NPC/Varsity" };
 
     void BarKeeper(Transform row, Vector3 pos, Quaternion rot, Transform order, BarVenue venue, int seed)
     {

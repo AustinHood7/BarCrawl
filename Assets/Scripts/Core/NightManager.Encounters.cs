@@ -109,7 +109,7 @@ public partial class NightManager
         if (IsServer && !_planned && CityNavMesh.Ready && city.MeetingDoor)
         {
             _planned=true;
-            var sites=EncounterRoutes.Plan(city,crowd.Layout,Night.Quota,out RouteCount,out RoutesCovered,out RouteStops,_reserves);
+            var sites=EncounterRoutes.Plan(city,crowd.Layout,Core ? 3 : Night.Quota,out RouteCount,out RoutesCovered,out RouteStops,_reserves);
             for (int i=0;i<sites.Count;i++)
             {
                 var site=sites[i];
@@ -156,7 +156,9 @@ public partial class NightManager
             if (!IsServer || s.Used || s.Kind!=StreetKind.Rivals || !PedestrianNet.Instance) continue;
             foreach (var p in NetworkPlayer.All)
             {
-                if (!CanReachStop(p,s,s.AggroRange)) continue;
+                // A dog nobody minds, a taxi sign everybody sees.
+                var hat=p.Kit.Hat;
+                if (hat==Loot.DogHead || !CanReachStop(p,s,s.AggroRange*(hat==Loot.TaxiSign ? 1.8f : 1f)*(p.Wears(Ware.Slippers) ? WareTable.SlipperNotice : 1f))) continue;
                 bool started=false;
                 for (int k=0;k<s.CrewSize;k++)
                 {

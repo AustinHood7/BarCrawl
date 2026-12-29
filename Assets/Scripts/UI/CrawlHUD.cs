@@ -49,6 +49,14 @@ public class CrawlHUD : MonoBehaviour
     // Wardrobe (local): change your look in the briefing or on the results screen.
     WardrobeView _wardrobe;
     bool _wardrobeOpen;
+    // The morning after (Core Mode): last night's photos, once, before you can do anything else.
+    PhotoView _photos;
+    bool _photosDue;
+    float _photosUntil;
+    bool PhotosOpen => _photos != null && _photos.Open;
+    // The machine in the house (Core Mode): bottle caps, all on this side of the screen.
+    ShopView _shop;
+    bool _shopOpen;
     ThirdPersonCamera _camera;
     NightPhase? _lastPhase;
     static CrawlHUD _instance;
@@ -61,7 +69,7 @@ public class CrawlHUD : MonoBehaviour
     void OnEnable()
     {
         _night = GetComponent<NightManager>();
-        if (_night != null) { _night.Purchased += OnPurchased; _night.PurchaseRejected += OnRejected; _night.StreetResult += Toast; _night.GoodSold += OnGoodSold; _night.HouseNews += OnHouseNews; }
+        if (_night != null) { _night.Purchased += OnPurchased; _night.PurchaseRejected += OnRejected; _night.StreetResult += Toast; _night.GoodSold += OnGoodSold; _night.HouseNews += OnHouseNews; _night.Found += OnFound; _night.HunterGone += OnHunterGone; _night.SkinTurned += OnSkinTurned; _night.DareDone += OnDareDone; }
         if (_view == null)
         {
             _view = HudView.Create();
@@ -93,6 +101,19 @@ public class CrawlHUD : MonoBehaviour
             _wardrobe.DoneClicked += () => _wardrobeOpen = false;
         }
         _wardrobe.gameObject.SetActive(true);
+        if (_photos == null)
+        {
+            _photos = PhotoView.Create();
+            _photos.Pin += p => _night.PinPhoto(p);
+        }
+        _photos.gameObject.SetActive(true);
+        if (_shop == null)
+        {
+            _shop = ShopView.Create();
+            _shop.DoneClicked += () => _shopOpen = false;
+            _shop.Changed += OnShop;
+        }
+        _shop.gameObject.SetActive(true);
     }
 
     void StepAppearance(AppearanceSlot slot, int delta)
@@ -112,9 +133,11 @@ public class CrawlHUD : MonoBehaviour
 
     void OnDisable()
     {
-        if (_night != null) { _night.Purchased -= OnPurchased; _night.PurchaseRejected -= OnRejected; _night.StreetResult -= Toast; _night.GoodSold -= OnGoodSold; _night.HouseNews -= OnHouseNews; }
+        if (_night != null) { _night.Purchased -= OnPurchased; _night.PurchaseRejected -= OnRejected; _night.StreetResult -= Toast; _night.GoodSold -= OnGoodSold; _night.HouseNews -= OnHouseNews; _night.Found -= OnFound; _night.HunterGone -= OnHunterGone; _night.SkinTurned -= OnSkinTurned; _night.DareDone -= OnDareDone; }
         if (_view != null) _view.gameObject.SetActive(false);
         if (_wardrobe != null) _wardrobe.gameObject.SetActive(false);
+        if (_photos != null) _photos.gameObject.SetActive(false);
+        if (_shop != null) _shop.gameObject.SetActive(false);
         if (_camera != null) _camera.Showcase = false;
     }
 
@@ -122,8 +145,29 @@ public class CrawlHUD : MonoBehaviour
     {
         if (_view != null) Destroy(_view.gameObject);
         if (_wardrobe != null) Destroy(_wardrobe.gameObject);
+        if (_photos != null) Destroy(_photos.gameObject);
+        if (_shop != null) Destroy(_shop.gameObject);
     }
 
+    // Something bought, put on or only tried on.
+    void OnShop()
+    {
+        var me = NetworkPlayer.Local;
+        if (me == null) return;
+        me.PutOn(Purse.Worn);
+        me.TryOn = _shop.Open ? _shop.Look : null;
+        if (_shop.Open && WareTable.Get(_shop.Picked).Slot == WareSlot.Falls) FallParty.Burst(_shop.Picked, me.transform.position + Vector3.up * .5f);
+    }
+
+    void OnDareDone(ulong client, string what)
+    {
+        bool mine = NetworkPlayer.Local != null && client == NetworkPlayer.Local.OwnerClientId;
+        _feed.Add(new FeedLine { text = $"<b>{PlayerName(client)}</b> {(mine ? "did your dare" : "did a dare")}: {what}", color = UIKit.Pink, time = Time.time + 2f, drink = DrinkType.Water });
+        if (_feed.Count > 6) _feed.RemoveAt(0);
+        if (mine) { Toast($"DARE DONE!  +{Purse.ForDare} CAPS", UIKit.Pink); _toastTime += 1f; }
+    }
+
+    bool _ordersCalled;
     string VenueName(int venue)
     {
         var city = _night.City;
@@ -164,6 +208,52 @@ public class CrawlHUD : MonoBehaviour
     {
         Toast(text, UIKit.Good);
         _toastTime += 1.5f;
+    }
+
+    void OnFound(ulong client, string what, bool good)
+    {
+        bool mine = NetworkPlayer.Local != null && client == NetworkPlayer.Local.OwnerClientId;
+        if (good || !mine)
+        {
+            _feed.Add(new FeedLine { text = $"<b>{PlayerName(client)}</b> found: {what}", color = good ? UIKit.Good : UIKit.Muted, time = Time.time, drink = DrinkType.Water });
+            if (_feed.Count > 6) _feed.RemoveAt(0);
+        }
+        if (!mine) return;
+        for (int i = 1; i < LootTable.Count; i++)
+            if (LootTable.Get((Loot)i).Name == what) { Toast($"{what.ToUpperInvariant()}!  {LootTable.Get((Loot)i).Does}", UIKit.Good); _toastTime += 1.5f; return; }
+        Toast(what, good ? UIKit.Good : UIKit.Muted);
+    }
+
+    // Somebody near you just came apart (NightManager.Skins.cs). Says the rule, not too often.
+    float _skinWarned = -99f;
+    void OnSkinTurned(NightManager.SkinState skin, bool onePlayer)
+    {
+        var local = NetworkPlayer.Local;
+        if (local == null || (skin.Position - local.transform.position).sqrMagnitude > 45f * 45f || Time.time - _skinWarned < 40f) return;
+        _skinWarned = Time.time;
+        Toast(onePlayer ? "THAT WASN'T A PERSON. DON'T STOP MOVING" : "THAT WASN'T A PERSON. DON'T BE ALONE", UIKit.Bad);
+        _toastTime += 2f;
+    }
+
+    float _warned = -99f;
+    void OnHunterGone()
+    {
+        Toast("THE STATUE HAS LEFT ITS PLINTH", UIKit.Bad);
+        _toastTime += 2f;
+        _warned = -99f;
+    }
+
+    // The first time you lay eyes on it out there, and again if it's been a while.
+    void WatchStatue(NetworkPlayer local)
+    {
+        if (local == null || !_night.HunterLoose || !local.SeesHunterNow) return;
+        if (Time.time - _warned > 60f && _night.HunterBody != null && (_night.HunterBody.Position - local.transform.position).sqrMagnitude < 900f)
+        {
+            Toast("IT ONLY MOVES WHEN NOBODY LOOKS. DON'T BLINK", UIKit.Bad);
+            _toastTime += 1.5f;
+            _warned = Time.time;
+        }
+        else if (Time.time - _warned > 5f) _warned = Mathf.Max(_warned, Time.time - 40f);
     }
 
     void BuyGood(int venue, int slot)
@@ -213,12 +303,15 @@ public class CrawlHUD : MonoBehaviour
         _instance = this;
         // Entering the briefing (or joining into it) starts with the mouse free, so the host can click
         // the reroll / Start buttons straight away; a click on the game or Tab grabs it for walking.
-        if (phase != _lastPhase || _night.Core != _wasCore) { _trackHome = false; _cursorFree = phase == NightPhase.Briefing && !_night.Core; _lastPhase = phase; _wasCore = _night.Core; }
+        if (phase != _lastPhase || _night.Core != _wasCore) { _trackHome = false; _cursorFree = phase == NightPhase.Briefing && !_night.Core; _photosDue = _night.Core && phase == NightPhase.Briefing && _lastPhase is NightPhase.Score or NightPhase.Home; _photosUntil = Time.time + 15f; _lastPhase = phase; _wasCore = _night.Core; }
         var local = NetworkPlayer.Local;
         var input = local != null ? local.GetComponent<PlayerInputReader>() : null;
         bool walking = phase == NightPhase.Briefing || phase == NightPhase.Run;
         int venue = walking ? CurrentVenue(phase) : NoVenue;
         _spot = walking && _night.Core ? _night.SpotFor(local) : HouseSpot.None;
+
+        Mornings(phase, local);
+        if (PhotosOpen) _spot = HouseSpot.None;
 
         var town = _night.City;
         var shelf = !town || venue == NoVenue ? null : venue == NightManager.MeetingVenue ? town.DrinkShelf : venue < town.Bars.Count ? town.Bars[venue].Shelf : null;
@@ -258,13 +351,22 @@ public class CrawlHUD : MonoBehaviour
 
         if (input != null && input.enabled)
         {
-            if (_menuOpen)
+            if (PhotosOpen)
+            {
+                if (input.InteractPressed || input.JumpPressed) _photos.Next();
+                else if (input.CursorPressed) _photos.Close();
+            }
+            else if (_menuOpen)
             {
                 if (input.ShovePressed) CycleMixer();
                 if (controller) controller.OrderClickConsumed = true;
                 int pick = input.MenuPressed;
                 PickRow(pick);
                 if (input.InteractPressed || input.CursorPressed) _menuOpen = false;
+            }
+            else if (_shopOpen)
+            {
+                if (input.InteractPressed || input.CursorPressed) _shopOpen = false;
             }
             else if (_wardrobeOpen)
             {
@@ -273,7 +375,9 @@ public class CrawlHUD : MonoBehaviour
             else if (_spot != HouseSpot.None && input.InteractPressed)
             {
                 string offer = _night.HouseOffer(_spot, local, out bool can);
-                if (can) _night.UseHouse(_spot); else Toast(offer, UIKit.Muted);
+                if (_spot == HouseSpot.Machine) _shopOpen = true;
+                else if (can && _spot == HouseSpot.Fridge) _photos.Show(_night.LastNight, _night.Fridge, "What the crew has to show for itself", _night.OnFridge);
+                else if (can) _night.UseHouse(_spot); else Toast(offer, UIKit.Muted);
             }
             else if (venue == NoVenue && input.InteractPressed)
             {
@@ -285,30 +389,52 @@ public class CrawlHUD : MonoBehaviour
             else if (input.CursorPressed) _cursorFree = !_cursorFree;
         }
         if (_wardrobeOpen && !WardrobeAllowed(phase, local)) _wardrobeOpen = false;
+        if (_shopOpen && (_spot != HouseSpot.Machine || phase != NightPhase.Briefing)) _shopOpen = false;
+        if (_shop.Open != _shopOpen)
+        {
+            _shop.SetOpen(_shopOpen);
+            if (!_shopOpen) OnShop();
+        }
+        // Back to the machine, so there's a room to look at you from.
+        if (_shopOpen && controller) controller.HoldFacing(-90f, .2f);
         if (_menuOpen && venue != _menuVenue) _menuOpen = false; // walked (or got knocked) away
         if (local != null && local.Controller != null && local.Controller.IsFallen) _menuOpen = false;
 
-        bool free = _menuOpen || _wardrobeOpen || _cursorFree || !walking || local == null;
+        bool free = _menuOpen || _wardrobeOpen || _shopOpen || PhotosOpen || _cursorFree || !walking || local == null;
         Cursor.lockState = free ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = free;
-        if (local != null && local.Controller != null) local.Controller.InputBlocked = _menuOpen || _wardrobeOpen;
+        if (local != null && local.Controller != null) local.Controller.InputBlocked = _menuOpen || _wardrobeOpen || _shopOpen || PhotosOpen;
 
         // Wardrobe panel + showcase camera (faces your character from the front).
         if (_camera == null) _camera = FindAnyObjectByType<ThirdPersonCamera>();
         if (_camera != null)
         {
-            _camera.Showcase = _wardrobeOpen;
-            _camera.Portrait = _wardrobeOpen && _wardrobe != null && _wardrobe.CloseUp;
+            _camera.Showcase = _wardrobeOpen || _shopOpen;
+            _camera.Portrait = _wardrobeOpen && _wardrobe != null && _wardrobe.CloseUp || _shopOpen && _shop.Slot == WareSlot.Face;
+            _camera.ShowcaseTurn = _shopOpen && _shop.Look.Back == Ware.KegPack && _shop.Slot == WareSlot.Back ? 118f : 0f;
         }
         if (_wardrobe != null)
         {
             _wardrobe.SetOpen(_wardrobeOpen);
-            _wardrobe.SetHint(!_wardrobeOpen && !_menuOpen && WardrobeAllowed(phase, local));
+            _wardrobe.SetHint(!_wardrobeOpen && !_shopOpen && !_menuOpen && WardrobeAllowed(phase, local));
             if (_wardrobeOpen) _wardrobe.Refresh(local.AppearanceTarget, local.Appearance.valid ? local.Appearance : PlayerAppearance.Load());
         }
 
-        if (_wardrobeOpen) _view.SetMode(HudMode.Hidden);
+        if (_wardrobeOpen || _shopOpen || PhotosOpen) _view.SetMode(HudMode.Hidden);
         else Present(phase, venue);
+    }
+
+    // The album arrives while everybody is still looking at the results.
+    void Mornings(NightPhase phase, NetworkPlayer local)
+    {
+        if (phase != NightPhase.Briefing || !_night.Core) { if (PhotosOpen) _photos.Close(); _photosDue = false; return; }
+        if (!_photosDue || local == null || _night.City == null || !_night.City.HasCity) return;
+        if (Time.time > _photosUntil) { _photosDue = false; if (_night.LastNight.Count > 0) Toast("LAST NIGHT'S PHOTOS ARE ON THE FRIDGE", UIKit.Amber); return; }
+        if (!_night.RollReady) return;
+        _photosDue = false;
+        bool gone = _night.TryGetComponent<CameraRoll>(out var roll) && roll.Drunkest >= .9f;
+        _photos.Show(_night.LastNight, _night.Fridge, gone ? "You won't remember any of this" : "Somebody had a camera", _night.OnFridge);
+        _photos.OnlyLastNight();
     }
 
     HouseSpot _spot;
@@ -321,21 +447,20 @@ public class CrawlHUD : MonoBehaviour
         if (door.Index == _greeted) return;
         _greeted = door.Index;
         var bar = _night.Concept(door.Index);
-        if (door.Index == _night.MooseBar && MooseIn(door)) { Toast("That moose head would look great at home", UIKit.Amber); return; }
+        if (door.Index == _night.TrophyBar && TrophyWaits()) { Toast($"That {NightManager.TrophyName(_night.TonightsTrophy)} would look great at home", UIKit.Amber); return; }
         Toast(bar.Night == HouseNight.None ? $"{bar.KindName}: try the {Drinks.Get(bar.Special).Name}" : $"{bar.NightName}! {bar.NightRule}", Color.Lerp(door.NeonColor, Color.white, .35f));
     }
 
     // Still in there, or did somebody get to it first?
-    static bool MooseIn(BarVenue bar)
+    static bool TrophyWaits()
     {
-        foreach (var p in GrabbableProp.All)
-            if (p != null && p.Kind == PropKind.MooseHead && (p.transform.position - bar.TrophyWall.position).sqrMagnitude < 4f) return true;
+        foreach (var p in GrabbableProp.All) if (p != null && GrabbableProp.IsTrophy(p.Kind) && !p.Taken) return true;
         return false;
     }
 
-    static bool CarriesMoose(NetworkPlayer local)
+    static bool CarriesTrophy(NetworkPlayer local)
     {
-        foreach (var p in GrabbableProp.All) if (p != null && p.Kind == PropKind.MooseHead && p.HolderId == local.OwnerClientId) return true;
+        foreach (var p in GrabbableProp.All) if (p != null && GrabbableProp.IsTrophy(p.Kind) && p.HolderId == local.OwnerClientId) return true;
         return false;
     }
 
@@ -375,7 +500,7 @@ public class CrawlHUD : MonoBehaviour
         if (_night == null || !_night.IsSpawned) return;
         var e = Event.current;
         if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) _cursorFree = true;
-        else if (e.type == EventType.MouseUp && _cursorFree && !_menuOpen && !_wardrobeOpen && !OverHud()
+        else if (e.type == EventType.MouseUp && _cursorFree && !_menuOpen && !_wardrobeOpen && !_shopOpen && !PhotosOpen && !OverHud()
                  && (_night.CurrentPhase == NightPhase.Briefing || _night.CurrentPhase == NightPhase.Run))
             _cursorFree = false;
     }
@@ -400,6 +525,16 @@ public class CrawlHUD : MonoBehaviour
         if (_tierToastAt <= 0f || Time.time < _tierToastAt || _night.IsHome(local.OwnerClientId)) return;
         _tierToastAt = 0f;
         Toast($"{Sloshed.Name(tier)}!  {Sloshed.Promise(tier)}", Sloshed.Tint(tier));
+    }
+
+    string DareLine(DareState d) => d.Kind == Dare.None ? null : Dares.Text(d, _night) + (d.Goal > 1 && !d.Done ? $"   {d.Count}/{d.Goal}" : "");
+
+    static string CapsWhy()
+    {
+        string text = "";
+        foreach (CapsFor why in System.Enum.GetValues(typeof(CapsFor)))
+            if (Purse.Tonight(why) > 0) text += (text == "" ? "" : ", ") + $"{why.ToString().ToLowerInvariant()} {Purse.Tonight(why)}";
+        return text;
     }
 
     static string Powers(DrinkMix mix)
@@ -430,7 +565,7 @@ public class CrawlHUD : MonoBehaviour
         // At home there's a room to walk around in: the card waits behind Tab.
         bool inside = _night.Core && phase == NightPhase.Briefing;
         _view.SetHouse(inside && !_cursorFree, $"NIGHT {n.Number}   ·   {cityName}   ·   BRING HOME ${_night.MoneyGoal}",
-            inside ? $"Crew has ${_night.HouseNow.Fund}   ·   {_night.NextGoal}" : "", _night.CanSwitchCore ? "TAB  options" : "");
+            inside ? $"Crew has ${_night.HouseNow.Fund}   ·   {_night.NextGoal}   ·   {Purse.Caps} caps" : "", _night.CanSwitchCore ? "TAB  options" : "");
 
         if (phase == NightPhase.Briefing)
         {
@@ -458,7 +593,8 @@ public class CrawlHUD : MonoBehaviour
                 drunk = local != null ? local.Controller.Drunkness.Drunk : 0f,
                 clock = _night.FormatClock(clock),
                 chaos = _night.Chaos, chaosName = _night.ChaosName, chaosLevel = _night.ChaosLevel,
-                next = open ? $"LAST CALL AT {_night.FormatClock(lastCall)}" : $"LAST CALL!  HOME BY {_night.FormatClock(sunrise)}",
+                next = _night.LastOrders ? "LAST ORDERS!  DRINKS PAY DOUBLE" : open ? $"LAST CALL AT {_night.FormatClock(lastCall)}" : $"LAST CALL!  HOME BY {_night.FormatClock(sunrise)}",
+                dare = local != null && _night.Core ? DareLine(local.Challenge) : null, dareDone = local != null && local.Challenge.Done,
                 lastCallPassed = !open, progress = _night.RunProgress, lastCallMark = _night.LastCallMark,
             });
             _feedItems.Clear();
@@ -486,6 +622,7 @@ public class CrawlHUD : MonoBehaviour
             _view.SetResults(new HudView.ResultsData
             {
                 goal = _night.MoneyGoal, core = _night.Core, over = over,
+                caps = Purse.Caps, capsTonight = Purse.TonightAll, capsWhy = CapsWhy(),
                 night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, quota = n.Quota, playersHome = _night.PlayersHome,
                 met = _night.QuotaMet, rows = rows, secured = _night.Earnings(securedOnly:true),
                 carried = _night.Earnings(me), banked = _night.IsHome(me), client = !showRows,
@@ -497,6 +634,12 @@ public class CrawlHUD : MonoBehaviour
         }
 
         WatchSloshed(phase, local);
+        if (phase == NightPhase.Run) WatchStatue(local);
+        if (_night.LastOrders != _ordersCalled)
+        {
+            _ordersCalled = _night.LastOrders;
+            if (_ordersCalled && !_night.IsHome(me)) { Toast("LAST ORDERS!  EVERY NEW BAR PAYS DOUBLE", UIKit.Amber); _toastTime += 2f; }
+        }
         PresentGuard(walking && !_menuOpen && !_wardrobeOpen ? local : null);
         // Ordering: cash, prompt, menu, toast, compass.
         if (!walking || local == null)
@@ -552,6 +695,13 @@ public class CrawlHUD : MonoBehaviour
                 bool pad=local.GetComponent<PlayerInputReader>().LookFromGamepad;
                 _view.SetPrompt(stop.Prompt(local),stop.Tint,stop.Kind==NightManager.StreetKind.Rivals ? "!" : pad ? "Y" : "E");
             }
+            else if (venue == NoVenue && local.HelpTarget == null && _night.NearbyLoot(local, out var find) >= 0)
+            {
+                bool pad = local.GetComponent<PlayerInputReader>().LookFromGamepad;
+                string what = find.Kind switch { LootKind.Bin => "the bin", LootKind.Box => "the lost property", LootKind.Case => "the suitcase", _ => "" };
+                _view.SetPrompt(find.Kind == LootKind.Sack ? $"Pick up the {LootTable.Get(find.Item).Name.ToLowerInvariant()}" :
+                    local.SearchProgress > 0f ? $"Going through {what}   {new string('I', Mathf.RoundToInt(local.SearchProgress * 12f))}" : $"Hold to go through {what}   ·   it makes noise", UIKit.Amber, pad ? "Y" : "E");
+            }
             else if (local.Armed && venue == NoVenue)
             {
                 var gear = local.Gear;
@@ -589,16 +739,20 @@ public class CrawlHUD : MonoBehaviour
 
         if (inside) _view.SetCompass(false, 0f, null, 0f, false);
         else if (phase == NightPhase.Briefing) CompassTo(_night.City != null ? _night.City.MeetingOrderPoint : null, VenueName(NightManager.MeetingVenue), 4f, false);
-        else Compass(_night.BarsOpen && !_trackHome && !(_night.Core && CarriesMoose(local)), me);
+        else Compass(_night.BarsOpen && !_trackHome && !(_night.Core && CarriesTrophy(local)), me);
     }
 
     static string Carrying(NetworkPlayer local)
     {
         string goods = BarGoods.List(local.Goods);
-        if (!local.CarriesPlunger) return goods;
-        string key = local.GetComponent<PlayerInputReader>().LookFromGamepad ? "LB" : "Q";
-        string gun = local.PlungeWait > 0f ? $"Plunger gun {local.PlungeWait:0.0}s" : $"[{key}] Plunger gun";
-        return goods == "" ? gun : $"{gun}  ·  {goods}";
+        var kit = local.Kit;
+        if (kit.Hand == Loot.None && kit.Pocket == Loot.None) return goods;
+        bool pad = local.GetComponent<PlayerInputReader>().LookFromGamepad;
+        float wait = local.HandWait;
+        string hand = kit.Hand == Loot.None ? "" : wait > 0f ? $"{LootTable.Get(kit.Hand).Name} {wait:0.0}s"
+            : kit.Hand == Loot.Leash && local.Leashed != null ? $"[{(pad ? "LB" : "Q")}] YANK" : $"[{(pad ? "LB" : "Q")}] {LootTable.Get(kit.Hand).Name}";
+        string text = kit.Pocket == Loot.None ? hand : $"{hand}  ·  [{(pad ? "D-pad right" : "3")}] {LootTable.Get(kit.Pocket).Name}";
+        return goods == "" ? text : $"{text}  ·  {goods}";
     }
 
     /// <summary>The nearest bar you haven't drunk at (or home after last call).</summary>

@@ -100,6 +100,7 @@ static class GetUpReview
         readonly Vector3[] _last = new Vector3[Watched.Length];
         Quaternion _hips;
         bool _primed, _back;
+        string _deepest = "";
         public void Again() { _began = -1f; _primed = false; _column = Mathf.Min(_column, 8); }
 
         public void Film(bool rising)
@@ -122,7 +123,7 @@ static class GetUpReview
                 {
                     float v = (At(Watched[i]) - _last[i]).magnitude / dt;
                     if (v > _fast) { _fast = v; _who = $"{Watched[i]} at {now - _began:0.00}"; }
-                    if (now - _began > 0.5f) _deep = Mathf.Max(_deep, Floor - At(Watched[i]).y);
+                    if (now - _began > 0.5f && Floor - At(Watched[i]).y > _deep) { _deep = Floor - At(Watched[i]).y; _deepest = $"{Watched[i]} at {now - _began:0.00}"; }
                 }
                 float s = Quaternion.Angle(_hips, Anim.GetBoneTransform(HumanBodyBones.Hips).rotation) / dt;
                 if (s > _spin) { _spin = s; _spinAt = $"{now - _began:0.00}"; }
@@ -137,7 +138,7 @@ static class GetUpReview
         {
             float head = At(HumanBodyBones.Head).y - Floor, off = Vector3.ProjectOnPlane(At(HumanBodyBones.Hips) - root.position, Vector3.up).magnitude;
             Expect(_began > 0f && _fast < 5f && _spin < 480f && _deep < 0.06f && head > 1.1f && off < 0.3f,
-                $"{Name,-30} on their {(_back ? "back " : "front")} down {_began - _fell:0.0} s, up in {Time.time - _began:0.00} s, fastest {_fast:0.0} m/s ({_who}), hips {_spin:0}°/s at {_spinAt}, floor {_deep * 100f:0} cm (limp {_limpDeep * 100f:0}), head {head:0.00} m, off root {off * 100f:0} cm");
+                $"{Name,-30} on their {(_back ? "back " : "front")} down {_began - _fell:0.0} s, up in {Time.time - _began:0.00} s, fastest {_fast:0.0} m/s ({_who}), hips {_spin:0}°/s at {_spinAt}, floor {_deep * 100f:0.0} cm {_deepest}(limp {_limpDeep * 100f:0}), head {head:0.00} m, off root {off * 100f:0} cm");
         }
     }
 
@@ -191,8 +192,8 @@ static class GetUpReview
     // rig, fall direction from where they face, drunkenness
     static readonly (string rig, float turn, float drunk)[] Bodies =
     {
-        ("Frat21", 0f, 0f), ("Frat21", 180f, 0f), ("Frat21", 180f, 1f), ("Frat21", 90f, .5f),
-        ("Denim", 180f, .5f), ("Bomber", 0f, 1f), ("Regular", 180f, 0f), ("Regular", -90f, 1f),
+        ("Jock", 0f, 0f), ("Jock", 180f, 0f), ("Jock", 180f, 1f), ("Curls", 90f, .5f),
+        ("Curls", 180f, .5f), ("Varsity", 0f, 1f), ("Varsity", 180f, 0f), ("Regular", -90f, 1f),
     };
 
     static IEnumerator Body(int i, Texture2D sheet, RuntimeAnimatorController controller)

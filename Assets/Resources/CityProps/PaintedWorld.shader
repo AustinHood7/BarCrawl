@@ -150,8 +150,13 @@ Shader "BarCrawl/PaintedWorld"
                 half smooth = _Smoothness * (0.8 + 0.4 * close.g);
                 #if defined(_VERTEX_PAINT)
                     half chips = close.b * 0.6 + broad.b * 0.4;
-                    half chip = smoothstep(0.0, 0.05, worn * worn * (0.14 + 0.38 * _Wear) - chips);
-                    albedo = lerp(albedo, _WearColor.rgb * (0.65 + 0.7 * close.r), chip * step(0.004, _Wear));
+                    // A worn edge is first a lighter, warmer stroke of the paint under it; bare ochre only shows in the
+                    // deepest chips. Flat ochre on every edge made a sandwich look as rusty as a car.
+                    half edge = worn * worn * (0.10 + 0.30 * _Wear) - chips, on = step(0.004, _Wear);
+                    half chip = smoothstep(0.0, 0.05, edge);
+                    half3 rub = albedo * 1.4 + half3(0.05, 0.04, 0.02);
+                    albedo = lerp(albedo, rub, 0.28 * worn * worn * on);
+                    albedo = lerp(albedo, lerp(rub, _WearColor.rgb * (0.65 + 0.7 * close.r), 0.2 + 0.7 * smoothstep(0.02, 0.14, edge)), chip * on);
                     smooth *= 1 - 0.6 * chip;
                 #endif
                 if (_Grime > 0)

@@ -19,12 +19,24 @@ public sealed class CrewHouse : MonoBehaviour
     readonly List<Object> _made = new();
     GameObject _moose, _wanted, _wreck, _bench;
     readonly List<GameObject> _rack = new();
+    static readonly HouseSpot[] Tools = { HouseSpot.Cameras, HouseSpot.Leashes, HouseSpot.Whistles, HouseSpot.Fingers, HouseSpot.Horns, HouseSpot.Extinguishers };
+    readonly List<(Loot item, int place, GameObject go)> _tools = new();
+    readonly Transform[] _cards = new Transform[3];
+    readonly List<GameObject> _dealt = new();
+    GameObject _jukebox, _goose;
+    AudioSource _music;
+    readonly Dictionary<Loot, Transform> _hats = new();
+    TextMeshPro _shelf;
     Light _garage;
     LightFlicker _flicker;
     Transform _map, _pins;
     TextMeshPro _title, _bars, _goal, _door;
     float _next;
     string _shown;
+    const float FridgeX = -4.15f;
+    Transform _fridge;
+    int _hung = -1;
+    readonly List<Object> _prints = new();
 
     public static CrewHouse Build(NightManager night)
     {
@@ -38,7 +50,7 @@ public sealed class CrewHouse : MonoBehaviour
     void OnEnable() => CityLayout.Built += OnCity;
     void OnDisable() => CityLayout.Built -= OnCity;
     void OnCity(CityLayout layout) { _layout = layout; _shown = null; _next = 0f; }
-    void OnDestroy() { foreach (var o in _made) if (o != null) Destroy(o); }
+    void OnDestroy() { foreach (var o in _made) if (o != null) Destroy(o); foreach (var o in _prints) if (o != null) Destroy(o); }
 
     public Transform Spawn(int slot) => _spawns[slot % _spawns.Length];
     /// <summary>Where the crew would walk to, in world space.</summary>
@@ -119,6 +131,14 @@ public sealed class CrewHouse : MonoBehaviour
         }
         t.localRotation = Quaternion.Euler(0f, yaw, 0f);
         return t;
+    }
+
+    // Down until its lowest point is at this height.
+    void Rest(Transform t, float y)
+    {
+        float low = float.MaxValue;
+        foreach (var r in t.GetComponentsInChildren<Renderer>()) low = Mathf.Min(low, r.bounds.min.y);
+        t.position += Vector3.up * (transform.position.y + y - low);
     }
 
     Light Lamp(float x, float y, float z, Color color, float intensity, float range)
@@ -203,6 +223,13 @@ public sealed class CrewHouse : MonoBehaviour
         var empty = Facing(0f, 2.55f, D - .03f, 180f);
         empty.SetParent(_wanted.transform, true);
         Text(empty, Vector3.zero, new Vector2(2.4f, .7f), .17f, new Color(1f, .85f, .6f), TextAlignmentOptions.Center).text = "SOMETHING BIG\nGOES HERE";
+        // The other two don't hang on walls.
+        _jukebox = Put("Interior/Int_HJukebox", 2.05f, 0f, D - .42f, 180f).gameObject;
+        _music = JukeboxLife.Music(_jukebox.transform, .16f);
+        _music.maxDistance = 14f;
+        _goose = Put("Interior/Int_HGoose", -1.2f, 0f, -1f, 0f, false).gameObject;
+        _goose.AddComponent<HouseGoose>().Path = new[] { new Vector3(-1.2f, 0f, -1f), new Vector3(1.6f, 0f, -1.1f), new Vector3(2.4f, 0f, -3.1f), new Vector3(.2f, 0f, -3f), new Vector3(-3.6f, 0f, -2.2f), new Vector3(-4.6f, 0f, .4f), new Vector3(-3.4f, 0f, .9f) };
+        _jukebox.SetActive(false); _goose.SetActive(false);
         Put("Interior/Int_PTrophies", 2.05f, 1.9f, D - .02f, 180f, false);
         Put("Interior/Int_PFramesB", -2.1f, 2f, D - .03f, 180f, false);
         Put("Interior/Int_PRug", 0f, .012f, 2.35f, 0f, false, 1.15f);
@@ -223,14 +250,65 @@ public sealed class CrewHouse : MonoBehaviour
         _title = Text(_map, new Vector3(-.80f, .66f, 0f), new Vector2(1.55f, .36f), .22f, UIKit.Text, TextAlignmentOptions.TopLeft);
         _bars = Text(_map, new Vector3(-.80f, -.21f, 0f), new Vector2(1.55f, 1.26f), .078f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.Face.Body);
         _bars.enableAutoSizing = true; _bars.fontSizeMin = .4f; _bars.fontSizeMax = .8f;
-        _spots.Add((HouseSpot.Map, new Vector3(-W + 1.3f, 0f, -.9f)));
+        _spots.Add((HouseSpot.Map, new Vector3(-W + 1.3f, 0f, .1f)));
+
+        // Where to go tonight: one card per city, the chosen one lit.
+        for (int i = 0; i < 3; i++)
+        {
+            _cards[i] = Facing(-W + .05f, 2.68f - .62f * i, 1.52f, 90f);
+            _cards[i].name = "Card" + i;
+        }
+
+        // What the crew found out there: things to take along, a place for each kind, two boards for spares. Hats to keep.
+        Put("Interior/Int_HShelf", -3.6f, 1.12f, -D + .02f, 0f, false).localScale = new Vector3(1.32f, 1f, 1f);
+        _shelf = Text(Facing(-3.6f, 2.45f, -D + .06f, 0f), Vector3.zero, new Vector2(3.4f, .4f), .13f, UIKit.Amber, TextAlignmentOptions.Center);
+        for (int i = 0; i < Tools.Length; i++)
+        {
+            float x = -4.8f + .48f * i;
+            for (int k = 0; k < 2; k++)
+            {
+                float y = 1.12f + (k == 0 ? .52f : 0f);
+                var tool = Put(LootTable.Get(NightManager.OnShelf(Tools[i])).Model, x, y + .1f, -D + .19f, 0f, false);
+                // Too long to lie across the board: stood up against the wall.
+                if (Tools[i] == HouseSpot.Fingers) { tool.localRotation = Quaternion.Euler(-82f, 0f, 0f); tool.localScale = Vector3.one * .62f; }
+                if (Tools[i] == HouseSpot.Extinguishers) tool.localScale = Vector3.one * .82f;
+                Rest(tool, y + .025f);
+                tool.gameObject.SetActive(false);
+                _tools.Add((NightManager.OnShelf(Tools[i]), k, tool.gameObject));
+            }
+            _spots.Add((Tools[i], new Vector3(x, 0f, -D + 1f)));
+        }
+        foreach (float x in new[] { 2.75f, 3.75f }) Put("Interior/Int_HHats", x, 0f, -D + .5f);
+        int arm = 0;
+        for (int i = 1; i < LootTable.Count; i++)
+        {
+            if (!LootTable.Get((Loot)i).Worn) continue;
+            // The two whole heads on top, everything else on the arms.
+            bool whole = (Loot)i is Loot.StatueHead or Loot.DogHead;
+            float a = Mathf.PI * (.25f + .5f * (arm / 2)), reach = whole ? 0f : .25f, x = whole ? (Loot)i == Loot.StatueHead ? 2.75f : 3.75f : arm % 2 == 0 ? 2.75f : 3.75f;
+            var hat = Put(LootTable.Get((Loot)i).Model, x + reach * Mathf.Cos(a), whole ? 2.0f : 1.61f, -D + .5f + reach * Mathf.Sin(a), 0f, false);
+            hat.gameObject.SetActive(false);
+            _hats[(Loot)i] = hat;
+            if (!whole) arm++;
+        }
+        _spots.Add((HouseSpot.Hats, new Vector3(3.25f, 0f, -D + 1.35f)));
+
+        // The fridge, with the best of every night on it.
+        Put("Interior/Int_HFridge", FridgeX, 0f, D - .02f, 180f);
+        _fridge = Facing(FridgeX, 0f, D - .745f, 180f);
+        _spots.Add((HouseSpot.Fridge, new Vector3(FridgeX, 0f, D - 1.5f)));
+
+        // What bottle caps are for.
+        Put("Interior/Int_HVending", W - .02f, 0f, 2.35f, -90f);
+        Lamp(W - 1.1f, 1.7f, 2.35f, new Color(1f, .45f, .75f), 5f, 3.5f);
+        _spots.Add((HouseSpot.Machine, new Vector3(W - 1.7f, 0f, 2.35f)));
 
         // The rest of a house nobody cleans.
         Put("Interior/Int_PPoolTable", 4.4f, 0f, -2.6f, 90f);
         Put("Interior/Int_PJukebox", W - .4f, 0f, D - .8f, -90f);
         Put("Interior/Int_PDartboard", 4.4f, 1.75f, -D + .02f, 0f, false);
         Put("Interior/Int_PArcadeA", -W + 1.1f, 0f, -D + .45f, 0f);
-        Put("Interior/Int_PNeonBolt", W - .06f, 2.3f, 3f, -90f, false);
+        Put("Interior/Int_PNeonBolt", W - .06f, 2.3f, 3.45f, -90f, false);
         Put("Interior/Int_PPennants", -3.5f, H - .25f, -2.6f, 0f, false); Put("Interior/Int_PPennants", 3.5f, H - .25f, .9f, 0f, false);
         foreach (var p in new[] { new Vector2(-3.4f, 1.6f), new Vector2(4.4f, -2.6f) }) Put("Interior/Int_DivePendant", p.x, H, p.y, 0f, false, slot: LampPaint);
         Lamp(-3.4f, 2.3f, 1.4f, warm, 15f, 10f); Lamp(4.2f, 2.3f, -2.2f, warm, 15f, 10f); Lamp(-4.6f, 2.5f, -1.6f, new Color(1f, .86f, .66f), 9f, 7f);
@@ -287,34 +365,164 @@ public sealed class CrewHouse : MonoBehaviour
     {
         if (Time.unscaledTime < _next || _night == null || !_night.IsSpawned) return;
         _next = Time.unscaledTime + .25f;
+        if (_hung != _night.PhotoVersion) { _hung = _night.PhotoVersion; HangPhotos(); }
         var city = _night.City;
         if (city == null || !city.HasCity) return;
         int guns = 0;
         foreach (var p in NetworkPlayer.All) if (p != null && p.PlungerAtHome) guns++;
         var h = _night.HouseNow;
         bool host = Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsServer;
-        string now = $"{city.Seed}|{_night.Night.Number}|{h.Fund}|{h.Trophies}|{h.Garage}|{h.Plunger}|{guns}|{_night.Crew}|{_night.CurrentPhase}|{_night.MooseBar}";
+        string now = $"{city.Seed}|{_night.Night.Number}|{h.Fund}|{h.Trophies}|{h.Garage}|{h.Plunger}|{guns}|{h.Found}|{h.Shelf}|{_night.Crew}|{_night.CurrentPhase}|{_night.TrophyBar}|{_night.Offers.A.Seed}|{_night.Offers.B.Seed}|{_night.Offers.C.Seed}|{_night.GooseHome.HasValue}";
         if (now == _shown) return;
         _shown = now;
 
         bool moose = h.Has(Trophy.Moose);
         _moose.SetActive(moose);
         _wanted.SetActive(!moose);
+        _goose.SetActive(h.Has(Trophy.Goose));
+        bool music = h.Has(Trophy.Jukebox);
+        if (_jukebox.activeSelf != music) _jukebox.SetActive(music);
+        if (music && !_music.isPlaying) _music.Play();
         _bench.SetActive(h.Garage);
         _wreck.SetActive(!h.Garage);
         _flicker.enabled = !h.Garage;
         _garage.intensity = h.Garage ? 11f : 4.5f;
         for (int i = 0; i < _rack.Count; i++) _rack[i].SetActive(h.Garage && i < guns);
+        foreach (var (item, place, go) in _tools) go.SetActive(place < h.Count(item));
+        foreach (var hat in _hats) hat.Value.gameObject.SetActive(h.HasFound(hat.Key));
+        _shelf.text = h.Shelf != 0 ? "TAKE WHAT YOU NEED" : System.Array.Exists(Tools, t => _night.HouseNow.HasFound(NightManager.OnShelf(t))) ? "SOMEBODY LOST IT ALL" : "FINDS GO HERE";
         _goal.text = !h.Garage
-            ? $"THE GARAGE IS A WRECK\n<size=70%>{(moose ? "<color=#6BFF9E>MOOSE HEAD</color>" : "MOOSE HEAD")}   +   {(h.Fund >= _night.GarageCost ? "<color=#6BFF9E>" : "")}${_night.GarageCost}{(h.Fund >= _night.GarageCost ? "</color>" : "")}</size>"
+            ? $"THE GARAGE IS A WRECK\n<size=70%>{(_night.AnyTrophy ? "<color=#6BFF9E>SOMETHING STOLEN</color>" : "SOMETHING STOLEN")}   +   {(h.Fund >= _night.GarageCost ? "<color=#6BFF9E>" : "")}${_night.GarageCost}{(h.Fund >= _night.GarageCost ? "</color>" : "")}</size>"
             : $"PLUNGER GUN   ${_night.PlungerCost}\n<size=70%><color=#F7F2FF>YANKS THINGS AND PEOPLE   ·   CREW HAS ${h.Fund}</color></size>";
         _door.text = _night.CurrentPhase == NightPhase.Run ? "BACK FROM THE CRAWL" : host ? "OUT TO THE TAXI" : "THE HOST LEADS THE WAY";
         DrawMap(city);
+        DealCards(city);
+    }
+
+    Material _secret;
+    // Painted models bring their own colour, so this has to be a plain one.
+    Material Secret
+    {
+        get
+        {
+            if (_secret != null) return _secret;
+            _secret = FlatLook.Make("Secret", new Color(.006f, .006f, .010f));
+            _made.Add(_secret);
+            return _secret;
+        }
+    }
+
+    Material Card(string name, Color color) => Slot("card " + name, color, .15f);
+
+    // City, twist, what there is to steal and what turns up in the streets. Nobody has seen it: just the shape of it.
+    void DealCards(CityGenerator city)
+    {
+        foreach (var go in _dealt) if (go != null) Destroy(go);
+        _dealt.Clear();
+        var offers = _night.Offers;
+        var h = _night.HouseNow;
+        Material secret = Secret;
+        for (int i = 0; i < offers.Count; i++)
+        {
+            var offer = offers[i];
+            var theme = city.GetTheme(offer.Theme);
+            bool on = i == _night.Chosen;
+            var card = new GameObject("Deal").transform;
+            card.SetParent(_cards[i], false);
+            card.localRotation = Quaternion.Euler(0f, 0f, on ? 0f : i % 2 == 0 ? -1.2f : 1.4f);
+            _dealt.Add(card.gameObject);
+            Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.30f, .20f, .13f)));
+            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.17f, .13f, .26f) : new Color(.09f, .08f, .13f)));
+            Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.72f, .68f, .80f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
+            Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);
+            Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.80f, .76f, .88f), TextAlignmentOptions.Left, UIKit.Face.Body).text = Twists.Does(offer.Twist);
+            var trophy = NightManager.TrophyOf(theme);
+            bool have = h.Has(trophy);
+            Text(card, new Vector3(-.02f, .018f, -.004f), new Vector2(.92f, .05f), .036f, have ? UIKit.Good : new Color(1f, .48f, .36f), TextAlignmentOptions.Left, UIKit.Face.Body).text =
+                have ? $"You have the {NightManager.TrophyName(trophy)}" : $"Steal the {NightManager.TrophyName(trophy)}: {NightManager.TrophyGives(trophy)}";
+            var finds = LootTable.Of(theme);
+            for (int k = 0; k < finds.Length; k++)
+            {
+                bool known = h.HasFound(finds[k]);
+                var item = Model(LootTable.Get(finds[k]).Model, card);
+                if (!known)
+                    foreach (var r in item.GetComponentsInChildren<Renderer>())
+                    {
+                        var mats = r.sharedMaterials;
+                        for (int m = 0; m < mats.Length; m++) mats[m] = secret;
+                        r.sharedMaterials = mats;
+                    }
+                item.localRotation = Quaternion.Euler(0f, 180f, 0f) * Quaternion.Euler(finds[k] is Loot.Finger ? -80f : 12f, finds[k] is Loot.Finger ? 0f : 24f, 0f);
+                Print(card, new Vector3(-.38f + .19f * k, -.14f, -.002f), new Vector2(.17f, .20f), Card(k == finds.Length - 1 ? "rare" : "slot", k == finds.Length - 1 ? new Color(.42f, .30f, .10f) : new Color(.24f, .24f, .33f)));
+                Fit(item, card.TransformPoint(new Vector3(-.38f + .19f * k, -.14f, -.05f)), .145f);
+            }
+        }
+    }
+
+    // As big as fits, in the middle of there.
+    static void Fit(Transform item, Vector3 at, float size)
+    {
+        Bounds Box()
+        {
+            var b = new Bounds(); bool first = true;
+            foreach (var r in item.GetComponentsInChildren<Renderer>()) if (first) { b = r.bounds; first = false; } else b.Encapsulate(r.bounds);
+            return b;
+        }
+        var box = Box();
+        item.localScale *= size / Mathf.Max(.01f, box.size.y, box.size.z);
+        item.position += at - Box().center;
+    }
+
+    // Tonight's pick big on the freezer door, the older ones below it.
+    void HangPhotos()
+    {
+        foreach (var o in _prints) if (o != null) Destroy(o);
+        _prints.Clear();
+        for (int i = 0; i < _night.Fridge.Count && i < 6; i++)
+        {
+            var photo = _night.Fridge[i];
+            float w = i == 0 ? .50f : .335f;
+            var at = i == 0 ? new Vector3(-.04f, 1.63f, 0f) : new Vector3(i % 2 == 1 ? -.23f : .15f, 1.14f - .31f * ((i - 1) / 2), 0f);
+            var card = new GameObject("Print").transform;
+            card.SetParent(_fridge, false);
+            card.localPosition = at + Vector3.back * (.002f * i);
+            card.localRotation = Quaternion.Euler(0f, 0f, ((photo.Info.Id * 37) % 13 - 6) * .9f);
+            _prints.Add(card.gameObject);
+            Print(card, new Vector3(0f, -.03f * w, 0f), new Vector2(w, w * .87f), Paper);
+            var m = FlatLook.Make("Photo", new Color(.82f, .80f, .76f), photo.Texture);
+            _prints.Add(m);
+            Print(card, new Vector3(0f, .03f * w, -.002f), new Vector2(w * .92f, w * .69f), m);
+            Print(card, new Vector3(0f, w * .41f, -.004f), new Vector2(.035f, .035f), Slot("magnet" + i % 3, i % 3 == 0 ? new Color(.85f, .2f, .2f) : i % 3 == 1 ? new Color(.95f, .75f, .2f) : new Color(.2f, .6f, .8f), .5f));
+            if (i == 0) Text(card, new Vector3(0f, -w * .385f, -.004f), new Vector2(w * .95f, .08f), .026f, new Color(.16f, .13f, .20f), TextAlignmentOptions.Center, UIKit.Face.Body).text = $"<noparse>{photo.Info.Caption}</noparse>";
+        }
+    }
+
+    Material _paper;
+    Material Paper
+    {
+        get
+        {
+            if (_paper != null) return _paper;
+            _paper = FlatLook.Make("Photo paper", new Color(.80f, .77f, .70f));
+            _made.Add(_paper);
+            return _paper;
+        }
+    }
+
+    void Print(Transform card, Vector3 at, Vector2 size, Material m)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+        Destroy(go.GetComponent<Collider>());
+        go.transform.SetParent(card, false);
+        go.transform.localPosition = at;
+        go.transform.localScale = new Vector3(size.x, size.y, 1f);
+        go.GetComponent<Renderer>().sharedMaterial = m;
+        go.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
     }
 
     void DrawMap(CityGenerator city)
     {
-        _title.text = $"{city.Theme.displayName.ToUpperInvariant()}\n<size=45%><color=#FFC45C>NIGHT {_night.Night.Number}   ·   BRING HOME ${_night.MoneyGoal}</color></size>";
+        _title.text = $"{city.Theme.displayName.ToUpperInvariant()}\n<size=45%><color=#FFC45C>NIGHT {_night.Night.Number}   ·   BRING HOME ${_night.MoneyGoal}{(_night.Night.Twist == Twist.None ? "" : "   ·   " + Twists.Name(_night.Night.Twist))}</color></size>";
         var text = new System.Text.StringBuilder();
         for (int i = 0; i < city.Bars.Count; i++)
         {
@@ -326,8 +534,18 @@ public sealed class CrewHouse : MonoBehaviour
             text.Append($"\n<color=#D8D0E6>{special.Name}, {char.ToLowerInvariant(hint[0])}{hint.Substring(1)}");
             foreach (var good in bar.Goods) text.Append("  ·  " + BarGoods.Get(good).Name);
             text.Append("</color>\n");
-            if (i == _night.MooseBar) text.Append("<b><color=#FF7A5C>MOOSE HEAD ON THE WALL</color></b>\n");
+            if (i == _night.TrophyBar) text.Append(_night.TonightsTrophy == Trophy.Moose ? "<b><color=#FF7A5C>MOOSE HEAD ON THE WALL</color></b>\n" : "<b><color=#FF7A5C>JUKEBOX BY THE DOOR. IT WON'T STOP PLAYING</color></b>\n");
         }
+        // What only turns up here. What the crew hasn't had yet stays a secret.
+        var finds = LootTable.Of(city.Theme);
+        if (finds.Length > 0)
+        {
+            text.Append("<b><color=#6BFF9E>IN THESE STREETS</color></b>  ");
+            for (int i = 0; i < finds.Length; i++) text.Append((i > 0 ? "  ·  " : "") + (_night.HouseNow.HasFound(finds[i]) ? LootTable.Get(finds[i]).Name : i == finds.Length - 1 ? "??? (rare)" : "???"));
+            text.Append("\n");
+        }
+        if (_night.GooseHome is { } goose) text.Append($"<b><color=#FF7A5C>A GOOSE LIVES BY THE {goose.name.ToUpperInvariant().Replace("THE ", "")}. IT GIVES YOU AWAY</color></b>\n");
+        if (LootTable.IsVillage(city.Theme)) text.Append("<b><color=#FF7A5C>THE FOUNDER'S STATUE WALKS HERE</color></b>\n");
         _bars.text = text.ToString();
 
         if (_pins != null) Destroy(_pins.gameObject);
@@ -355,7 +573,8 @@ public sealed class CrewHouse : MonoBehaviour
             var p = On(world);
             Text(_pins, new Vector3(p.x, p.y, -.01f), new Vector2(.6f, .16f), size, color, TextAlignmentOptions.Center).text = label;
         }
-        for (int i = 0; i < city.Bars.Count; i++) Pin(city.Bars[i].transform.position, (i + 1).ToString(), i == _night.MooseBar ? new Color(1f, .48f, .36f) : Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f), .17f);
+        for (int i = 0; i < city.Bars.Count; i++) Pin(city.Bars[i].transform.position, (i + 1).ToString(), i == _night.TrophyBar ? new Color(1f, .48f, .36f) : Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f), .17f);
+        if (_night.GooseHome is { } nest) Pin(_layout.World(nest.spot), "GOOSE", new Color(1f, .48f, .36f), .095f);
         if (city.Home != null) Pin(city.Home.position, "HOME", UIKit.Good, .105f);
         if (city.SpawnPoints.Count > 0) Pin(city.SpawnPoints[0].position, "TAXI", UIKit.Amber, .105f);
     }

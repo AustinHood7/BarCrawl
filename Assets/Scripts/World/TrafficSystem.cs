@@ -616,9 +616,13 @@ public class TrafficSystem : MonoBehaviour
         }
     }
 
+    /// <summary>Tests: ordinary cars pass through the player.</summary>
+    internal static bool Harmless;
+
     /// <summary>The local player's owner checks it against every car: a moving car knocks you flat.</summary>
     void CheckHits()
     {
+        if (Harmless) return;
         var me = NetworkPlayer.Local;
         if (me == null || Time.time < _hitCooldown) return;
         Vector3 p = _root.InverseTransformPoint(me.transform.position);
@@ -635,6 +639,7 @@ public class TrafficSystem : MonoBehaviour
             Vector3 dir = _root.TransformDirection(dirLocal);
             me.ApplyHitLocal(dir * (hitKnock + c.speed * hitKnockPerSpeed), true, hurts: true);
             _hitCooldown = Time.time + 1.5f;
+            CameraRoll.HitByCar();
             break;
         }
     }

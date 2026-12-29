@@ -61,9 +61,13 @@ public class CityNavMesh : MonoBehaviour
         if ((_ready || _op != null) && (city == null || !city.HasCity)) Clear();
     }
 
+    /// <summary>The city is about to go: a bake still reading its meshes in the background has to stop first.</summary>
+    public static void CityGoing() { if (Instance != null) Instance.Clear(); }
+
     void Clear()
     {
         _ready = false;
+        if (_op != null && !_op.isDone && _data != null) NavMeshBuilder.Cancel(_data);
         _op = null;
         if (_instance.valid) _instance.Remove();
         _instance = default;
