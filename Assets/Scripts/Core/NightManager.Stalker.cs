@@ -20,6 +20,8 @@ public partial class NightManager
     [SerializeField] private float stalkSees = 10f, stalkCone = 62f;
     [Tooltip("How far off it can pick up a trail (m) and how long one lasts (s).")]
     [SerializeField] private float stalkSmells = 6f, stalkTrail = 25f;
+    [Tooltip("How much faster (m/s) it chases somebody blind drunk: sober you can just about outrun it.")]
+    [SerializeField] private float stalkThirst = 2.6f;
     [Tooltip("Sniffing about / going to look at a noise / creeping up on you / running (m/s). A sober sprint is 6.")]
     [SerializeField] private float stalkSniffs = 2.5f, stalkLooks = 3.9f, stalkCreeps = 2.1f, stalkRuns = 5.6f;
     [Tooltip("Seconds it stands still when it hears something / keeps its nose at a hiding place / may hear you breathe there before it has you.")]
@@ -377,6 +379,8 @@ public partial class NightManager
             return false;
         }
         bool runs = s.Mode == SkinMode.Chasing;
+        // A drunk throws himself down the street faster than he can run, and it follows the smell of that better than anything.
+        float pace = stalkRuns + (fair ? p.Controller.Drunkness.Drunk * stalkThirst : 0f);
         if (!runs && (far < 5f || Time.time - k.ModeAt > 4.5f || fair && Flat(p.SyncedVelocity).magnitude > 4.4f)) { Mood(ref s, SkinMode.Chasing, k.Known + Vector3.up); runs = true; }
         if (Time.time >= m.Repath) { m.Repath = Time.time + .25f; SkinAim(m, k.Known); }
         if (far < 1.3f && sees)
@@ -385,7 +389,7 @@ public partial class NightManager
             if (CityNavMesh.Sample(back, .4f, out back)) m.Position = back;
             m.Speed = skinCloseSpeed;
         }
-        else SkinWalk(m, runs ? far < 3.2f ? Mathf.Min(stalkRuns, 4.6f) : stalkRuns : stalkCreeps, sees ? 1.4f : .3f, true);
+        else SkinWalk(m, runs ? far < 3.2f ? pace * .82f : pace : stalkCreeps, sees ? 1.4f : .3f, true);
         if (sees && far < 7f) m.Yaw = Mathf.MoveTowardsAngle(m.Yaw, Facing(m.Position, k.Known, m.Yaw), 300f * dt);
         bool reach = sees && Flat(p.transform.position - m.Position).magnitude < SkinCatch && Mathf.Abs(p.transform.position.y - 1f - m.Position.y) < 1.6f;
         m.Grab = reach ? m.Grab + dt : Mathf.Max(0f, m.Grab - 2f * dt);

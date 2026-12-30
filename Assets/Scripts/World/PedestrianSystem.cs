@@ -101,6 +101,14 @@ public class PedestrianSystem : MonoBehaviour
         _streetPeople.Add(t);
     }
 
+    /// <summary>Somebody from the crowd who isn't in it: no body to bump into, no id, no thoughts. The caller's to throw away.</summary>
+    internal Animator Loner(int seed, Vector3 world, Vector3 forward, Transform parent)
+    {
+        var (t, anim, _) = Spawn(-1, "Loner", seed, parent, parent.InverseTransformPoint(world), forward, 0f, false);
+        if (t != null && anim == null) { Destroy(t.gameObject); return null; }
+        return anim;
+    }
+
     public bool HasBuilt(CityLayout layout) => _layout == layout;
 
     /// <summary>

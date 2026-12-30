@@ -52,6 +52,8 @@ public class CityLayout
         public float drunk;
     }
     public List<Area> areas = new();
+    /// <summary>Tables in the bars you could get under (world; the pool table is the wide one). They are merged into the rooms, so there is no object to find.</summary>
+    public List<(Vector3 at, bool pool)> tables = new();
     /// <summary>Streets without cars: (0 = along x, 1 = along z; which street; which stretch).</summary>
     public HashSet<(int axis, int line, int seg)> closed = new();
     /// <summary>Everything here is on the straight plan. This says where it really stands.</summary>

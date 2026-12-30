@@ -284,6 +284,9 @@ public sealed class CrewHouse : MonoBehaviour
         _jukebox.SetActive(false); _goose.SetActive(false);
         Put("Interior/Int_PTrophies", -1.55f, 1.5f, D - .02f, 180f, false);
         Put("Interior/Int_PFramesB", -1.75f, 2.25f, D - .03f, 180f, false);
+        // The late film. After a night when something showed itself there's nothing on but snow.
+        var tv = Put("Interior/Int_PTV", 2.62f, 2.72f, D - .5f, 188f, false);
+        tv.gameObject.AddComponent<HouseTV>();
         Put("Interior/Int_PRug", 0f, .004f, 3f, 0f, false, 1.25f);
         Put("Interior/Int_PSofa", 0f, 0f, 1.15f, 0f);
         Put("Interior/Int_HArmchair", 2.35f, 0f, 3.15f, -100f);

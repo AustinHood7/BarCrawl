@@ -52,7 +52,7 @@ public partial class NightManager
         get
         {
             var b = _blackout.Value;
-            if (!IsSpawned || b.Start <= 0.0 || _phase.Value != NightPhase.Run || city == null || b.Seed != city.Seed) return -1f;
+            if (!IsSpawned || b.Start == 0.0 || _phase.Value != NightPhase.Run || city == null || b.Seed != city.Seed) return -1f;
             return (float)(NetworkManager.ServerTime.Time - b.Start);
         }
     }
@@ -66,6 +66,16 @@ public partial class NightManager
             if (t < 0f || over >= ReturnTakes) return BlackoutPhase.None;
             if (over >= 0f) return BlackoutPhase.Returning;
             return t < CutAt ? BlackoutPhase.Omens : t < DarkAt ? BlackoutPhase.Cut : t < LampAt ? BlackoutPhase.Dark : t < HuntAt ? BlackoutPhase.Arrival : BlackoutPhase.Hunt;
+        }
+    }
+    /// <summary>How wrong the night has got: 0 = it's just a night out .. 1 = the power is about to go, 2 = it's back on again.</summary>
+    public float Uneasy
+    {
+        get
+        {
+            if (BlackoutAge >= 0f) return BlackoutOver >= 0f ? 2f : 1f;
+            var b = _blackout.Value;
+            return Mathf.Clamp01(RunSeconds / (b.Start == 0.0 ? 330f : Mathf.Max(60f, (float)(b.Start - _runStart.Value))));
         }
     }
     /// <summary>The lights are out and it's about.</summary>
@@ -202,8 +212,11 @@ public partial class NightManager
             Vector3 along = Vector3.Cross(Vector3.up, f.normal), mid = f.front - f.normal * .45f;
             Vector3 one = L.World(mid - along * (f.width * .5f - 1f)), two = L.World(mid + along * (f.width * .5f - 1f));
             float d = Flat(one - eye).magnitude;
-            if (d < 12f || d > 44f || !Up(ref one) || !Up(ref two) || Mathf.Abs(one.y - two.y) > .4f || one.y - eye.y > d * .75f) continue;
-            if (!NetworkPlayer.Clear(eye, one + Vector3.up * 2f) || !NetworkPlayer.Clear(eye, two + Vector3.up * 2f)) continue;
+            if (d < 10f || d > 65f || !Up(ref one) || !Up(ref two) || Mathf.Abs(one.y - two.y) > .4f || one.y - eye.y > d * 1.2f) continue;
+            // Most of the walk has to show against the sky; awnings and signs may take a bite out of it.
+            int seen = 0;
+            for (int i = 0; i < 4; i++) if (NetworkPlayer.Clear(eye, Vector3.Lerp(one, two, i / 3f) + Vector3.up * 1.7f)) seen++;
+            if (seen < 3) continue;
             float s = Vector3.Dot(Flat(one - eye).normalized, p.transform.forward) * 14f - Mathf.Abs(d - 21f) * 1.5f;
             if (s > top) { top = s; a = one; b = two; }
         }

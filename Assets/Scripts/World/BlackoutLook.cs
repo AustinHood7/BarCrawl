@@ -14,7 +14,7 @@ public sealed class BlackoutLook : MonoBehaviour
     static readonly float[] Rings = { 150f, 112f, 84f, 64f, 47f, 32f, 18f, 0f };
 
     /// <summary>What's left of the light when there's only the moon.</summary>
-    const float Moon = .5f;
+    const float Moon = .64f;
 
     /// <summary>Everybody in the street stands still and looks at this (null = they don't).</summary>
     public static Vector3? Stare { get; private set; }

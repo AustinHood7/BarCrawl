@@ -23,12 +23,15 @@ public sealed class BlackoutReview : CityReviewBase
     [MenuItem("BarCrawl/Test/Blackout Review 3 (hiding)")]
     static void Hiding() { SessionState.SetInt("BlackoutPart", 3); Begin<BlackoutReview>(); }
 
+    [MenuItem("BarCrawl/Test/Blackout Review 4 (a bar)")]
+    static void Inside() { SessionState.SetInt("BlackoutPart", 4); Begin<BlackoutReview>(); }
+
     // Straight to the hunt, which then doesn't end by itself.
     IEnumerator Loose()
     {
         _night.BlackoutIn(.1f, 3600f);
         yield return Wait(.3f);
-        foreach (float to in new[] { NightManager.CutAt - .4f, NightManager.DarkAt - .2f, NightManager.SplitAt - .6f }) { _night.BlackoutSkip(to); yield return Wait(.9f); }
+        foreach (float to in new[] { NightManager.CutAt - .4f, NightManager.DarkAt - .2f, NightManager.SplitAt - .6f }) { _night.BlackoutSkip(to); yield return Wait(.9f); Note($"    asked for {to:0.0}: {_night.BlackoutAge:0.0} s in, {_night.Blackout}, {_night.CurrentPhase}, home {_night.IsHome(_me.OwnerClientId)}, stalker {_night.Stalker} {It.Mode}"); }
         yield return Until(() => _night.Blackout == BlackoutPhase.Hunt && _night.Stalker >= 0 && It.Mode is not (SkinMode.Turning or SkinMode.Loose), 9f);
     }
 
@@ -126,7 +129,7 @@ public sealed class BlackoutReview : CityReviewBase
         Shot("blackout_3_dark");
 
         // ── the last lamp ──
-        yield return Until(() => _night.Stalker >= 0 && View() != null && PedestrianSystem.Instance.Find(NightManager.StrangerId) != null, 5f);
+        yield return Until(() => _night.Stalker >= 0 && View() != null && PedestrianSystem.Instance.Find(NightManager.StrangerId) != null && look.LastLamp && look.LastLamp.enabled, 5f);
         Expect(It.Mode == SkinMode.Wearing && look.LastLamp && look.LastLamp.enabled, $"a lamp comes back, somebody stands under it, {Gap:0} m away");
         bool seen = NetworkPlayer.Clear(Ground + Vector3.up * 1.6f, It.Position + Vector3.up * 1.5f);
         Expect(seen, "where I can see it");
@@ -202,8 +205,33 @@ public sealed class BlackoutReview : CityReviewBase
         _in.MoveOverride = Vector2.zero; _in.SprintOverride = null;
         Expect(!_me.KnockedOut && ran > from - .6f, $"a sober sprint: {from:0.0} m became {ran:0.0} m, not caught");
 
+        // The same with a skinful: legs all over the place, and it gains.
+        _me.SetSobrietyRpc(.15f); yield return Wait(.4f);
+        _night.StalkerPut(a, Quaternion.LookRotation(along).eulerAngles.y);
+        Stand(a + along * 5f, b);
+        yield return Until(() => It.Mode == SkinMode.Chasing, 3f);
+        from = Gap;
+        _in.MoveOverride = Vector2.up; _in.SprintOverride = true;
+        yield return Until(() => _me.KnockedOut, 6f);
+        ran = Gap;
+        _in.MoveOverride = Vector2.zero; _in.SprintOverride = null;
+        Expect(_me.KnockedOut || ran < from - .5f, $"a drunk one: {from:0.0} m became {ran:0.0} m{(_me.KnockedOut ? ", caught" : "")} ({It.Mode}, me {Flat(_me.SyncedVelocity).magnitude:0.0} m/s, it {It.Speed:0.0} m/s)");
+        _me.SetSobrietyRpc(1f);
+        yield return Until(() => It.Mode is not (SkinMode.Carrying or SkinMode.Chasing), 25f);
+        yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
+
+        // Behind its back, at a walk: it never knows.
+        _night.StalkerPut(a, Quaternion.LookRotation(-along).eulerAngles.y);
+        Stand(a + along * 8f, b);
+        _in.MoveOverride = Vector2.up;
+        bool noticed = false;
+        yield return Until(() => noticed |= It.Mode is SkinMode.Stalking or SkinMode.Chasing, 3f);
+        _in.MoveOverride = Vector2.zero;
+        Expect(!noticed, $"walking off quietly behind its back works ({It.Mode}, {Gap:0.0} m)");
+
         }
-        if (_part == 2) { yield return Bar(kinds, a, b); yield break; }
+        if (_part == 4) yield return Bar(kinds, a, b);
+        if (_part != 3) yield break;
 
         // ── hiding ──
         for (int kind = 0; kind < 5; kind++)
@@ -315,8 +343,13 @@ public sealed class BlackoutReview : CityReviewBase
             Stand(kinds[table].Stand, kinds[table].Position);
             var bar = _night.City.Bars.OrderBy(x => Flat(x.transform.position - kinds[table].Stand).sqrMagnitude).First().transform;
             if (Flat(_night.City.MeetingDoor.position - kinds[table].Stand).magnitude < Flat(bar.position - kinds[table].Stand).magnitude) bar = _night.City.MeetingDoor;
-            CityNavMesh.Sample(bar.position + bar.forward * 4f, 2f, out var outside);
             yield return Wait(.3f);
+            var nav = new UnityEngine.AI.NavMeshPath(); var way = new Vector3[64];
+            Vector3 outside = bar.position;
+            for (int i = 0; i < 24; i++)   // out in the street, not up on something
+                if (CityNavMesh.Sample(new Vector3(bar.position.x, Ground.y, bar.position.z) + Quaternion.Euler(0f, (i % 5 - 2) * 20f, 0f) * bar.forward * (3f + i / 5), 1f, out outside) && CityNavMesh.Path(outside, Ground, nav, way, out _) > 0) break;
+            int steps = CityNavMesh.Path(outside, Ground, nav, way, out float long_);
+            Note($"    in {bar.name}: from outside {outside} to me {Ground}: {steps} corners, {long_:0.0} m, ends {(steps > 0 ? Flat(way[steps - 1] - Ground).magnitude : -1f):0.0} m short, {nav.status}");
             _night.StalkerPut(outside, Quaternion.LookRotation(-bar.forward).eulerAngles.y);
             _night.Racket(_me.transform.position, 40f);
             yield return Until(() => Gap < 3f || _me.KnockedOut, 14f);

@@ -133,6 +133,7 @@ public partial class NightManager : NetworkBehaviour
         if (GetComponent<WeatherSystem>() == null) gameObject.AddComponent<WeatherSystem>();
         if (GetComponent<PropSpawner>() == null) gameObject.AddComponent<PropSpawner>();   // grabbable props (host spawns)
         if (GetComponent<LightsOut>() == null) gameObject.AddComponent<LightsOut>();
+        if (GetComponent<Undertones>() == null) gameObject.AddComponent<Undertones>();
         if (GetComponent<BlackoutLook>() == null) gameObject.AddComponent<BlackoutLook>();
         if (GetComponent<BlackoutHUD>() == null) gameObject.AddComponent<BlackoutHUD>();
         if (GetComponent<CameraRoll>() == null) gameObject.AddComponent<CameraRoll>();

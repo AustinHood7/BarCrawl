@@ -20,7 +20,7 @@ public partial class NightManager
         public Vector3 Position, Stand, Eye;   // the thing (at ground level), where you step out, where you look out from
         public bool Equals(HideSpot o) => Seed == o.Seed && Kind == o.Kind && Position == o.Position && Stand == o.Stand && Eye == o.Eye;
         public readonly int Room => Kind == HideKind.Car ? 2 : 1;
-        public readonly string Name => Kind switch { HideKind.Skip => "in the skip", HideKind.Car => "in the car", HideKind.Bush => "in the bush", HideKind.Loo => "in the loo", _ => "under the table" };
+        public readonly string Name => Kind switch { HideKind.Skip => "in the skip", HideKind.Car => "in the car", HideKind.Bush => "in the bush", HideKind.Loo => "in the loo", _ => "behind the table" };
     }
 
     const float HideReach = 1.7f;
@@ -73,17 +73,17 @@ public partial class NightManager
         foreach (var t in L.root.GetComponentsInChildren<Transform>())
         {
             string n = t.name;
-            HideKind? kind = n switch { "Dumpster" => HideKind.Skip, "ParkedCar" => HideKind.Car, "Bush" => HideKind.Bush, "A_PortaLoo" => HideKind.Loo, _ => n.StartsWith("Int_PBarrelTable") || n.StartsWith("Int_PPoolTable") ? HideKind.Table : null };
+            HideKind? kind = n switch { "Dumpster" => HideKind.Skip, "ParkedCar" => HideKind.Car, "Bush" => HideKind.Bush, "A_PortaLoo" => HideKind.Loo, _ => null };
             if (kind is not HideKind k) continue;
             found.Add(k switch
             {
-                HideKind.Skip => (k, t.position, .55f, 1.12f, 0),
+                HideKind.Skip => (k, t.position, .55f, 1.25f, 0),
                 HideKind.Loo => (k, t.position, .5f, 1.5f, 0),
-                HideKind.Table => (k, t.position, n.StartsWith("Int_PPool") ? .8f : .35f, .5f, 1),
                 HideKind.Bush => (k, t.position, .4f, .62f, 2),
                 _ => (k, t.position, .9f, 1.12f, 3),
             });
         }
+        foreach (var (at, pool) in L.tables) found.Add((HideKind.Table, at, pool ? .8f : .35f, .5f, 1));
         // The odd ones first, cars to fill the gaps. A private order: nothing here touches the city's own dice.
         var rnd = new System.Random(L.seed ^ 0x41DE);
         found = Shuffle(found, rnd);

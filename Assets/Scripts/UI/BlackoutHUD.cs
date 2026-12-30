@@ -43,7 +43,7 @@ public sealed class BlackoutHUD : MonoBehaviour
         _what.rectTransform.Fill(82f, 0f, 16f, 0f); _what.alignment = TextAlignmentOptions.Left;
 
         _lungs = UIKit.Panel(root, "Breath", UIKit.Cyan);
-        _lungs.At(UIKit.Bottom, new Vector2(0f, 78f), new Vector2(620f, 104f));
+        _lungs.At(UIKit.Bottom, new Vector2(0f, 122f), new Vector2(620f, 104f));
         (_keyHold, _) = Cap(_lungs, "SPACE", 22f, 20f);
         _state = UIKit.Label(_lungs, "State", "", UIKit.Face.Bold, 25f, UIKit.Text);
         _state.rectTransform.Fill(148f, 10f, 200f, 52f); _state.alignment = TextAlignmentOptions.Left;
