@@ -174,7 +174,7 @@ public class WeatherSystem : MonoBehaviour
     {
         const double Window = 11.0;
         int n = (int)(clock / Window);
-        if (Hash(seed ^ n, 71) > .62f) return 0f;
+        if (Hash(seed ^ n, 71) > .62f || CityPower.Dark > .5f && n % 2 == 0) return 0f;   // in a blackout it's the only light there is: about two a minute
         float at = 1f + 6f * Hash(seed ^ n, 72), since = (float)(clock - n * Window) - at, far = Hash(seed ^ n, 73);
         if (since > .5f + 2.2f * far && since < 4f && _lastClap != n)
         {

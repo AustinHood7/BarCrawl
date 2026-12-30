@@ -113,13 +113,14 @@ public static class CombatFX
         Burst(point, strength, heavy);
     }
 
-    static void Play(AudioClip clip, Vector3 pos, float volume, float pitch)
+    static void Play(AudioClip clip, Vector3 pos, float volume, float pitch, float near = 1.5f)
     {
         var a = _pool[_next];
         _next = (_next + 1) % _pool.Length;
         a.transform.position = pos;
         a.clip = clip;
         a.volume = volume;
+        a.minDistance = near;
         a.pitch = pitch * (0.92f + 0.16f * (float)_rng.NextDouble());
         a.Play();
     }
@@ -201,12 +202,14 @@ public static class CombatFX
     }
 
     static readonly Dictionary<string, AudioClip> _named = new();
-    static void PlayNamed(string name, float seconds, int seed, Vector3 at, float volume, float pitch, System.Func<float, float, float, float> shape)
+    static void PlayNamed(string name, float seconds, int seed, Vector3 at, float volume, float pitch, System.Func<float, float, float, float> shape, float near = 1.5f)
     {
         if (!Ensure()) return;
         if (!_named.TryGetValue(name, out var clip) || !clip) _named[name] = clip = Noise(name, seconds, seed, shape);
-        Play(clip, at, volume, pitch);
+        Play(clip, at, volume, pitch, near);
     }
+    /// <summary>In a dead town, where you can't see it, you hear how far off it is and where: loud close up, still there across the street.</summary>
+    static float Carries => CityPower.Dark > .5f ? 3.5f : 1.5f;
     static float Buzz(float hz, float t) { float p = Mathf.Repeat(hz * t, 1f); return 1f - 2f * p; }
     static float Tone(float hz, float t) => Mathf.Sin(2f * Mathf.PI * hz * t);
     static float Gate(float t, float from, float to, float edge = .015f) => Mathf.Clamp01((t - from) / edge) * Mathf.Clamp01((to - t) / edge);
@@ -214,10 +217,10 @@ public static class CombatFX
     /// <summary>Something tall and soft-footed, with claws.</summary>
     public static void AlienStep(Vector3 at, float strength) => PlayNamed("AlienStep", .32f, 91, at, .3f + .5f * strength, .92f, (t, n, low) =>
         Tone(54f - 60f * t, t) * Mathf.Exp(-t * 17f) * .9f + low * 1.6f * Mathf.Exp(-t * 30f)
-        + n * .3f * (Gate(t, .035f, .05f, .004f) + .7f * Gate(t, .075f, .087f, .004f) + .5f * Gate(t, .1f, .11f, .004f)));
+        + n * .3f * (Gate(t, .035f, .05f, .004f) + .7f * Gate(t, .075f, .087f, .004f) + .5f * Gate(t, .1f, .11f, .004f)), Carries);
     /// <summary>The noise it makes while it looks at you: clicks that speed up.</summary>
     public static void Chitter(Vector3 at, float pitch = 1f) => PlayNamed("Chitter", .9f, 92, at, .5f, pitch, (t, n, low) =>
-        (Tone(1250f + 500f * Mathf.Sin(t * 31f), t) * .5f + n * .5f) * Mathf.Exp(-Mathf.Repeat(t * (16f + 26f * t), 1f) * 9f) * Mathf.Clamp01(t * 20f) * Mathf.Clamp01((.9f - t) * 5f));
+        (Tone(1250f + 500f * Mathf.Sin(t * 31f), t) * .5f + n * .5f) * Mathf.Exp(-Mathf.Repeat(t * (16f + 26f * t), 1f) * 9f) * Mathf.Clamp01(t * 20f) * Mathf.Clamp01((.9f - t) * 5f), Carries);
     /// <summary>A skin coming off.</summary>
     public static void Tear(Vector3 at) => PlayNamed("Tear", 1.1f, 93, at, .9f, 1f, (t, n, low) =>
         (n * Mathf.Pow(Mathf.PerlinNoise(t * 46f, 9f), 2.2f) * 1.6f + low * 1.8f * Mathf.Abs(Mathf.Sin(t * 38f))) * Mathf.Clamp01(t * 14f) * Mathf.Clamp01((1.1f - t) * 3f)
@@ -241,7 +244,7 @@ public static class CombatFX
     }
     /// <summary>It has got its nose to the ground: two short pulls and a long one.</summary>
     public static void Sniff(Vector3 at, float pitch = 1f) => PlayNamed("Sniff", 1.15f, 98, at, .75f, pitch, (t, n, low) =>
-        (n * .7f - low * 1.2f) * (Gate(t, 0f, .16f, .05f) * .7f + Gate(t, .24f, .4f, .05f) * .8f + Gate(t, .52f, 1.1f, .16f)) * (.75f + .25f * Mathf.Sin(t * 190f)));
+        (n * .7f - low * 1.2f) * (Gate(t, 0f, .16f, .05f) * .7f + Gate(t, .24f, .4f, .05f) * .8f + Gate(t, .52f, 1.1f, .16f)) * (.75f + .25f * Mathf.Sin(t * 190f)), Carries);
     /// <summary>All the air you had, at once.</summary>
     public static void Gasp(Vector3 at) => PlayNamed("Gasp", .7f, 99, at, .8f, 1f, (t, n, low) =>
         (n * .5f - low * .6f) * Gate(t, 0f, .5f, .09f) * (1f + .8f * t) + Tone(420f + 260f * t, t) * .12f * Gate(t, .03f, .42f, .08f));

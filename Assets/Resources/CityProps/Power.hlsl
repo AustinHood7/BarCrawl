@@ -3,6 +3,7 @@
 // The town's electricity. World/CityPower.cs writes these and does the same sum for the real lights: change both.
 float4 _Blackout;       // xy = what the dark closes in on, z = metres round it that still have power (0 = no blackout), w = depth of the dips
 float4 _LastLamp;       // xy = the one lamp that goes its own way, z = how bright, w = its reach (0 = there is none)
+float _Dark;            // 0 = an ordinary night, 1 = everything is dead, also what isn't on the grid
 half CityPower(float3 ws)
 {
     if (_Blackout.z <= 0 || ws.y < -25) return 1;              // the crew's house has its own fuse box

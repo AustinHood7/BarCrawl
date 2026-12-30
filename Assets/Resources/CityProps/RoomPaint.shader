@@ -72,7 +72,7 @@ Shader "BarCrawl/RoomPaint"
                     light *= SampleAmbientOcclusion(GetNormalizedScreenSpaceUV(i.cs));
                 #endif
                 half power = CityPower(i.ws);
-                light = light * power + (1 - power) * half3(0.028, 0.036, 0.055);      // what the moon sends through the windows
+                light = light * power + (1 - power) * half3(0.028, 0.036, 0.055) * (1 - 0.97 * _Dark);      // what the moon sends through the windows
                 half3 col = lerp(paint * light, paint * (0.25 + 1.5 * saturate(_LampA.w)) * power, _Glow * step(0.01, power));
                 return half4(MixFog(col, i.fog), 1);
             }

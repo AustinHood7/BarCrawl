@@ -3,17 +3,23 @@ using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
 
+/// <summary>What a car is up to: driving, standing at the kerb on its right or left with everything off, or not in town at all (a blackout).</summary>
+public enum CarWay : byte { Drives, Right, Left, Gone }
+
 /// <summary>One traffic car as the host sees it: which lane edge it's on, how many edges it has driven, how far along, how fast.</summary>
 public struct TrafficCarState : INetworkSerializable, IEquatable<TrafficCarState>
 {
     public ushort edge, hop;
     public float d, speed;
+    public CarWay way;
+    public float stop;      // where along the street it stands at the kerb
 
     public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter
     {
         s.SerializeValue(ref edge); s.SerializeValue(ref hop); s.SerializeValue(ref d); s.SerializeValue(ref speed);
+        s.SerializeValue(ref way); s.SerializeValue(ref stop);
     }
-    public bool Equals(TrafficCarState o) => edge == o.edge && hop == o.hop && d == o.d && speed == o.speed;
+    public bool Equals(TrafficCarState o) => edge == o.edge && hop == o.hop && d == o.d && speed == o.speed && way == o.way && stop == o.stop;
     public override bool Equals(object obj) => obj is TrafficCarState o && Equals(o);
     public override int GetHashCode() => (edge * 397) ^ (hop * 31) ^ d.GetHashCode();
 }
@@ -34,6 +40,10 @@ public struct TrafficCarState : INetworkSerializable, IEquatable<TrafficCarState
 /// into NightManager.TrafficCars a few times a second and clients ease their cars toward it. Route choices
 /// come from a hash of (car, hop), so host and clients pick the same turns. Getting hit is checked by each
 /// player's owner against the cars it sees (like punches): a hard knock-down.
+///
+/// In a blackout the streets empty. From the first omen the host takes cars nobody can see out of town and sends the others to
+/// a free bit of kerb (<see cref="CarWay"/>), where they go dark; afterwards they pull out, and the rest come back where nobody
+/// is looking. The host rules, the state carries it, so late joiners see the same empty street.
 /// </summary>
 public class TrafficSystem : MonoBehaviour
 {
@@ -64,7 +74,7 @@ public class TrafficSystem : MonoBehaviour
     const float StopBack = StopLine + 0.4f + HalfLength;   // ... and to the middle of a car waiting there
 
     class Node { public Vector3 p; public readonly List<int> outs = new(); public int incoming, axis; public float offset; }   // axis = direction of the last street in: the only one if incoming < 2
-    class Edge { public int from, to, axis; public Vector3 a, b, dir; public float straight; }
+    class Edge { public int from, to, axis; public Vector3 a, b, dir; public float straight, shift; }   // shift = how far right of the middle of the street the lane runs
     class Car
     {
         public int edge, hop, from = -1;   // from = the street it came in by (-1 = not known)
@@ -73,6 +83,11 @@ public class TrafficSystem : MonoBehaviour
         public Transform t;
         public Material tail;
         public bool braking;
+        public CarWay way;
+        public float stop, off, slope, think;   // off = metres right of its lane, slope = how much it's turned while getting there
+        public Light lamp;
+        public bool Kerbed => way is CarWay.Right or CarWay.Left;
+        public bool Aside => Mathf.Abs(off) > HalfWidth + .7f;
         public TrafficCarState lastSeen;
     }
 
@@ -180,6 +195,7 @@ public class TrafficSystem : MonoBehaviour
     {
         var e = new Edge { from = from, to = to, axis = axis, a = _nodes[from].p + offset, b = _nodes[to].p + offset };
         e.dir = (e.b - e.a).normalized;
+        e.shift = Vector3.Dot(offset, Vector3.Cross(Vector3.up, e.dir));
         e.straight = Mathf.Max(0.1f, (e.b - e.a).magnitude - 2f * _radius);
         _nodes[from].outs.Add(_edges.Count);
         _nodes[to].incoming++;
@@ -274,8 +290,8 @@ public class TrafficSystem : MonoBehaviour
         if (toLine > 6f) return true;                                             // too early to judge the junction itself
         for (int k = 0; k < _cars.Count; k++)
         {
-            if (k == id) continue;
             var o = _cars[k];
+            if (k == id || o.way == CarWay.Gone || o.Aside) continue;
             // In the junction, coming from another street (its tail counts too)?
             if (o.edge != c.edge && _edges[o.edge].to == E.to && o.d > _edges[o.edge].straight - StopBack + 0.8f) return false;
             if (_edges[o.edge].from == E.to && o.d < HalfLength && o.from != c.edge) return false;
@@ -356,7 +372,8 @@ public class TrafficSystem : MonoBehaviour
             if (s.edge >= _edges.Count) continue;
             var car = MakeCar(i);
             car.edge = s.edge; car.hop = s.hop; car.d = s.d; car.speed = s.speed; car.lastSeen = s;
-            Eval(i, car.edge, car.hop, car.d, out car.pos, out car.fwd);
+            car.way = s.way; car.stop = s.stop; car.off = car.Kerbed && s.speed < 1f ? Kerb(car) : 0f;
+            Pose(i, car);
             Place(car);
             _cars.Add(car);
         }
@@ -429,6 +446,7 @@ public class TrafficSystem : MonoBehaviour
         l.innerSpotAngle = 40f;
         l.shadows = LightShadows.None;
         CityLightCuller.Register(l, mains: false);
+        car.lamp = l;
 
         // Solid to players (a kinematic body pushes them; the knock-down comes from CheckHits).
         if (carModel == null || !carModel.OwnsCollision)
@@ -466,6 +484,9 @@ public class TrafficSystem : MonoBehaviour
     void Place(Car c)
     {
         if (c.t == null) return;
+        bool here = c.way != CarWay.Gone;
+        if (c.t.gameObject.activeSelf != here) c.t.gameObject.SetActive(here);
+        if (!here) return;
         c.t.localPosition = c.pos;
         c.t.localRotation = Quaternion.LookRotation(c.fwd);
     }
@@ -488,7 +509,7 @@ public class TrafficSystem : MonoBehaviour
         if (_root == null || _edges.Count == 0) return;
 
         SyncCarsToList();
-        if (!_night.IsServer) ApplyHostStates();
+        if (_night.IsServer) ServerClear(); else ApplyHostStates();
 
         _people.Clear();
         foreach (var p in NetworkPlayer.All) if (p != null) _people.Add(_root.InverseTransformPoint(p.transform.position));
@@ -496,7 +517,7 @@ public class TrafficSystem : MonoBehaviour
         if (crowd != null) foreach (var b in crowd.Bodies) if (b != null && b.Busy) _people.Add(_root.InverseTransformPoint(b.transform.position));
 
         float dt = Mathf.Min(Time.deltaTime, 0.1f);
-        for (int i = 0; i < _cars.Count; i++) Step(i, dt);
+        for (int i = 0; i < _cars.Count; i++) if (_cars[i].way != CarWay.Gone) Step(i, dt);
         for (int i = 0; i < _cars.Count; i++) Place(_cars[i]);
 
         if (_night.IsServer)
@@ -509,7 +530,7 @@ public class TrafficSystem : MonoBehaviour
                 for (int i = 0; i < _cars.Count && i < list.Count; i++)
                 {
                     var c = _cars[i];
-                    list[i] = new TrafficCarState { edge = (ushort)c.edge, hop = (ushort)c.hop, d = c.d, speed = c.speed };
+                    list[i] = new TrafficCarState { edge = (ushort)c.edge, hop = (ushort)c.hop, d = c.d, speed = c.speed, way = c.way, stop = c.stop };
                 }
             }
         }
@@ -536,14 +557,22 @@ public class TrafficSystem : MonoBehaviour
         if (toLine > -0.8f && !MayEnter(id, next, Mathf.Max(0f, toLine)))
             target = Mathf.Min(target, toLine <= 0.1f ? 0f : Mathf.Sqrt(2f * braking * toLine));
 
+        // A blackout: to the kerb, or if there is none, stop where nobody has to get past. Never in a junction.
+        if (c.Kerbed)
+        {
+            float to = c.stop - c.d;
+            target = Mathf.Min(target, to <= .05f ? 0f : Mathf.Max(.8f, Mathf.Sqrt(2f * acceleration * to)));
+        }
+        else if (Dead && c.d > 3f * HalfLength + 2f && toLine > -.8f) target = 0f;
+
         // The car ahead, measured along the road so it also counts round a corner; anything else only when it's right in front.
         Vector3 right = Vector3.Cross(Vector3.up, c.fwd);
         bool emergency = false;
         float toNext = EdgeLength(id, c.edge, c.hop) - c.d;
         for (int k = 0; k < _cars.Count; k++)
         {
-            if (k == id) continue;
             var o = _cars[k];
+            if (k == id || o.way == CarWay.Gone || o.Aside != c.Aside) continue;
             float f;
             if (o.edge == c.edge) f = o.d - c.d;
             else if (o.edge == next) f = toNext + o.d;
@@ -571,7 +600,13 @@ public class TrafficSystem : MonoBehaviour
         float decel = emergency ? emergencyBraking : braking;
         c.speed = target < c.speed ? Mathf.Max(target, c.speed - decel * dt) : Mathf.Min(target, c.speed + acceleration * dt);
         c.braking = target < c.speed + 0.1f && c.speed > 0.5f || c.speed < 0.3f;
-        if (c.tail != null) c.tail.SetColor("_EmissionColor", c.braking ? new Color(3f, 0.15f, 0.08f) : new Color(0.8f, 0.05f, 0.03f));
+        bool off = (c.Kerbed || Dead) && c.speed < .3f;   // parked: the lights go off
+        if (c.tail != null) c.tail.SetColor("_EmissionColor", off ? Color.black : (c.braking ? new Color(3f, 0.15f, 0.08f) : new Color(0.8f, 0.05f, 0.03f)) * CityPower.Battery);
+        CityLightCuller.Scale(c.lamp, off ? 0f : 1f);
+        // Over to the kerb in the last metres, and out again as it drives off.
+        float want = c.Kerbed && c.stop - c.d < 11f ? Kerb(c) : 0f, was = c.off;
+        c.off = Mathf.MoveTowards(c.off, want, c.speed * .32f * dt);
+        c.slope = Mathf.MoveTowards(c.slope, c.speed > .1f ? Mathf.Clamp((c.off - was) / (c.speed * dt), -.32f, .32f) : 0f, 1.1f * dt);
 
         c.d += c.speed * dt;
         float len = EdgeLength(id, c.edge, c.hop);
@@ -584,7 +619,145 @@ public class TrafficSystem : MonoBehaviour
             c.hop = (c.hop + 1) & 0xFFFF;
             len = EdgeLength(id, c.edge, c.hop);
         }
-        Eval(id, c.edge, c.hop, c.d, out c.pos, out c.fwd);
+        Pose(id, c);
+    }
+
+    /// <summary>Where the kerb is for a car that has to stand at it, in metres right of its lane.</summary>
+    float Kerb(Car c) => (c.way == CarWay.Left ? -1f : 1f) * (_radius - HalfWidth - .22f) - _edges[c.edge].shift;
+
+    void Pose(int id, Car c)
+    {
+        EvalFlat(id, c.edge, c.hop, c.d, out c.pos, out c.fwd);
+        Vector3 right = Vector3.Cross(Vector3.up, c.fwd);
+        c.pos += right * c.off;
+        c.fwd = (c.fwd + right * c.slope).normalized;
+        if (_warp == null) return;
+        c.fwd = _warp.Along(c.pos, c.fwd);
+        c.pos = _warp.Street(c.pos);
+    }
+
+    // ─────────────────────────── a blackout ───────────────────────────
+
+    /// <summary>The power has gone: whatever still drives stops.</summary>
+    bool Dead => _night != null && !_night.CarsOut && _night.BlackoutAge > NightManager.CutAt + 2f;
+    /// <summary>Cars on the move, on this machine (tests).</summary>
+    internal static int Moving { get { int n = 0; if (_instance != null) foreach (var c in _instance._cars) if (c.way != CarWay.Gone && c.speed > .2f) n++; return n; } }
+    /// <summary>Cars in the driving lane, at the kerb and out of town, on this machine (tests).</summary>
+    internal static (int lane, int kerb, int gone) Where
+    {
+        get
+        {
+            (int lane, int kerb, int gone) n = default;
+            if (_instance != null) foreach (var c in _instance._cars) if (c.way == CarWay.Gone) n.gone++; else if (c.Aside) n.kerb++; else n.lane++;
+            return n;
+        }
+    }
+    /// <summary>Tests: where the car with this number is, and what it's up to.</summary>
+    internal static List<(Vector3 at, CarWay way, float speed)> Cars
+    {
+        get
+        {
+            var all = new List<(Vector3, CarWay, float)>();
+            if (_instance != null && _instance._root != null) foreach (var c in _instance._cars) all.Add((_instance._root.TransformPoint(c.pos), c.way, c.speed));
+            return all;
+        }
+    }
+
+    readonly System.Random _dice = new();
+    float _nextBack;
+    int _turn;
+
+    // Host: who leaves, who parks, who comes back. A few cars a frame.
+    void ServerClear()
+    {
+        if (_cars.Count == 0) return;
+        if (!_night.CarsOut)
+        {
+            for (int n = 0; n < 3; n++)
+            {
+                var c = _cars[_turn = (_turn + 1) % _cars.Count];
+                if (c.way == CarWay.Gone || Time.time < c.think) continue;
+                c.think = Time.time + .2f;
+                bool night = _night.BlackoutAge >= NightManager.DarkAt && _night.BlackoutOver < 0f;   // the clock's, not this screen's: the host may be at home
+                if (!c.Aside && Unseen(_root.TransformPoint(c.pos), night)) { c.way = CarWay.Gone; c.speed = 0f; c.off = c.slope = 0f; continue; }
+                if (!c.Kerbed && _night.BlackoutAge > 9f) FindKerb(c);
+            }
+            return;
+        }
+        if (Time.time < _nextBack) return;
+        _nextBack = Time.time + .35f;
+        // Whoever stands at the kerb pulls out when there's nothing coming, one at a time.
+        foreach (var c in _cars)
+        {
+            if (!c.Kerbed) continue;
+            bool clear = true;
+            foreach (var o in _cars) if (o != c && o.way == CarWay.Drives && o.edge == c.edge && o.d - c.d is > -16f and < 9f) { clear = false; break; }
+            if (!clear) continue;
+            c.way = CarWay.Drives;
+            return;
+        }
+        for (int i = 0; i < _cars.Count; i++)
+        {
+            var c = _cars[i];
+            if (c.way != CarWay.Gone) continue;
+            for (int n = 0; n < 6; n++)
+            {
+                int e = _dice.Next(_edges.Count);
+                float most = _edges[e].straight - StopBack - 1f;
+                if (most < 9f) continue;
+                float d = 8f + (float)_dice.NextDouble() * (most - 8f);
+                bool clear = true;
+                foreach (var o in _cars) if (o.way != CarWay.Gone && o.edge == e && Mathf.Abs(o.d - d) < 12f) { clear = false; break; }
+                if (!clear) continue;
+                Eval(i, e, c.hop, d, out var at, out _);
+                if (!Unseen(_root.TransformPoint(at), false)) continue;
+                c.edge = e; c.d = d; c.from = -1; c.speed = 5f; c.off = c.slope = 0f; c.way = CarWay.Drives;
+                Pose(i, c);
+                return;
+            }
+            return;
+        }
+    }
+
+    // Nobody can see a car here: too far off in the pitch dark, or something solid is in between.
+    static bool Unseen(Vector3 at, bool night)
+    {
+        foreach (var p in NetworkPlayer.All)
+        {
+            if (p == null || !p.IsSpawned || p.transform.position.y < -25f) continue;
+            Vector3 eye = p.transform.position + Vector3.up * .8f, way = at - eye;
+            way.y = 0f;
+            float d = way.magnitude;
+            if (d > (night ? 24f : 140f)) continue;
+            if (d < 24f) return false;
+            Vector3 side = Vector3.Cross(Vector3.up, way / d) * 2.2f, up = Vector3.up * 1.7f;
+            // From where they stand and from over their shoulder, to both ends of it.
+            if (NetworkPlayer.Clear(eye, at + side + up) || NetworkPlayer.Clear(eye, at - side + up) || NetworkPlayer.Clear(eye + up, at + up)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>A gap to pull into before the stop line, with room to swing in and out: nothing standing there, nobody else going for it, not across a place to hide.</summary>
+    void FindKerb(Car c)
+    {
+        var e = _edges[c.edge];
+        float last = e.straight - StopBack - 1f, first = Mathf.Max(3f * HalfLength + 2f, c.d + Mathf.Max(9.5f, c.speed * c.speed / (2f * acceleration) + 2f));
+        for (float d = first; d <= last; d += 1.2f)
+            foreach (var way in new[] { CarWay.Right, CarWay.Left })
+            {
+                float off = (way == CarWay.Left ? -1f : 1f) * (_radius - HalfWidth - .22f) - e.shift;
+                Vector3 at = e.a + e.dir * (_radius + d) + Vector3.Cross(Vector3.up, e.dir) * off, fwd = e.dir;
+                bool free = true;
+                foreach (var o in _cars) if (o != c && o.edge == c.edge && o.way == way && Mathf.Abs(o.stop - d) < 2f * HalfLength + 1.2f) { free = false; break; }
+                if (!free) continue;
+                if (_warp != null) { fwd = _warp.Along(at, fwd); at = _warp.Street(at); }
+                Vector3 world = _root.TransformPoint(at);
+                if (Physics.CheckBox(world + Vector3.up * .9f - _root.TransformDirection(fwd) * .5f, new Vector3(HalfWidth + .05f, .45f, HalfLength + 2f), Quaternion.LookRotation(_root.TransformDirection(fwd)), ~0, QueryTriggerInteraction.Ignore)) continue;
+                foreach (var h in _night.HidesNow) if (Vector3.ProjectOnPlane(h.Stand - world, Vector3.up).sqrMagnitude < 10f) { free = false; break; }
+                if (!free) continue;
+                c.way = way; c.stop = d;
+                return;
+            }
     }
 
     /// <summary>Clients: ease each car toward the host's latest state (snap if it's far off).</summary>
@@ -598,6 +771,9 @@ public class TrafficSystem : MonoBehaviour
             if (s.Equals(c.lastSeen)) continue;
             c.lastSeen = s;
             if (s.edge >= _edges.Count) continue;
+            bool back = c.way == CarWay.Gone && s.way != CarWay.Gone;
+            c.way = s.way; c.stop = s.stop;
+            if (back) { c.edge = s.edge; c.hop = s.hop; c.d = s.d; c.speed = s.speed; c.from = -1; c.off = c.slope = 0f; continue; }
             // Express the host's position in this car's edge frame where possible.
             float diff;
             if (s.hop == c.hop && s.edge == c.edge) diff = s.d - c.d;
@@ -630,7 +806,7 @@ public class TrafficSystem : MonoBehaviour
         Vector3 p = _root.InverseTransformPoint(me.transform.position);
         foreach (var c in _cars)
         {
-            if (c.speed < minHitSpeed) continue;
+            if (c.speed < minHitSpeed || c.way == CarWay.Gone) continue;
             Vector3 rel = p - c.pos;
             if (rel.y > 4f) continue;   // far above the road
             rel.y = 0f;

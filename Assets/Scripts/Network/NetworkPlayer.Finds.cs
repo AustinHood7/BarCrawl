@@ -111,7 +111,7 @@ public partial class NetworkPlayer
         if (!float.IsFinite(at.sqrMagnitude) || (at - transform.position).sqrMagnitude > (HailRange + 3f) * (HailRange + 3f) || night == null || night.CurrentPhase != NightPhase.Run) return;
         var layout = PedestrianSystem.Instance != null ? PedestrianSystem.Instance.Layout : null;
         if (!WildCab.Plan(layout, at, out var drive) || !ServerUses(Loot.Whistle, HailCooldown)) return;
-        drive.Start = NetworkManager.ServerTime.Time + .9;
+        drive.Start = night.CarsOut ? NetworkManager.ServerTime.Time + .9 : 0.0;   // in a blackout nobody comes. Something else may have heard it
         night.HearNoise(transform.position);
         HailedRpc(drive, at);
     }
@@ -121,7 +121,7 @@ public partial class NetworkPlayer
     {
         Raise(Loot.Whistle, (at - ShotOrigin).normalized, .9f);
         CombatFX.Whistle(ShotOrigin);
-        WildCab.Send(drive, OwnerClientId);
+        if (drive.Start > 0.0) WildCab.Send(drive, OwnerClientId);
     }
 
     // ── foam finger ──

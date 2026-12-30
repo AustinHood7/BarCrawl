@@ -1544,6 +1544,8 @@ public class FourPlayerCheck : MonoBehaviour
         Expect(!night.Taken(guest) && !guest.KnockedOut, $"it stands at the door the guest came in by, and leaves them a moment ({It().Mode})");
         yield return Stage(1);
         Expect(night.Blackout == BlackoutPhase.Hunt && !CityPower.Off && CityPower.At(night.City.MeetingDoor.position + Vector3.up * 3f) < .05f, $"the same phase and the same dark ({night.Blackout}, {night.BlackoutAge:0} s in)");
+        var fleet = TrafficSystem.Where;
+        Expect(CityPower.Dark >= 1f && TrafficSystem.Moving == 0 && fleet.gone + fleet.kerb > 0, $"nothing is lit and nothing drives: {fleet.lane} cars in the lane, {fleet.kerb} at the kerb, {fleet.gone} gone");
         var body = night.SkinBody(night.Stalker);
         Expect(body != null && body.Body != null && Level(body.Position - It().Position).magnitude < 1.5f && night.HidesNow.Count >= 8, $"the same hunter ({It().Mode}), the same {night.HidesNow.Count} hiding places");
 

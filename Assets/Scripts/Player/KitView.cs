@@ -191,7 +191,7 @@ public sealed class KitView : MonoBehaviour
             _sign = new GameObject("Taxi light").AddComponent<Light>();
             _sign.type = LightType.Point; _sign.color = new Color(1f, .78f, .32f); _sign.range = 11f; _sign.intensity = 9f; _sign.shadows = LightShadows.None;
         }
-        if (_sign != null) { _sign.enabled = sign; _sign.transform.position = _head.TransformPoint(_crown) + Vector3.up * .45f + root.forward * .35f; }
+        if (_sign != null) { _sign.enabled = sign && CityPower.Dark < 1f; _sign.intensity = 9f * CityPower.Battery; _sign.transform.position = _head.TransformPoint(_crown) + Vector3.up * .45f + root.forward * .35f; }
         if (_hat == null) return;
         Show(_hat, !eyes);
         PoseHat(root);

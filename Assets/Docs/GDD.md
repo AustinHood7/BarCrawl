@@ -185,15 +185,18 @@ Once a night in Core Mode, in every city, the lights go out and something looks 
 |---|---|
 | Early on | Small wrong things, funny first. Missing-person posters with the faces of people who are walking about ("STILL OWES ME $20"), and later the same posters say something else ("THAT ISN'T HIS WALK"). Claw marks on the skips. An empty skin by the bins. Somebody who stands too still behind you, and isn't there when you look again. A barkeep's remark. |
 | 4¼–6½ min in, a different time each night | **Omens**, 20 s. The lamps dip in slow waves, the music sags, everybody stops and looks up at a roof. Something walks along it and stops to look at you. |
-| +20 s | **The cut.** The power dies block by block toward you, a thud for each: lamps, neon, windows, traffic lights, bars. The moon and the headlights are left. |
-| +30 s | **The last lamp.** One comes back on near you with somebody under it. The skin comes apart. You keep the camera and the controls all the way through. |
+| +20 s | **The cut.** The power dies block by block toward you, a thud for each: lamps, neon, windows, traffic lights, bars, the glow in the sky. The cars have left or stand dark at the kerb. Your compass goes too. |
+| +30 s | **The last lamp.** One comes back on near you with somebody under it. The skin comes apart. You keep the camera and the controls all the way through. Then that lamp dies as well. |
 | 90 s | **The hunt.** |
 | After | The power comes back block by block and it runs off into the dark. Back home the TV shows only static. |
 
 It never starts in the first minutes and never runs into last call.
 
+**How dark.** So dark that it's hard to find your way: you make out a few metres round you and vague shapes beyond. No light in the city, no cars on the road, no trains, no cab if you whistle, no compass. You go by memory, by the shapes of buildings and by ear. In a storm there is a flash of lightning about twice a minute, and it shows you more than you may want.
+
 **How it hunts.** It has no idea where you are; it finds out. You can read what it's doing from how it moves.
 
+- **Prowling.** It doesn't come straight for you. It goes round you first, in and out of what you can make out, and you hear where it is: steps, claws, sniffing, louder as it gets closer.
 - **Smell.** You leave a trail for about 25 seconds, longer when you're drunk, shorter in the rain. Nose down, it follows it.
 - **Hearing.** Sprinting, falling, fights, breaking bottles and shouting (the ping) carry. It stands up, turns its head and goes to look. A bottle thrown the other way saves a friend.
 - **Sight.** About 10 metres in front of it, further when you run. Behind its back, at a walk, you can leave.
@@ -206,7 +209,7 @@ Measured with it coming at you from 12 m (a handful of runs each): it notices af
 
 **Caught** is the usual knockout: it drags you off, a friend who takes hold of you makes it let go, and alone it drops you after a while. Never a game over.
 
-**Not built:** a torch or phone light. You see by the moon and the traffic.
+**Not built:** a torch or phone light.
 
 ### Next: some of them aren't people
 

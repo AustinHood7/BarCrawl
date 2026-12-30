@@ -35,6 +35,12 @@ public sealed class BlackoutReview : CityReviewBase
     [MenuItem("BarCrawl/Test/Blackout Review 7 (every city)")]
     static void Cities() { SessionState.SetInt("BlackoutPart", 7); Begin<BlackoutReview>(); }
 
+    [MenuItem("BarCrawl/Test/Blackout Review 8 (how dark, one city)")]
+    static void Darkness() { SessionState.SetInt("BlackoutPart", 8); Begin<BlackoutReview>(); }
+
+    [MenuItem("BarCrawl/Test/Blackout Review 9 (it prowls)")]
+    static void Prowls() { SessionState.SetInt("BlackoutPart", 9); Begin<BlackoutReview>(); }
+
     // Straight to the hunt, which then doesn't end by itself.
     IEnumerator Loose()
     {
@@ -80,6 +86,9 @@ public sealed class BlackoutReview : CityReviewBase
     {
         _part = SessionState.GetInt("BlackoutPart", 1);
         string pick = System.IO.File.Exists("Temp/Blackout.city") ? System.IO.File.ReadAllText("Temp/Blackout.city").Trim() : "Village";
+        // "Midtown dry": bare asphalt, the darkest ground there is.
+        bool dry = pick.EndsWith(" dry"); if (dry) pick = pick[..^4];
+        WeatherSystem.Force = dry ? WeatherSystem.Sky.Clear : null;
         int theme = ThemeOf(t => t.displayName.Contains(pick));
         yield return Go(theme, 1636127572);
         yield return Until(() => _night.HidesNow.Count > 0, 12f);
@@ -160,8 +169,10 @@ public sealed class BlackoutReview : CityReviewBase
 
         if (_part == 6) { yield return Cost(start); yield break; }
         if (_part == 7) { yield return Everywhere(); yield break; }
+        if (_part == 8) { yield return Dark(start, dry ? pick + "_dry" : pick); WeatherSystem.Force = null; yield break; }
 
         yield return Loose();
+        if (_part == 9) { yield return Prowl(start); yield break; }
         // ── a trail ──
         Expect(Lane(start, 26f, out a, out b), "a clear 26 m");
         Vector3 along = (b - a).normalized, away = a;
@@ -431,12 +442,200 @@ public sealed class BlackoutReview : CityReviewBase
         Expect(got[4] >= got[2], "being drunk is worse");
     }
 
-    // Lights that are on although the power is out: everything but the moon, the last lamp, what runs on a battery and the glow
-    // round the player that is there all night.
+    // Lights that are on although the power is out: everything but the last lamp and what little you make out around you.
     static System.Collections.Generic.List<string> Lit(Light last) => FindObjectsByType<Light>(FindObjectsSortMode.None)
-        .Where(l => l.enabled && l.intensity > .05f && l.type != LightType.Directional && l != last && l.name != "PlayerFillLight" && l.transform.position.y > -25f && !CityLightCuller.OnBattery(l))
+        .Where(l => l.enabled && l.intensity > .05f && l != last && l.name is not ("Night eyes" or "Lightning") && l.transform.position.y > -25f)
         .Select(l => l.name + (l.transform.parent ? " on " + l.transform.parent.name : ""))
         .Concat(FindObjectsByType<TrafficLightProp>(FindObjectsSortMode.None).Where(t => t.Lit && CityPower.At(t.transform.position) < .05f).Select(t => t.name)).ToList();
+
+    // Surfaces that still shine: what every material in town would give off by the rule of its own shader.
+    static System.Collections.Generic.List<string> Shining()
+    {
+        var all = new System.Collections.Generic.List<string>();
+        foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+        {
+            Vector3 at = r.bounds.center;
+            if (!r.enabled || r.forceRenderingOff || at.y < -25f || r.GetComponentInParent<AlienBody>() != null) continue;
+            foreach (var m in r.sharedMaterials)
+            {
+                if (m == null) continue;
+                string shader = m.shader.name;
+                float power = CityPower.At(at), glow = 0f;
+                if (shader.Contains("TextMeshPro")) { var b = new MaterialPropertyBlock(); r.GetPropertyBlock(b); if (r.GetComponentInParent<NetworkPlayer>() == null) glow = b.isEmpty ? 1f : b.GetColor("_FaceColor").maxColorComponent; }
+                else if (shader == "BarCrawl/Flat") glow = m.color.maxColorComponent * (1f - .98f * CityPower.Dark);
+                else if (shader is "BarCrawl/InteriorWindow" or "BarCrawl/RoomPaint" or "BarCrawl/LightCone") glow = power;
+                else if (m.IsKeywordEnabled("_EMISSION") && m.HasProperty("_EmissionColor")) glow = m.GetColor("_EmissionColor").maxColorComponent * (shader != "BarCrawl/PaintedWorld" ? 1f : m.GetFloat("_Battery") > .5f ? CityPower.Battery : power);
+                if (glow > .05f) { all.Add($"{r.name}/{m.name} {glow:0.00}"); break; }
+            }
+        }
+        return all;
+    }
+
+    // What the camera makes of it: the brightest bit and the average of a picture, 0..1 as on the screen.
+    static (float most, float mean, float share) Seen(Vector3 from, Vector3 at, string save = null)
+    {
+        var cam = new GameObject("ReviewCam").AddComponent<Camera>();
+        cam.CopyFrom(Camera.main);
+        cam.transform.position = from; cam.transform.LookAt(at); cam.fieldOfView = 62f;
+        // Graded like the game's own picture: bloom and exposure must not bring anything back.
+        UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(cam).renderPostProcessing = true;
+        if (save != null) Save(cam, save);
+        var rt = RenderTexture.GetTemporary(320, 180, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        cam.targetTexture = rt; cam.Render();
+        var old = RenderTexture.active; RenderTexture.active = rt;
+        var t = new Texture2D(320, 180, TextureFormat.RGB24, false); t.ReadPixels(new Rect(0, 0, 320, 180), 0, 0);
+        RenderTexture.active = old; cam.targetTexture = null; RenderTexture.ReleaseTemporary(rt); Destroy(cam.gameObject);
+        var px = t.GetPixels(); Destroy(t);
+        float most = 0f, sum = 0f; int over = 0;
+        foreach (var p in px) { float l = p.r * .3f + p.g * .59f + p.b * .11f; most = Mathf.Max(most, l); sum += l; if (l > .3f) over++; }
+        return (most, sum / px.Length, over / (float)px.Length);
+    }
+
+    // One city, the event in real time: the road empties, nothing vanishes in front of you, nothing is left on, how dark it looks,
+    // and all of it comes back.
+    IEnumerator Dark(Vector3 near, string city)
+    {
+        city = city.ToLowerInvariant();
+        Expect(Lane(near, 20f, out var a, out var b), "a clear 20 m to look down");
+        TrafficSystem.Harmless = true;
+        Stand(a, b); yield return Wait(1f);
+        Vector3 eye = a + Vector3.up * 1.65f, high = a + Vector3.up * 45f, across = a + (b - a).normalized * 45f;
+        var bright = Seen(eye, b + Vector3.up * 1.6f, $"dark_{city}_0_before");
+        Seen(high, across, $"dark_{city}_0_before_high");
+        var compass = FindObjectsByType<RectTransform>(FindObjectsInactive.Include, FindObjectsSortMode.None).FirstOrDefault(x => x.name == "Compass");
+        var had = TrafficSystem.Where;
+        int moved = TrafficSystem.Moving, vanished = 0, bumps = 0;
+        Note($"    before: {had.lane} cars in the lane, {had.kerb} at the kerb, {had.gone} gone, {moved} moving; brightest {bright.most:0.00}, mean {bright.mean:0.000}");
+        IEnumerator Watch(float seconds, System.Func<bool> until = null)
+        {
+            var was = TrafficSystem.Cars;
+            var last = new float[was.Count];
+            float end = Time.time + seconds;
+            while (Time.time < end && (until == null || !until()))
+            {
+                yield return null;
+                var now = TrafficSystem.Cars;
+                Vector3 me = _me.transform.position + Vector3.up * .8f;
+                for (int i = 0; i < now.Count && i < was.Count; i++)
+                {
+                    bool gone = now[i].way == CarWay.Gone, went = was[i].way == CarWay.Gone;
+                    if (gone != went && (CityPower.Dark < 1f || Flat(now[i].at - me).magnitude < 15f) && Flat((gone ? was[i] : now[i]).at - me).magnitude < 140f && NetworkPlayer.Clear(me, (gone ? was[i] : now[i]).at + Vector3.up * 1.7f)) { vanished++; Note($"    car {i} {(gone ? "vanished" : "appeared")} {Flat(now[i].at - me).magnitude:0} m off, in sight"); }
+                    if (gone) continue;
+                    for (int k = 0; k < i; k++)
+                        if (now[k].way != CarWay.Gone && (now[k].at - now[i].at).magnitude < 1.9f && Time.time > last[i]) { last[i] = Time.time + 3f; bumps++; Note($"    cars {k} ({now[k].way}, {now[k].speed:0.0}) and {i} ({now[i].way}, {now[i].speed:0.0}) in one place"); }
+                }
+                was = now;
+            }
+        }
+        _night.BlackoutIn(.2f, 3600f);
+        yield return Watch(15f, () => _night.BlackoutAge > 13f);
+        Shot($"dark_{city}_1_omens");
+        yield return Watch(15f, () => _night.BlackoutAge > NightManager.CutAt + 4f);
+        Shot($"dark_{city}_2_cut");
+        yield return Watch(15f, () => _night.BlackoutAge > NightManager.DarkAt + .8f);
+        var look = _night.GetComponent<BlackoutLook>();
+        Shot($"dark_{city}_3_dark");
+        yield return Watch(12f, () => _night.BlackoutAge > NightManager.HuntAt - 1f);
+        Shot($"dark_{city}_4_lastlamp");
+        // Then that lamp goes as well.
+        _night.BlackoutSkip(NightManager.HuntAt + 5.5f);
+        yield return Watch(1.2f);
+        if (_night.Stalker >= 0) _night.StalkerPut(b + (b - a).normalized * 30f, 0f);
+        yield return Watch(1.5f);
+        var where = TrafficSystem.Where;
+        Expect(TrafficSystem.Moving == 0, $"no car moves ({where.lane} in the lane, {where.kerb} at the kerb, {where.gone} gone)");
+        int near2 = TrafficSystem.Cars.Count(c => c.way != CarWay.Gone && Flat(c.at - _me.transform.position).magnitude < 60f);
+        Expect(where.lane == 0, $"the road is empty: {where.lane} cars in the driving lane, {near2} parked ones within 60 m");
+        var lit = Lit(null);
+        Expect(lit.Count == 0, $"{lit.Count} lights left on {string.Join(", ", lit.Take(8))}");
+        var shining = Shining();
+        Expect(shining.Count == 0, $"{shining.Count} surfaces still shine {string.Join(", ", shining.GroupBy(x => x).OrderByDescending(g => g.Count()).Take(10).Select(g => $"{g.Count()}x {g.Key}"))}");
+        Expect(compass != null && compass.GetComponent<CanvasGroup>().alpha < .05f, "the compass has gone out with it");
+        Shot($"dark_{city}_5_eye");
+        var dark = Seen(eye, b + Vector3.up * 1.6f, $"dark_{city}_5_street");
+        var top = Seen(high, across, $"dark_{city}_5_high");
+        Expect(dark.share < .002f && top.share < .0005f, $"nothing bright in the picture: street brightest {dark.most:0.00}, mean {dark.mean:0.000}; from above brightest {top.most:0.00}, mean {top.mean:0.000}");
+        Expect(dark.mean > .004f, "and it isn't a black screen");
+        _me.SetSobrietyRpc(0f);
+        yield return Watch(2.5f);
+        Shot($"dark_{city}_6_wasted");
+        _me.SetSobrietyRpc(1f);
+        yield return Watch(1f);
+        if (_night.Stalker >= 0)
+            foreach (float m in new[] { 9f, 5f, 2.5f })
+            {
+                _night.StalkerPut(a + (b - a).normalized * m, Quaternion.LookRotation(a - b).eulerAngles.y);
+                _me.Controller.Teleport(a + Vector3.up * 1.05f, Quaternion.LookRotation(Flat(b - a)));
+                yield return Wait(.25f);
+                Shot($"dark_{city}_7_alien_{m:0}m");
+            }
+        if (_night.Stalker >= 0) _night.StalkerPut(b + (b - a).normalized * 30f, 0f);
+        // A place to hide, two steps off, and a bar.
+        var spots = _night.HidesNow;
+        int skip = -1, table = -1;
+        for (int i = 0; i < spots.Count; i++) { if (skip < 0 && spots[i].Kind == HideKind.Skip) skip = i; if (table < 0 && spots[i].Kind == HideKind.Table) table = i; }
+        if (_me.KnockedOut) { yield return Until(() => !_me.KnockedOut, 15f); yield return Wait(2f); }
+        if (skip >= 0) { Stand(spots[skip].Stand, spots[skip].Position); yield return Wait(.7f); Expect(_night.GetComponent<BlackoutHUD>().Prompt != null, $"up close it still says \"{_night.GetComponent<BlackoutHUD>().Prompt}\""); Shot($"dark_{city}_8_skip"); }
+        if (table >= 0) { Stand(spots[table].Stand, spots[table].Position); yield return Wait(.7f); Shot($"dark_{city}_9_bar"); }
+        Stand(a, b); yield return Wait(.5f);
+        // ── and back ──
+        _night.BlackoutEnd();
+        yield return Watch(14f);
+        var after = TrafficSystem.Where;
+        Expect(CityPower.Off && CityPower.Dark == 0f, "the power is back");
+        Shot($"dark_{city}_10_after"); Seen(high, across, $"dark_{city}_10_after_high");
+        var again = Seen(eye, b + Vector3.up * 1.6f);
+        Expect(Mathf.Abs(again.mean - bright.mean) < bright.mean * .35f, $"as bright as before: mean {bright.mean:0.000} and {again.mean:0.000}");
+        yield return Watch(14f, () => TrafficSystem.Where is var w && w.gone == 0 && w.kerb == 0);
+        after = TrafficSystem.Where;
+        Expect(after.gone <= had.lane / 5 && after.kerb == 0 && TrafficSystem.Moving > 0, $"{_night.BlackoutOver:0} s later {after.lane} of {had.lane} cars are back on the road, {TrafficSystem.Moving} moving, {after.gone} still to come");
+        Expect(vanished == 0, $"{vanished} cars came or went in plain sight");
+        Expect(bumps == 0, $"{bumps} cars in one another");
+        TrafficSystem.Harmless = false;
+    }
+
+    // Left alone, sober and still in a corner of a street: where does it go, and could I get to somewhere to hide?
+    IEnumerator Prowl(Vector3 near)
+    {
+        Expect(Lane(near, 14f, out var a, out var b), "a clear 14 m");
+        var spots = _night.HidesNow;
+        var nav = new UnityEngine.AI.NavMeshPath(); var way = new Vector3[64];
+        var walk = new System.Collections.Generic.List<float>();
+        var dice = new System.Random(5); int shut = 0;
+        CityNavMesh.Sample(near, 3f, out var street);
+        for (int i = 0; i < 400 && walk.Count < 60; i++)
+        {
+            Vector3 from = near + new Vector3((float)dice.NextDouble() * 120f - 60f, 0f, (float)dice.NextDouble() * 120f - 60f);
+            if (!CityNavMesh.Sample(from, 1f, out from)) continue;
+            if (CityNavMesh.Path(street, from, nav, way, out _) <= 0) { shut++; continue; }   // a yard nobody can walk into
+            float least = 999f;
+            for (int h = 0; h < spots.Count; h++) if (Flat(spots[h].Stand - from).magnitude < least && CityNavMesh.Path(from, spots[h].Stand, nav, way, out float far) > 0) least = Mathf.Min(least, far);
+            walk.Add(least);
+        }
+        walk.Sort();
+        Note($"    from {walk.Count} places in the streets ({shut} more can't be walked to) to the nearest one to hide in: half within {walk[walk.Count / 2]:0} m, nine in ten within {walk[walk.Count * 9 / 10]:0} m, at a run {walk[walk.Count / 2] / 6f:0.0} and {walk[walk.Count * 9 / 10] / 6f:0.0} s");
+        for (int run = 0; run < 4; run++)
+        {
+            if (run > 0) { _night.BlackoutEnd(); yield return Until(() => _night.Blackout == BlackoutPhase.None && _night.Stalker < 0, 24f); Stand(a, b); yield return Loose(); }
+            Stand(a, b);
+            float t0 = Time.time, moving = 0f, all = 0f, least = 99f, most = 0f, turn = 0f, noticed = -1f, caught = -1f, still = 0f;
+            Vector3 was = It.Position;
+            while (Time.time < t0 + 28f)
+            {
+                yield return null;
+                all += Time.deltaTime; if (It.Speed > .3f) { moving += Time.deltaTime; still = 0f; }
+                else if ((still += Time.deltaTime) > 2.5f) { still = 0f; Note($"        stands: {_night.StalkThinks}"); }
+                least = Mathf.Min(least, Gap); most = Mathf.Max(most, Gap);
+                turn += Mathf.Abs(Vector3.SignedAngle(Flat(was - _me.transform.position), Flat(It.Position - _me.transform.position), Vector3.up)); was = It.Position;
+                if (noticed < 0f && It.Mode is SkinMode.Stalking or SkinMode.Chasing) noticed = Time.time - t0;
+                if (_me.KnockedOut) { caught = Time.time - t0; break; }
+            }
+            Note($"    {run + 1}: standing still, {all:0} s: on the move {moving / all * 100f:0}%, {least:0.0}-{most:0.0} m off, {turn:0} degrees round me, {(noticed < 0f ? "never noticed me" : $"noticed me at {noticed:0.0} s")}{(caught < 0f ? "" : $", had me at {caught:0.0} s")}");
+            Expect(moving / all > .5f || caught > 0f, "it goes about, it doesn't stand");
+            Expect(caught < 0f || caught > 7f, "and it isn't on me straight away");
+            if (_me.KnockedOut) { yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 24f); }
+        }
+    }
 
     // One spot, one view, blackout off / on / off, and in between one part of it at a time.
     IEnumerator Cost(Vector3 near)
