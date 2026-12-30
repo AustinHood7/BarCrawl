@@ -475,7 +475,7 @@ public sealed partial class CrewHouse : MonoBehaviour
         foreach (var hat in _hats) hat.Value.gameObject.SetActive(h.HasFound(hat.Key));
         _shelf.text = h.Shelf != 0 ? "TAKE WHAT YOU NEED" : System.Array.Exists(Tools, t => _night.HouseNow.HasFound(NightManager.OnShelf(t))) ? "SOMEBODY LOST IT ALL" : "FINDS GO HERE";
         _goal.text = !h.Garage
-            ? $"THE GARAGE IS A WRECK\n<size=70%>{(_night.AnyTrophy ? "<color=#6BFF9E>SOMETHING STOLEN</color>" : "SOMETHING STOLEN")}   +   {(h.Fund >= _night.GarageCost ? "<color=#6BFF9E>" : "")}${_night.GarageCost}{(h.Fund >= _night.GarageCost ? "</color>" : "")}</size>"
+            ? $"THE GARAGE IS A WRECK\n<size=70%>{(_night.AnyTrophy ? "<color=#A8D661>SOMETHING STOLEN</color>" : "SOMETHING STOLEN")}   +   {(h.Fund >= _night.GarageCost ? "<color=#A8D661>" : "")}${_night.GarageCost}{(h.Fund >= _night.GarageCost ? "</color>" : "")}</size>"
             : $"PLUNGER GUN   ${_night.PlungerCost}\n<size=70%><color=#F7F2FF>YANKS THINGS AND PEOPLE   ·   CREW HAS ${h.Fund}</color></size>";
         _door.text = _night.CurrentPhase == NightPhase.Run ? "BACK FROM THE CRAWL" : host ? "OUT TO THE TAXI" : "THE HOST LEADS THE WAY";
         DrawMap(city);
@@ -517,11 +517,11 @@ public sealed partial class CrewHouse : MonoBehaviour
             _dealt.Add(card.gameObject);
             if (_night.Core && offer.Kind != NightKind.None) { FillCard(card, offer, theme, on); continue; }
             Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.30f, .20f, .13f)));
-            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.17f, .13f, .26f) : new Color(.09f, .08f, .13f)));
-            Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.72f, .68f, .80f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
+            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.24f, .14f, .12f) : new Color(.12f, .08f, .08f)));
+            Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.82f, .72f, .60f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
             if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.SignBody).text = theme.tagline; continue; }
             Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);
-            Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.80f, .76f, .88f), TextAlignmentOptions.Left, UIKit.Face.SignBody).text = Twists.Does(offer.Twist);
+            Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.88f, .80f, .68f), TextAlignmentOptions.Left, UIKit.Face.SignBody).text = Twists.Does(offer.Twist);
             var trophy = NightManager.TrophyOf(theme);
             bool have = h.Has(trophy);
             Text(card, new Vector3(-.02f, .018f, -.004f), new Vector2(.92f, .05f), .036f, have ? UIKit.Good : new Color(1f, .48f, .36f), TextAlignmentOptions.Left, UIKit.Face.SignBody).text =
@@ -627,7 +627,7 @@ public sealed partial class CrewHouse : MonoBehaviour
         var finds = LootTable.Of(city.Theme);
         if (finds.Length > 0)
         {
-            text.Append("<b><color=#6BFF9E>IN THESE STREETS</color></b>  ");
+            text.Append("<b><color=#A8D661>IN THESE STREETS</color></b>  ");
             for (int i = 0; i < finds.Length; i++) text.Append((i > 0 ? "  ·  " : "") + (_night.HouseNow.HasFound(finds[i]) ? LootTable.Get(finds[i]).Name : i == finds.Length - 1 ? "??? (rare)" : "???"));
             text.Append("\n");
         }
