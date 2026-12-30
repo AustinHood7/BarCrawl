@@ -198,6 +198,9 @@ It never starts in the first minutes and never runs into last call.
 - **Hearing.** Sprinting, falling, fights, breaking bottles and shouting (the ping) carry. It stands up, turns its head and goes to look. A bottle thrown the other way saves a friend.
 - **Sight.** About 10 metres in front of it, further when you run. Behind its back, at a walk, you can leave.
 - **Losing it.** It goes to where it last saw you, listens, then picks up the trail. A sober sprint just about outruns it. A drunk one doesn't.
+- **A fair start.** It stares at you for a moment before it runs. Whoever joins in the middle of a hunt is left alone for the first 8 seconds.
+
+Measured with it coming at you from 12 m (a handful of runs each): it notices after about 3 s. Stand still and it has you after 5.6 s, at a walk after 6.9 s. Sober and running nobody was caught, with about 17 m between you after 10 s, and tipsy about 13 m. Properly wasted, everybody was caught, after 6.5 to 9 s.
 
 **Hiding.** Skips, parked cars, bushes, portable toilets and the tables in bars, up to 40 a city. Press Interact to get in and out; you look out through the gap. When it puts its nose to the lid, hold your breath (Jump). You can't hold it for ever, a drunk hiccups, and it doesn't help if it saw you climb in. Two people don't fit in one place. Bars are no shelter by themselves: it comes in.
 

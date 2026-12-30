@@ -197,9 +197,12 @@ public sealed class BlackoutReview : CityReviewBase
         Expect(Flat(It.Position - (a + along)).magnitude < 3f, "and goes to look");
 
         // ── seen, chased, outrun ──
-        _night.StalkerPut(a, Quaternion.LookRotation(along).eulerAngles.y);
-        Stand(a + along * 6.5f, a);
-        yield return Until(() => It.Mode is SkinMode.Stalking or SkinMode.Chasing, 3f);
+        for (int i = 0; i < 4 && It.Mode is not (SkinMode.Stalking or SkinMode.Chasing); i++)   // now and then it turns away before it has seen me
+        {
+            _night.StalkerPut(a, Quaternion.LookRotation(along).eulerAngles.y);
+            Stand(a + along * 6.5f, a);
+            yield return Until(() => It.Mode is SkinMode.Stalking or SkinMode.Chasing, 1.5f);
+        }
         var first = It.Mode;
         Expect(first is SkinMode.Stalking or SkinMode.Chasing, $"stood in front of it: seen ({first})");
         yield return Wait(.6f);

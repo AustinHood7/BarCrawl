@@ -42,6 +42,9 @@ public partial class NightManager
         public readonly Dictionary<int, float> Checked = new();
     }
 
+    /// <summary>Somebody who joins while it's out there can't be taken for this long (s): it may well be standing at the door they come in by.</summary>
+    const float NewcomerSafe = 8f;
+    readonly Dictionary<ulong, float> _outSince = new();
     readonly List<Scent> _scents = new();
     readonly Dictionary<ulong, (Vector3 at, bool down, float step)> _walked = new();
     StalkMind _mind;
@@ -64,6 +67,7 @@ public partial class NightManager
     {
         _scents.Clear();
         _walked.Clear();
+        _outSince.Clear();
         _mind = null;
         if (IsSpawned && IsServer && _stalker >= 0 && _stalker < _skins.Count) { var s = _skins[_stalker]; s.Mode = SkinMode.None; _skins[_stalker] = s; }
         _stalker = -1;
@@ -117,6 +121,7 @@ public partial class NightManager
         foreach (var p in NetworkPlayer.All)
         {
             if (p == null || !p.IsSpawned || IsHome(p.OwnerClientId)) continue;
+            _outSince.TryAdd(p.OwnerClientId, Time.time);   // from the moment it goes dark, so long over when the hunt starts
             Vector3 at = p.transform.position;
             _walked.TryGetValue(p.OwnerClientId, out var w);
             bool down = Lying(p);
@@ -136,7 +141,7 @@ public partial class NightManager
 
     // ── the hunt ──
 
-    bool Fair(NetworkPlayer p) => p != null && p.IsSpawned && !IsHome(p.OwnerClientId) && !Taken(p) && !(_skinSpared.TryGetValue(p.OwnerClientId, out float until) && Time.time < until);
+    bool Fair(NetworkPlayer p) => p != null && p.IsSpawned && !IsHome(p.OwnerClientId) && !Taken(p) && _outSince.TryGetValue(p.OwnerClientId, out float since) && Time.time - since > NewcomerSafe && !(_skinSpared.TryGetValue(p.OwnerClientId, out float until) && Time.time < until);
 
     bool Sees(SkinSim m, NetworkPlayer p)
     {
@@ -209,7 +214,7 @@ public partial class NightManager
         {
             bool still = s.Mode == SkinMode.Listening || k.Going && k.Roams == false && Time.time - k.ModeAt < 2.5f;
             k.Answered = Time.time;
-            k.Goal = k.Heard; k.Going = true; k.Roams = false; k.Spot = -1; m.Repath = 0f;
+            k.Goal = Toward(m, k.Heard); k.Going = true; k.Roams = false; k.Spot = -1; m.Repath = 0f;
             if (!still) Mood(ref s, SkinMode.Listening, k.Heard + Vector3.up); else s.Mind = k.Heard + Vector3.up;
         }
 
@@ -231,6 +236,25 @@ public partial class NightManager
 
     readonly System.Random _stalkDice = new();
     float Pick(float a, float b) => a + (float)_stalkDice.NextDouble() * (b - a);
+
+    /// <summary>Where it goes for a noise: there, or as near as it can walk. A bottle on a roof or behind a fence still draws it away.</summary>
+    Vector3 Toward(SkinSim m, Vector3 heard)
+    {
+        SkinAim(m, heard);
+        if (m.Corners > 0) return heard;
+        Vector3 best = heard; float near = Flat(heard - m.Position).magnitude - 2f;
+        for (int ring = 1; ring <= 3; ring++)
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 at = heard + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * (ring * 3f);
+                at.y = m.Position.y;
+                float d = Flat(at - heard).magnitude;
+                if (d >= near || !CityNavMesh.Sample(at, 1.5f, out var on)) continue;
+                SkinAim(m, on);
+                if (m.Corners > 0) { best = on; near = d; }
+            }
+        return best;
+    }
 
     float Nearest(Vector3 at)
     {
