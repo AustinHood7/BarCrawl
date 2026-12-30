@@ -238,7 +238,7 @@ public partial class NetworkPlayer : NetworkBehaviour
     /// <summary>Owner only: a hit detected on this machine (e.g. a traffic car), applied like ReceiveHitRpc.</summary>
     public void ApplyHitLocal(Vector3 impulse, bool heavy, bool hurts = false)
     {
-        if (!IsOwner) return;
+        if (!IsOwner || Hidden) return;
         if (_combat != null) _combat.TakeHit(impulse, heavy, blockable: false, hurts: hurts);   // cars can't be blocked
         else _drunk.ApplyImpulse(impulse);
     }
@@ -353,6 +353,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         TickPerks();
         TickBurp();
         TickEyes();
+        TickHide();
         if (FireInFlight) DrawFireball();
         if (IsOwner) OwnerUpdate();
         else RemoteUpdate();
@@ -422,6 +423,8 @@ public partial class NetworkPlayer : NetworkBehaviour
     void PingRpc(Vector3 point)
     {
         PingMarker.Spawn(point, PlayerColor(OwnerClientId), DisplayName);
+        // Pointing something out means shouting about it.
+        if (IsServer && NightManager.Instance != null) { if (Hidden) NightManager.Instance.HeardInside(this); else NightManager.Instance.Racket(transform.position, 24f); }
     }
 
     [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]

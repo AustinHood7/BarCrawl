@@ -1,0 +1,355 @@
+#if UNITY_EDITOR
+using System.Collections;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+/// <summary>
+/// BarCrawl/Test/Blackout Review: solo host, a few minutes fast-forwarded. The omens, the power going block by block, the last
+/// lamp, what stands under it, and then the hunt: following a trail round a corner, a noise, seen and chased, outrun, hiding with
+/// the breath held, hiding with a hiccup, watched getting in, pulled out and carried; the power coming back, a new city.
+/// Logs/blackout_review.txt (look for "Finished: passed"), Logs/blackout_*.png. Two machines: Check.exe ... -blackout.
+/// BarCrawl/Test/Blackout Now (while playing as host) starts it ten seconds from now in the night you're in.
+/// </summary>
+public sealed class BlackoutReview : CityReviewBase
+{
+    protected override string LogName => "blackout_review" + _part;
+    static int _part = 1;
+
+    [MenuItem("BarCrawl/Test/Blackout Review 1 (the event)")]
+    static void Event() { SessionState.SetInt("BlackoutPart", 1); Begin<BlackoutReview>(); }
+    [MenuItem("BarCrawl/Test/Blackout Review 2 (the hunt)")]
+    static void Hunt() { SessionState.SetInt("BlackoutPart", 2); Begin<BlackoutReview>(); }
+    [MenuItem("BarCrawl/Test/Blackout Review 3 (hiding)")]
+    static void Hiding() { SessionState.SetInt("BlackoutPart", 3); Begin<BlackoutReview>(); }
+
+    // Straight to the hunt, which then doesn't end by itself.
+    IEnumerator Loose()
+    {
+        _night.BlackoutIn(.1f, 3600f);
+        yield return Wait(.3f);
+        foreach (float to in new[] { NightManager.CutAt - .4f, NightManager.DarkAt - .2f, NightManager.SplitAt - .6f }) { _night.BlackoutSkip(to); yield return Wait(.9f); }
+        yield return Until(() => _night.Blackout == BlackoutPhase.Hunt && _night.Stalker >= 0 && It.Mode is not (SkinMode.Turning or SkinMode.Loose), 9f);
+    }
+
+    [MenuItem("BarCrawl/Test/Blackout Now")]
+    static void Now()
+    {
+        var night = NightManager.Instance;
+        if (!Application.isPlaying || night == null || !night.IsServer || night.CurrentPhase != NightPhase.Run) { Debug.LogWarning("Blackout Now: play as host and set off first."); return; }
+        night.BlackoutIn(3f);
+    }
+
+    NightManager.SkinState It => _night.Stalker >= 0 ? _night.SkinsNow[_night.Stalker] : default;
+    SkinSuitView View() => _night.Stalker >= 0 ? _night.SkinBody(_night.Stalker) : null;
+    float Gap => Flat(It.Position - _me.transform.position).magnitude;
+    Vector3 Ground => _me.transform.position - Vector3.up * 1.05f;
+
+    void Side(string name, Vector3 at, float back, float height = 1.6f, float up = 1.2f)
+    {
+        // From wherever there's most room.
+        float best = 0f; Vector3 from = at + Vector3.up * height;
+        for (int i = 0; i < 12; i++)
+        {
+            Vector3 d = Quaternion.Euler(0f, i * 30f + 15f, 0f) * Vector3.forward;
+            float room = Physics.SphereCast(at + Vector3.up * height, .3f, d, out var hit, back, ~0, QueryTriggerInteraction.Ignore) ? hit.distance : back;
+            if (room > best) { best = room; from = at + Vector3.up * height + d * (room - .3f); }
+        }
+        View(name, from, at + Vector3.up * up, 62f);
+    }
+
+    IEnumerator Look(Vector3 at, float seconds = .5f)
+    {
+        Stand(Ground, at);
+        yield return Wait(seconds);
+    }
+
+    protected override IEnumerator Body()
+    {
+        _part = SessionState.GetInt("BlackoutPart", 1);
+        string pick = System.IO.File.Exists("Temp/Blackout.city") ? System.IO.File.ReadAllText("Temp/Blackout.city").Trim() : "Village";
+        int theme = ThemeOf(t => t.displayName.Contains(pick));
+        yield return Go(theme, 1636127572);
+        yield return Until(() => _night.HidesNow.Count > 0, 12f);
+        var kinds = _night.HidesNow;
+        int[] n = new int[5];
+        for (int i = 0; i < kinds.Count; i++) n[(int)kinds[i].Kind]++;
+        Expect(kinds.Count >= 8, $"{_night.Theme.displayName}: {kinds.Count} places to hide ({n[0]} skips, {n[1]} cars, {n[2]} bushes, {n[3]} tables, {n[4]} loos)");
+        _night.SkinGraceOverride = 9999f; _night.HunterWakesOverride = 9999f;
+        _night.StartRun();
+        yield return Until(() => _night.CurrentPhase == NightPhase.Run, 3f);
+        yield return Wait(.5f);
+        _me.SetSobrietyRpc(1f);
+        float planned = (float)(_night.BlackoutNow.Start - Var<double>("_runStart").Value);
+        Expect(planned is > 240f and < 405f && _night.Blackout == BlackoutPhase.None, $"planned for {planned:0} s into the run, over by {planned + NightManager.HuntAt + 98f:0} s (last call is at 540 s)");
+        float frame = 0f; int frames = 0; float worst = 0f;
+        IEnumerator Measure(float s, string what)
+        {
+            frame = 0f; frames = 0; worst = 0f;
+            float end = Time.realtimeSinceStartup + s;
+            while (Time.realtimeSinceStartup < end) { yield return null; frame += Time.unscaledDeltaTime; frames++; worst = Mathf.Max(worst, Time.unscaledDeltaTime); }
+            Note($"    {what}: {frame / frames * 1000f:0.0} ms a frame, worst {worst * 1000f:0} ms");
+        }
+        yield return Measure(2f, "before");
+
+        Vector3 start = _night.City.MeetingDoor.position + _night.City.MeetingDoor.forward * 5f;
+        Vector3 a, b;
+        if (_part == 1) {
+        // ── omens ──
+        if (Lane(start, 24f, out a, out b)) { Stand(a, b); yield return Wait(1f); }
+        Shot("blackout_0_before");
+        _night.BlackoutIn(.2f);
+        yield return Until(() => _night.Blackout == BlackoutPhase.Omens, 3f);
+        yield return Wait(8f);
+        Expect(BlackoutLook.Stare.HasValue && !CityPower.Off, "omens: the lamps dip, everybody stops and looks");
+        var look = _night.GetComponent<BlackoutLook>();
+        Vector3 roof = _night.BlackoutNow.RoofA;
+        Note($"    roof {(roof == default ? "none in sight" : $"{Flat(roof - _me.transform.position).magnitude:0} m off, {roof.y - Ground.y:0} m up")}");
+        Shot("blackout_1_omens");
+        var crowd = PedestrianSystem.Instance.Bodies.Where(p => p && p.Id < 20000 && (p.transform.position - _me.transform.position).magnitude < 40f).OrderBy(p => (p.transform.position - _me.transform.position).sqrMagnitude).FirstOrDefault();
+        if (crowd) Side("blackout_1_stare", crowd.transform.position, 4f);
+        yield return Wait(5f);
+        if (roof != default)
+        {
+            Expect(look.OnRoof != null, "something walks along a roof");
+            if (look.OnRoof) { Vector3 eye = Ground + Vector3.up * 1.65f; View("blackout_1_roof", eye, look.OnRoof.transform.position + Vector3.up, 60f); View("blackout_1_roof_close", eye, look.OnRoof.transform.position + Vector3.up * 1.4f, 14f); }
+        }
+
+        // ── the cut ──
+        yield return Until(() => _night.Blackout == BlackoutPhase.Cut, 12f);
+        yield return Wait(4.6f);
+        Shot("blackout_2_cut");
+        yield return Until(() => _night.Blackout == BlackoutPhase.Dark, 8f);
+        yield return Wait(.9f);
+        Expect(look.Thunks >= 7 && look.Radius == 0f, $"the power went in {look.Thunks} steps");
+        Expect(FindObjectsByType<Light>(FindObjectsSortMode.None).Count(l => l.enabled && l.intensity > .05f && (l.name == "LampLight" || l.name == "ParkLampLight")) == 0, "not one lamp is on");
+        Shot("blackout_3_dark");
+
+        // ── the last lamp ──
+        yield return Until(() => _night.Stalker >= 0 && View() != null && PedestrianSystem.Instance.Find(NightManager.StrangerId) != null, 5f);
+        Expect(It.Mode == SkinMode.Wearing && look.LastLamp && look.LastLamp.enabled, $"a lamp comes back, somebody stands under it, {Gap:0} m away");
+        bool seen = NetworkPlayer.Clear(Ground + Vector3.up * 1.6f, It.Position + Vector3.up * 1.5f);
+        Expect(seen, "where I can see it");
+        yield return Wait(1.2f);
+        View("blackout_4_lamp", Ground + Vector3.up * 1.65f, It.Position + Vector3.up * 1.5f, 60f);
+        yield return Until(() => It.Mode == SkinMode.Turning, 4f);
+        yield return Wait(1.1f);
+        View("blackout_4_split", Ground + Vector3.up * 1.65f, It.Position + Vector3.up * 1.5f, 40f);
+        yield return Wait(1.9f);
+        View("blackout_4_risen", Ground + Vector3.up * 1.65f, It.Position + Vector3.up * 1.7f, 40f);
+        yield return Until(() => _night.Blackout == BlackoutPhase.Hunt, 5f);
+        yield return Wait(.3f);
+        Expect(_night.GetComponent<BlackoutHUD>().Line == "RUN OR HIDE", "and the line says so");
+        yield return Measure(2f, "in the dark");
+        look.LastLamp.gameObject.SetActive(false); yield return Measure(1.5f, "the same without the last lamp"); look.LastLamp.gameObject.SetActive(true);
+        yield return Ending(a, b, theme);
+        }
+        if (_part == 1) yield break;
+
+        yield return Loose();
+        // ── a trail ──
+        Expect(Lane(start, 26f, out a, out b), "a clear 26 m");
+        Vector3 along = (b - a).normalized, away = a;
+        // Far off, but not home: that would end the night.
+        foreach (var bar in _night.City.Bars)
+            if (CityNavMesh.Sample(bar.transform.position + bar.transform.forward * 5f, 3f, out var there) && Flat(there - a).magnitude > Flat(away - a).magnitude && Flat(there - _night.City.Home.position).magnitude > 25f) away = there;
+        if (_part == 2) {
+        Stand(away, a); yield return Wait(.4f);
+        _night.StalkerPut(a, Quaternion.LookRotation(-along).eulerAngles.y);
+        Stand(a + along * 3f + Vector3.Cross(Vector3.up, along) * .2f, b);
+        yield return Wait(.05f);
+        Stand(a + along * 14f, b);   // out of its sight before it turns: only the smell is left
+        for (int i = 0; i < 6; i++) { Stand(a + along * (4f + i * 3.4f), b); yield return Wait(.12f); }
+        Stand(b, b + along); yield return Wait(.2f);
+        float gap = Gap;
+        yield return Until(() => It.Mode == SkinMode.Sniffing && View().Body.Speed > 1.5f, 5f);
+        yield return Wait(1f);
+        Side("blackout_5_sniff", View().Position, 4.5f, 1.5f, .9f);
+        View("blackout_5_sniff_eye", Ground + Vector3.up * 1.65f, View().Position + Vector3.up, 45f);
+        yield return Until(() => Gap < gap - 6f, 8f);
+        Expect(Gap < gap - 5f, $"it follows the trail: from {gap:0.0} m to {Gap:0.0} m ({_night.Scents} bits of it left)");
+
+        // ── a noise ──
+        Stand(away, a); yield return Wait(.3f);
+        _night.StalkerPut(a + along * 13f, Quaternion.LookRotation(along).eulerAngles.y);
+        yield return Wait(.3f);
+        _night.HearNoise(a + along);
+        yield return Wait(.45f);
+        Expect(It.Mode == SkinMode.Listening, $"a noise behind it: it stands up and listens ({It.Mode})");
+        yield return Wait(.5f);
+        Side("blackout_5_listen", View().Position, 5.5f, 1.8f, 1.8f);
+        yield return Until(() => Flat(It.Position - (a + along)).magnitude < 3f, 8f);
+        Expect(Flat(It.Position - (a + along)).magnitude < 3f, "and goes to look");
+
+        // ── seen, chased, outrun ──
+        _night.StalkerPut(a, Quaternion.LookRotation(along).eulerAngles.y);
+        Stand(a + along * 6.5f, a);
+        yield return Until(() => It.Mode is SkinMode.Stalking or SkinMode.Chasing, 3f);
+        var first = It.Mode;
+        Expect(first is SkinMode.Stalking or SkinMode.Chasing, $"stood in front of it: seen ({first})");
+        yield return Wait(.6f);
+        Shot("blackout_6_seen");
+        yield return Until(() => It.Mode == SkinMode.Chasing, 6f);
+        yield return Wait(.5f);
+        Shot("blackout_6_chase");
+        _night.StalkerPut(a, Quaternion.LookRotation(along).eulerAngles.y);
+        Stand(a + along * 5f, b);
+        yield return Until(() => It.Mode == SkinMode.Chasing, 3f);
+        float from = Gap;
+        _in.MoveOverride = Vector2.up; _in.SprintOverride = true;
+        yield return Wait(3f);
+        float ran = Gap;
+        _in.MoveOverride = Vector2.zero; _in.SprintOverride = null;
+        Expect(!_me.KnockedOut && ran > from - .6f, $"a sober sprint: {from:0.0} m became {ran:0.0} m, not caught");
+
+        }
+        if (_part == 2) { yield return Bar(kinds, a, b); yield break; }
+
+        // ── hiding ──
+        for (int kind = 0; kind < 5; kind++)
+        {
+            int one = -1;
+            for (int i = 0; i < kinds.Count && one < 0; i++) if ((int)kinds[i].Kind == kind) one = i;
+            if (one < 0) continue;
+            _night.StalkerPut(away, 0f);
+            Stand(kinds[one].Stand, kinds[one].Position);
+            yield return Wait(.5f);
+            if (kind == 0 || kind == 1) Shot("blackout_7_prompt_" + kinds[one].Kind);
+            Expect(_night.GetComponent<BlackoutHUD>().Prompt != null, $"{kinds[one].Kind}: the prompt says \"{_night.GetComponent<BlackoutHUD>().Prompt}\"");
+            Side("blackout_7_at_" + kinds[one].Kind, kinds[one].Stand, 3.5f);
+            yield return Press();
+            yield return Wait(.5f);
+            Expect(_me.Hidden, "in");
+            Shot("blackout_7_in_" + kinds[one].Kind);
+            yield return Press();
+            yield return Wait(.5f);
+            Expect(!_me.Hidden && Flat(_me.transform.position - kinds[one].Stand).magnitude < .8f && _pc.IsGrounded, "and out again, on my feet");
+        }
+        int hide = -1;
+        for (int i = 0; i < kinds.Count && hide < 0; i++) if (kinds[i].Kind == HideKind.Skip) hide = i;
+        if (hide < 0) for (int i = 0; i < kinds.Count && hide < 0; i++) if (kinds[i].Kind != HideKind.Table) hide = i;
+        var spot = kinds[hide];
+
+        // Breath held, not seen going in: it sniffs at the lid and moves on.
+        IEnumerator In(float sober)
+        {
+            _me.SetSobrietyRpc(sober);
+            _night.StalkerPut(away, 0f);
+            Stand(spot.Stand, spot.Position);
+            yield return Wait(.4f);
+            yield return Press();
+            yield return Until(() => _me.Hidden, 2f);
+            _me.HiccupIn = 999f;
+        }
+        bool Near(out Vector3 at)
+        {
+            for (int i = 0; i < 24; i++)
+                if (CityNavMesh.Sample(spot.Stand + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * (i < 8 ? 3.2f : i < 16 ? 2.4f : 1.5f), .5f, out at) && NetworkPlayer.Clear(at + Vector3.up, spot.Stand + Vector3.up)) return true;
+            at = spot.Stand; return false;
+        }
+        yield return In(1f);
+        Near(out var by);
+        _night.StalkerPut(by, 0f);
+        _night.Racket(spot.Stand, 30f);
+        yield return Until(() => It.Mode == SkinMode.Searching, 8f);
+        Expect(It.Mode == SkinMode.Searching, $"it comes to look and puts its nose to the lid ({It.Mode})");
+        _in.HoldJumpOverride = true;
+        yield return Wait(1.6f);
+        Shot("blackout_8_nose"); Side("blackout_8_nose_side", spot.Stand, 4f, 1.7f, .9f);
+        yield return Until(() => It.Mode != SkinMode.Searching, 8f);
+        Expect(!_me.KnockedOut && _me.Hidden && It.Mode != SkinMode.Searching, $"breath held: it moves on (breath left {_me.Breath:0.00})");
+        yield return Wait(2.5f);
+        Expect(Flat(It.Position - spot.Stand).magnitude > 3.5f, $"{Flat(It.Position - spot.Stand).magnitude:0.0} m away after a moment");
+        float air = _me.Breath;
+        yield return Until(() => _me.Gasping, 12f);
+        Expect(_me.Gasping && !_me.HoldsBreath, "nobody holds it for ever: a gasp");
+        _in.HoldJumpOverride = false;
+
+        // Breathing: found.
+        yield return In(1f);
+        _night.StalkerPut(by, 0f);
+        _night.Racket(spot.Stand, 30f);
+        yield return Until(() => _me.KnockedOut, 14f);
+        Expect(_me.KnockedOut && !_me.Hidden && It.Mode == SkinMode.Carrying, $"breathing with its nose at the lid: pulled out ({It.Mode})");
+        yield return Wait(2f);
+        Side("blackout_8_taken", View().Position, 5.5f, 2f, 1f);
+        yield return Until(() => It.Mode != SkinMode.Carrying, 30f);
+        yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
+        Expect(!_me.KnockedOut, "dropped, and on my feet again: no game over");
+
+        // Drunk: a hiccup does it, breath held or not.
+        yield return In(.2f);
+        _in.HoldJumpOverride = true;
+        _night.StalkerPut(by, 0f);
+        yield return Wait(.6f);
+        _me.HiccupIn = 0f;
+        yield return Until(() => _me.KnockedOut, 9f);
+        Expect(_me.KnockedOut, "a hiccup with it next to me: found");
+        _in.HoldJumpOverride = false;
+        _me.SetSobrietyRpc(1f);
+        yield return Until(() => It.Mode != SkinMode.Carrying, 30f);
+        yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
+
+        // Watched getting in.
+        _night.StalkerPut(away, 0f);
+        Stand(spot.Stand, spot.Position); yield return Wait(.4f);
+        _night.StalkerPut(by, Quaternion.LookRotation(Flat(spot.Stand - by) + Vector3.forward * .001f).eulerAngles.y);
+        yield return Until(() => It.Mode == SkinMode.Chasing, 3f);
+        yield return Press();
+        _in.HoldJumpOverride = true;
+        yield return Until(() => _me.KnockedOut, 8f);
+        Expect(_me.KnockedOut, "it saw me climb in: holding my breath doesn't help");
+        _in.HoldJumpOverride = false;
+        yield return Until(() => It.Mode != SkinMode.Carrying, 30f);
+        yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
+
+    }
+
+    IEnumerator Bar(Unity.Netcode.NetworkList<NightManager.HideSpot> kinds, Vector3 a, Vector3 b)
+    {
+        // ── a bar is no shelter ──
+        int table = -1;
+        for (int i = 0; i < kinds.Count && table < 0; i++) if (kinds[i].Kind == HideKind.Table) table = i;
+        if (table >= 0)
+        {
+            Stand(kinds[table].Stand, kinds[table].Position);
+            var bar = _night.City.Bars.OrderBy(x => Flat(x.transform.position - kinds[table].Stand).sqrMagnitude).First().transform;
+            if (Flat(_night.City.MeetingDoor.position - kinds[table].Stand).magnitude < Flat(bar.position - kinds[table].Stand).magnitude) bar = _night.City.MeetingDoor;
+            CityNavMesh.Sample(bar.position + bar.forward * 4f, 2f, out var outside);
+            yield return Wait(.3f);
+            _night.StalkerPut(outside, Quaternion.LookRotation(-bar.forward).eulerAngles.y);
+            _night.Racket(_me.transform.position, 40f);
+            yield return Until(() => Gap < 3f || _me.KnockedOut, 14f);
+            Expect(Gap < 3f || _me.KnockedOut, $"it comes into the bar after me ({Gap:0.0} m, {It.Mode})");
+            Shot("blackout_9_bar"); if (View() != null) Side("blackout_9_bar_side", View().Position, 4f, 1.6f, 1.1f);
+            yield return Until(() => It.Mode is not (SkinMode.Chasing or SkinMode.Stalking or SkinMode.Searching or SkinMode.Carrying), 30f);
+            yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
+        }
+    }
+
+    IEnumerator Ending(Vector3 a, Vector3 b, int theme)
+    {
+        // ── the power comes back ──
+        Stand(a, b); yield return Wait(.4f);
+        _night.StalkerPut(b, 0f);
+        yield return Wait(.3f);
+        _night.BlackoutEnd();
+        yield return Wait(.4f);
+        Expect(_night.Blackout == BlackoutPhase.Returning && It.Mode == SkinMode.Leaving, $"the power is coming back: it runs ({It.Mode})");
+        yield return Wait(4f);
+        Shot("blackout_10_returning");
+        yield return Until(() => _night.Blackout == BlackoutPhase.None && _night.Stalker < 0, 16f);
+        yield return Wait(.8f);
+        Expect(_night.Stalker < 0 && FindObjectsByType<AlienBody>(FindObjectsSortMode.None).Length == 0 && CityPower.Off && !BlackoutLook.Stare.HasValue, "all of it back on, and it's gone");
+        Expect(FindObjectsByType<Light>(FindObjectsSortMode.None).Count(l => l.enabled && l.intensity > .05f && (l.name == "LampLight" || l.name == "ParkLampLight")) > 3, "the lamps are lit again");
+        Shot("blackout_11_after");
+
+        // ── a new city ──
+        _night.BlackoutIn(.1f); yield return Wait(.4f); _night.BlackoutSkip(NightManager.HuntAt - 1f); yield return Wait(1.5f);
+        yield return Go(theme, _night.Night.Seed + 1);
+        yield return Until(() => _night.HidesNow.Count > 0, 10f);
+        yield return Wait(.5f);
+        Expect(_night.Blackout == BlackoutPhase.None && _night.Stalker < 0 && CityPower.Off && FindObjectsByType<AlienBody>(FindObjectsSortMode.None).Length == 0, "a new city: nothing left over");
+    }
+}
+#endif

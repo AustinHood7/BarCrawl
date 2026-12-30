@@ -91,10 +91,11 @@ public partial class NightManager
         glint.localPosition = s.Kind switch { LootKind.Bin => new Vector3(.02f, .72f, .1f), LootKind.Box => new Vector3(.03f, .5f, .12f), LootKind.Case => new Vector3(.06f, .33f, .08f), _ => new Vector3(0f, .28f, .06f) };
         glint.localScale = Vector3.one * .055f;
         if (_glint == null) _glint = PaintedLook.Make("Glint", new Color(1f, .85f, .4f), .8f, new Color(5f, 3.4f, 1.1f));
+        if (_glint.HasProperty("_Battery")) _glint.SetFloat("_Battery", 1f);
         glint.GetComponent<Renderer>().sharedMaterial = _glint;
         var l = glint.gameObject.AddComponent<Light>();
         l.type = LightType.Point; l.color = new Color(1f, .8f, .45f); l.intensity = .8f; l.range = 2.3f; l.shadows = LightShadows.None;
-        CityLightCuller.Register(l);
+        CityLightCuller.Register(l, mains: false);
         return t.gameObject;
     }
 

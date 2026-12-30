@@ -117,6 +117,7 @@ public partial class NightManager : NetworkBehaviour
         _encounters = new NetworkList<StreetStop>();
         _loot = new NetworkList<LootSpot>();
         _skins = new NetworkList<SkinState>();
+        _hides = new NetworkList<HideSpot>();
         _drinks = new NetworkList<DrinkRecord>();
         _home = new NetworkList<ulong>();
         _results = new NetworkList<NightResult>();
@@ -132,6 +133,8 @@ public partial class NightManager : NetworkBehaviour
         if (GetComponent<WeatherSystem>() == null) gameObject.AddComponent<WeatherSystem>();
         if (GetComponent<PropSpawner>() == null) gameObject.AddComponent<PropSpawner>();   // grabbable props (host spawns)
         if (GetComponent<LightsOut>() == null) gameObject.AddComponent<LightsOut>();
+        if (GetComponent<BlackoutLook>() == null) gameObject.AddComponent<BlackoutLook>();
+        if (GetComponent<BlackoutHUD>() == null) gameObject.AddComponent<BlackoutHUD>();
         if (GetComponent<CameraRoll>() == null) gameObject.AddComponent<CameraRoll>();
         SetPhaseUI(null); // nothing until a session starts
     }
@@ -178,6 +181,7 @@ public partial class NightManager : NetworkBehaviour
         ClearLoot();
         ClearHunter();
         ClearSkins();
+        ClearBlackout();
         WatchFights(false);
         _book.OnValueChanged -= OnBook;
         ClearPhotos();
@@ -222,6 +226,7 @@ public partial class NightManager : NetworkBehaviour
         ClearLoot();
         ClearHunter();
         ClearSkins();
+        ClearBlackout();
         if (IsServer) { _encounters.Clear(); ResetChaos(); }
         BuildHouse(n.Core || n.House);
         city.Generate(n.Seed, n.Theme, n.Bars);
@@ -426,7 +431,7 @@ public partial class NightManager : NetworkBehaviour
     void Update()
     {
         if (IsSpawned && IsServer) { TickCrew(); TickChaos(); TickMorning(); }
-        if (IsSpawned) { TickEncounters(); TickDares(); TickLoot(); TickHunter(); TickSkins(); TickPhotos(); }
+        if (IsSpawned) { TickEncounters(); TickDares(); TickLoot(); TickHunter(); TickBlackout(); TickSkins(); TickPhotos(); }
         if (!IsServer || _phase.Value != NightPhase.Run) return;
         if (ClockMinutes >= SunriseMinutes)
         {

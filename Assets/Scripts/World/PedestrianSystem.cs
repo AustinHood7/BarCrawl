@@ -91,12 +91,12 @@ public class PedestrianSystem : MonoBehaviour
     public PedestrianBody Find(int id) => _bodies.TryGetValue(id, out var b) ? b : null;
     /// <summary>Every pedestrian body (tests, debugging).</summary>
     internal CityLayout Layout => _pendingLayout == null ? _layout : null;
-    internal void AddEncounterPerson(int id,int group,Vector3 world,Vector3 forward,bool rival,bool enforcer=false)
+    internal void AddEncounterPerson(int id,int group,Vector3 world,Vector3 forward,bool rival,bool enforcer=false,bool solid=false)
     {
         // Already a world position: the stands are placed on the real street.
         int seed = _seed ^ (id*7919);
         var (t,anim,body) = Spawn(id,rival ? "Rival" : "Street vendor",seed,_root,
-            _root.InverseTransformPoint(world),forward,.15f,rival,rival:rival,enforcer:enforcer);
+            _root.InverseTransformPoint(world),forward,.15f,rival||solid,rival:rival,enforcer:enforcer);
         _idlers.Add(new Idler { life=Life(anim), t=t,anim=anim,head=Head(anim),group=group,phase=Hash01(seed,2)*10f,body=body });
         _streetPeople.Add(t);
     }
@@ -581,6 +581,8 @@ public class PedestrianSystem : MonoBehaviour
         if (Time.unscaledTime >= _nextCull) { _nextCull = Time.unscaledTime + 0.25f; CullFar(); }
         var players = NetworkPlayer.All;
         Gawk(players);
+        if (BlackoutLook.Stare is Vector3 stare)
+            foreach (var b in _bodies.Values) if (b != null && !b.Busy && b.IK != null) b.IK.Look(b.transform.position + Vector3.up * 1.6f + Clamp(b.transform, stare), 1f);
         _inTheWay.Clear();
         foreach (var p in players) if (p != null) _inTheWay.Add((_root.InverseTransformPoint(p.transform.position), playerRoom, null, true));
         foreach (var w in _walkers) if (w.t != null && w.started) _inTheWay.Add((w.t.localPosition, personRoom, w, false));
@@ -616,8 +618,10 @@ public class PedestrianSystem : MonoBehaviour
             Stand(w, s, w.lane, out var at, out var fwd, out var outward);
             fwd *= heading;
             bool open = PickLane(w, s, heading, planned, at, fwd, outward, out float want);
+            bool hush = BlackoutLook.Stare.HasValue;   // the lights are doing something: nobody takes another step
+            if (hush) open = false;
             w.slow = Mathf.MoveTowards(w.slow, open ? Mathf.Abs(want - w.lane) > 0.5f ? 0.6f : 1f : 0f, (open ? 2f : 5f) * dt);
-            w.held = open ? 0f : w.held + dt;
+            w.held = open || hush ? 0f : w.held + dt;
             w.squeeze -= dt;
             if (w.held > patience) { w.squeeze = 2.5f; w.held = 0f; }
 
@@ -644,6 +648,13 @@ public class PedestrianSystem : MonoBehaviour
             if (w.anim != null) w.anim.SetFloat(SpeedId, w.pace < 0.08f ? 0f : w.pace);
             w.started = true;
         }
+    }
+
+    // As far round as a neck goes.
+    static Vector3 Clamp(Transform who, Vector3 at)
+    {
+        Vector3 way = at - who.position - Vector3.up * 1.6f;
+        return Vector3.RotateTowards(who.forward, way.normalized, 80f * Mathf.Deg2Rad, 0f) * 6f;
     }
 
     /// <summary>Heads turn toward a player who's staggering or on the ground nearby (local, cosmetic).</summary>

@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.AI;
 
 /// <summary>What a skin suit is up to. Wire values: append only.</summary>
-public enum SkinMode : byte { None, Wearing, Turning, Loose, Hunting, Carrying, Cowed }
+public enum SkinMode : byte { None, Wearing, Turning, Loose, Hunting, Carrying, Cowed, Sniffing, Listening, Searching, Stalking, Chasing, Leaving }
 
 /// <summary>
 /// Skin suits (Core Mode, The Village): a few of the people walking round the blocks aren't people. The rule is
@@ -34,7 +34,8 @@ public partial class NightManager
         public float Yaw, Speed;
         public ulong Prey;         // client id + 1: who it's after, or has
         public double Since;       // server time this mode began
-        public bool Equals(SkinState o) => Seed == o.Seed && Ped == o.Ped && Mode == o.Mode && Position == o.Position && Yaw == o.Yaw && Speed == o.Speed && Prey == o.Prey && Since == o.Since;
+        public Vector3 Mind;       // the blackout's: what it's after right now (a smell, a noise, a lid, where it saw you)
+        public bool Equals(SkinState o) => Seed == o.Seed && Ped == o.Ped && Mode == o.Mode && Position == o.Position && Yaw == o.Yaw && Speed == o.Speed && Prey == o.Prey && Since == o.Since && Mind == o.Mind;
     }
 
     /// <summary>Seconds a skin takes to split, and the alien to stand up out of it. Metres at which it has you.</summary>
@@ -126,18 +127,22 @@ public partial class NightManager
 
     void TickSkins()
     {
-        if (!Core || city == null || !city.HasCity) return;
+        if (!Core && !BlackoutTonight || city == null || !city.HasCity) return;
         if (IsServer) ServerTickSkins();
         var me = NetworkPlayer.Local;
         for (int i = 0; i < _skins.Count; i++)
         {
             var s = _skins[i];
-            if (s.Seed != city.Seed || s.Mode == SkinMode.None) continue;
+            if (s.Seed != city.Seed || s.Mode == SkinMode.None)
+            {
+                if (i < _skinViews.Count && _skinViews[i] != null) { Destroy(_skinViews[i].gameObject); _skinViews[i] = null; }
+                continue;
+            }
             while (_skinViews.Count <= i) _skinViews.Add(null);
             if (_skinViews[i] == null) _skinViews[i] = SkinSuitView.Build(transform);
             var before = _skinViews[i].Mode;
             _skinViews[i].Show(s, me);
-            if (before == SkinMode.Wearing && s.Mode >= SkinMode.Turning) SkinTurned?.Invoke(s, SkinAloneOverride == null && Outside() <= 1);
+            if (before == SkinMode.Wearing && s.Mode >= SkinMode.Turning && s.Ped != StrangerId) SkinTurned?.Invoke(s, SkinAloneOverride == null && Outside() <= 1);
         }
     }
 
@@ -174,6 +179,13 @@ public partial class NightManager
         {
             var s = _skins[i];
             var m = _skinSims[i];
+            if (i == _stalker) { if (ServerStalk(i, s, m)) continue; }
+            else if (Blackout >= BlackoutPhase.Dark)
+            {
+                // One of them at a time.
+                if (s.Mode == SkinMode.Wearing) continue;
+                m.Until = Mathf.Max(m.Until, Time.time + 2f);
+            }
             switch (s.Mode)
             {
                 case SkinMode.Wearing: ServerWear(i, s, m, crowd); break;

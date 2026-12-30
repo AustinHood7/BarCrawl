@@ -25,6 +25,7 @@ Shader "BarCrawl/InteriorWindow"
 
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "Power.hlsl"
         CBUFFER_START(UnityPerMaterial)
             float4 _LitColor, _TVColor;
             float _Intensity, _Reflection;
@@ -82,7 +83,8 @@ Shader "BarCrawl/InteriorWindow"
             half4 frag(Varyings i) : SV_Target
             {
                 float seed = floor(i.data.r * 255 + 0.5);
-                int mode = (int)round(i.data.g * 2);
+                half power = CityPower(i.positionWS);
+                int mode = power < 0.01 ? 0 : (int)round(i.data.g * 2);
                 bool office = i.data.b > 0.5, ground = i.data.a < 0.5;
                 float h1 = H(seed + 1.7), h2 = H(seed * 3.1 + 11), h3 = H(seed * 7.7 + 23), h4 = H(seed * 13.3 + 37), h5 = H(seed * 19.9 + 41), h6 = H(seed * 29.1 + 59);
 
@@ -205,7 +207,7 @@ Shader "BarCrawl/InteriorWindow"
                 // The wall is 15 cm thick: its reveal shades the rim of the room.
                 float2 rim = min(float2(u, v), 1 - float2(u, v)) * w;
                 col *= 0.72 + 0.28 * smoothstep(0, 0.10, min(rim.x, rim.y));
-                col *= _Intensity;
+                col *= _Intensity * (mode == 0 ? 1 : power);
 
                 // The pane: the night sky and the lit street in it, a little uneven like old glass.
                 float3 N = normalize(i.normalWS), V = -ray / dist;

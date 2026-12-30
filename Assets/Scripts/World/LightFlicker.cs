@@ -37,6 +37,7 @@ public class LightFlicker : MonoBehaviour
 
         float buzz = Mathf.PerlinNoise(_seed, Time.time * buzzSpeed);
         float k = _dropout > 0f ? minIntensity * 0.3f : Mathf.Lerp(0.75f, 1f, buzz);
+        k *= CityPower.At(transform.position);
         _light.intensity = _base * k;
 
         if (glow != null)

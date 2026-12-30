@@ -28,6 +28,7 @@ Shader "BarCrawl/LightCone"
             #pragma fragment frag
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Power.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
@@ -76,7 +77,7 @@ Shader "BarCrawl/LightCone"
                 float soft = saturate((sceneEye - eye) / _SoftDepth);
 
                 float fade = (1.0 - smoothstep(_FadeFar * 0.7, _FadeFar, dist)) * smoothstep(0.8, 3.0, dist);
-                float3 col = _Color.rgb * (_Intensity * edge * along * soft * fade);
+                float3 col = _Color.rgb * (CityPower(i.positionWS) * _Intensity * edge * along * soft * fade);
                 col = MixFogColor(col, half3(0, 0, 0), i.fog);                  // additive: fog fades it to nothing
                 return half4(col, 1);
             }

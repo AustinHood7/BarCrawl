@@ -46,6 +46,8 @@ public sealed class AlienBody : MonoBehaviour
     public float Tall = .8f;
     /// <summary>0..1: arms out for <see cref="Grab"/>.</summary>
     public float Reach;
+    /// <summary>Degrees the head is laid on one side (null = now and then, by itself).</summary>
+    public float? Cock;
     /// <summary>It has somebody by a limb: the right hand stays low beside it, closed (<see cref="Hand"/> is where).</summary>
     public bool Hauling;
     /// <summary>A foot came down: where, and how hard (0..1).</summary>
@@ -403,7 +405,7 @@ public sealed class AlienBody : MonoBehaviour
             _nextTilt = _time + Mathf.Lerp(.5f, 3.6f, (float)_dice.NextDouble());
             _tilt = _dice.NextDouble() < .45 ? 0f : Mathf.Lerp(12f, 30f, (float)_dice.NextDouble()) * (_dice.Next(2) * 2 - 1);
         }
-        _tiltNow = dt > 0f ? Mathf.Lerp(_tiltNow, _tilt, 1f - Mathf.Exp(-26f * dt)) : _tilt;
+        _tiltNow = dt > 0f ? Mathf.Lerp(_tiltNow, Cock ?? _tilt, 1f - Mathf.Exp(-26f * dt)) : _tilt;
         float[] share = NeckShare;
         Joint[] necks = _necks;
         for (int i = 0; i < 3; i++)
