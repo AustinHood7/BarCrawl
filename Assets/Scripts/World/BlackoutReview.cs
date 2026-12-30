@@ -471,10 +471,12 @@ public sealed class BlackoutReview : CityReviewBase
     // What the camera makes of it: the brightest bit and the average of a picture, 0..1 as on the screen.
     static (float most, float mean, float share) Seen(Vector3 from, Vector3 at, string save = null)
     {
-        if (save != null) View(save, from, at, 62f);
         var cam = new GameObject("ReviewCam").AddComponent<Camera>();
         cam.CopyFrom(Camera.main);
         cam.transform.position = from; cam.transform.LookAt(at); cam.fieldOfView = 62f;
+        // Graded like the game's own picture: bloom and exposure must not bring anything back.
+        UnityEngine.Rendering.Universal.CameraExtensions.GetUniversalAdditionalCameraData(cam).renderPostProcessing = true;
+        if (save != null) Save(cam, save);
         var rt = RenderTexture.GetTemporary(320, 180, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
         cam.targetTexture = rt; cam.Render();
         var old = RenderTexture.active; RenderTexture.active = rt;
@@ -562,7 +564,7 @@ public sealed class BlackoutReview : CityReviewBase
                 _night.StalkerPut(a + (b - a).normalized * m, Quaternion.LookRotation(a - b).eulerAngles.y);
                 _me.Controller.Teleport(a + Vector3.up * 1.05f, Quaternion.LookRotation(Flat(b - a)));
                 yield return Wait(.25f);
-                View($"dark_{city}_7_alien_{m:0}m", eye, a + (b - a).normalized * m + Vector3.up * 1.2f, 62f);
+                Shot($"dark_{city}_7_alien_{m:0}m");
             }
         if (_night.Stalker >= 0) _night.StalkerPut(b + (b - a).normalized * 30f, 0f);
         // A place to hide, two steps off, and a bar.

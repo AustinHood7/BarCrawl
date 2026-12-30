@@ -88,7 +88,7 @@ public partial class NightManager
     public bool Hunted => Blackout is BlackoutPhase.Arrival or BlackoutPhase.Hunt;
 
     /// <summary>Cars go about as usual. From the first omen they make for the kerb or for somewhere else, and they come back with the light.</summary>
-    public bool CarsOut => Blackout is BlackoutPhase.None or BlackoutPhase.Returning && BlackoutOver > 2f;
+    public bool CarsOut => Blackout == BlackoutPhase.None || Blackout == BlackoutPhase.Returning && BlackoutOver > 2f;
     /// <summary>Seconds of running the trains have lost to the blackout so far: they roll to a stop as the power goes and pull away when it's back.</summary>
     public float StoodStill
     {

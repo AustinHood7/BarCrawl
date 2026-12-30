@@ -112,11 +112,12 @@ public sealed class BlackoutLook : MonoBehaviour
         {
             _eyes = new GameObject("Night eyes").AddComponent<Light>();
             _eyes.transform.SetParent(transform, false);
-            _eyes.type = LightType.Point; _eyes.color = new Color(.56f, .68f, 1f); _eyes.range = SeenWithin; _eyes.shadows = LightShadows.None;
+            _eyes.type = LightType.Point; _eyes.color = new Color(.56f, .68f, 1f); _eyes.range = SeenWithin * 1.25f; _eyes.shadows = LightShadows.None;
         }
         _eyes.enabled = true;
-        _eyes.intensity = 30f * night.BlackoutLight * dark;
-        _eyes.transform.position = me.transform.position + Vector3.up * 1.3f;
+        _eyes.intensity = 60f * night.BlackoutLight * dark;
+        // Well above your head: from any closer, whatever stands next to you glares.
+        _eyes.transform.position = me.transform.position + Vector3.up * 2.8f;
     }
 
     /// <summary>How far off you can make out more than an outline (m).</summary>
@@ -202,7 +203,7 @@ public sealed class BlackoutLook : MonoBehaviour
     void Signs()
     {
         if (_layout == null || _layout.root == null) return;
-        if (_signs.Count == 0) foreach (var text in _layout.root.GetComponentsInChildren<TMPro.TextMeshPro>(true)) if (text.TryGetComponent<Renderer>(out var r)) _signs.Add(r);
+        if (_signs.Count == 0) foreach (var text in FindObjectsByType<TMPro.TextMeshPro>(FindObjectsInactive.Include, FindObjectsSortMode.None)) if (text.transform.position.y > -25f && text.GetComponentInParent<NetworkPlayer>() == null && text.TryGetComponent<Renderer>(out var r)) _signs.Add(r);
         _off ??= new MaterialPropertyBlock();
         _off.SetColor("_FaceColor", new Color(.10f * _left, .10f * _left, .13f * _left, 1f));
         foreach (var r in _signs) if (r != null) r.SetPropertyBlock(CityPower.At(r.transform.position) < .05f ? _off : null);
