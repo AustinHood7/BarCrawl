@@ -7,7 +7,7 @@ using UnityEngine;
 /// when a night with a house begins and redraws it from the host's replicated state (<see cref="NightManager.HouseNow"/>), so there
 /// is nothing here to sync or to clean up when somebody leaves. The front door leads to the taxi, wherever that is tonight.
 /// </summary>
-public sealed class CrewHouse : MonoBehaviour
+public sealed partial class CrewHouse : MonoBehaviour
 {
     static readonly Vector3 Origin = new(900f, -60f, 0f);
     const float W = 8f, D = 5.8f, H = 3.4f, G0 = 8.2f, G1 = 15.4f;   // half width / depth, ceiling, the garage's span along x
@@ -51,7 +51,7 @@ public sealed class CrewHouse : MonoBehaviour
     void OnEnable() => CityLayout.Built += OnCity;
     void OnDisable() => CityLayout.Built -= OnCity;
     void OnCity(CityLayout layout) { _layout = layout; _shown = null; _next = 0f; }
-    void OnDestroy() { foreach (var o in _made) if (o != null) Destroy(o); foreach (var o in _prints) if (o != null) Destroy(o); }
+    void OnDestroy() { foreach (var o in _made) if (o != null) Destroy(o); foreach (var o in _prints) if (o != null) Destroy(o); foreach (var o in _drawn) if (o != null) Destroy(o); }
 
     public Transform Spawn(int slot) => _spawns[slot % _spawns.Length];
     /// <summary>Just inside the front door: friends who come over.</summary>
@@ -332,6 +332,8 @@ public sealed class CrewHouse : MonoBehaviour
             _cards[i].name = "Card" + i;
         }
 
+        MakeCase();
+
         // What the crew found out there: things to take along, a place for each kind, two boards for spares. Hats to keep.
         Put("Interior/Int_HShelf", -3.6f, 1.12f, -D + .02f, 0f, false).localScale = new Vector3(1.32f, 1f, 1f);
         _shelf = Text(Facing(-3.6f, 2.45f, -D + .06f, 0f), Vector3.zero, new Vector2(3.4f, .4f), .13f, UIKit.Amber, TextAlignmentOptions.Center);
@@ -446,14 +448,14 @@ public sealed class CrewHouse : MonoBehaviour
     {
         if (Time.unscaledTime < _next || _night == null || !_night.IsSpawned) return;
         _next = Time.unscaledTime + .25f;
-        if (_hung != _night.PhotoVersion) { _hung = _night.PhotoVersion; HangPhotos(); }
+        if (_hung != _night.PhotoVersion) { _hung = _night.PhotoVersion; HangPhotos(); _shown = null; }
         var city = _night.City;
         if (city == null || !city.HasCity) return;
         int guns = 0;
         foreach (var p in NetworkPlayer.All) if (p != null && p.PlungerAtHome) guns++;
         var h = _night.HouseNow;
         bool host = Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsServer;
-        string now = $"{_night.Core}|{city.Seed}|{_night.Night.Number}|{h.Fund}|{h.Trophies}|{h.Garage}|{h.Plunger}|{guns}|{h.Found}|{h.Shelf}|{_night.Crew}|{_night.CurrentPhase}|{_night.TrophyBar}|{_night.Offers.A.Seed}|{_night.Offers.B.Seed}|{_night.Offers.C.Seed}|{_night.GooseHome.HasValue}";
+        string now = $"{_night.Core}|{city.Seed}|{_night.Night.Number}|{h.Fund}|{h.Trophies}|{h.Garage}|{h.Plunger}|{guns}|{h.Found}|{h.Shelf}|{_night.Crew}|{_night.CurrentPhase}|{_night.TrophyBar}|{_night.Offers.A.Seed}|{_night.Offers.B.Seed}|{_night.Offers.C.Seed}|{_night.GooseHome.HasValue}|{PlanStamp()}";
         if (now == _shown) return;
         _shown = now;
 
@@ -478,6 +480,7 @@ public sealed class CrewHouse : MonoBehaviour
         _door.text = _night.CurrentPhase == NightPhase.Run ? "BACK FROM THE CRAWL" : host ? "OUT TO THE TAXI" : "THE HOST LEADS THE WAY";
         DrawMap(city);
         DealCards(city);
+        DrawPlan();
     }
 
     Material _secret;
@@ -516,6 +519,7 @@ public sealed class CrewHouse : MonoBehaviour
             Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.17f, .13f, .26f) : new Color(.09f, .08f, .13f)));
             Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.72f, .68f, .80f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
             if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.Body).text = theme.tagline; continue; }
+            if (offer.Kind != NightKind.None) { FillCard(card, offer, theme, on); continue; }
             Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);
             Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.80f, .76f, .88f), TextAlignmentOptions.Left, UIKit.Face.Body).text = Twists.Does(offer.Twist);
             var trophy = NightManager.TrophyOf(theme);

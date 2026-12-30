@@ -90,7 +90,13 @@ public partial class PedestrianBody : MonoBehaviour
 
     /// <summary>Would this punch land on a raised guard? Same rule the host applies.</summary>
     public bool Guards(GuardDirection incoming, Vector3 from) =>
-        incoming != GuardDirection.None && GuardSide == incoming && Facing(from);
+        incoming != GuardDirection.None && (GuardSide == incoming || Walled) && Facing(from);
+
+    float _openUntil = -99f;
+    /// <summary>A bouncer with his arms up: no punch from the front gets through. A shove, a throw, something heavy or a hit from
+    /// behind staggers him, and that opens him up for <see cref="OpenFor"/> seconds, on every machine.</summary>
+    internal bool Walled => Combat != null && Combat.Profile.blocks && !Hurt && Time.time >= _openUntil && !Combat.Scared(Time.time) && !Exposed && !Committed && !_panic;
+    internal const float OpenFor = 2.6f;
 
     float _bruise, _bruisedAt = -99f;
     /// <summary>Host: punishment an ordinary person has taken in this flurry. A second and a half off clears it.</summary>
@@ -205,6 +211,7 @@ public partial class PedestrianBody : MonoBehaviour
     // Use the shared clock so a remote player's view and the host's block agree.
     GuardDirection ChooseGuard(double now)
     {
+        if (Combat.Profile.blocks) return Time.time < _openUntil ? GuardDirection.None : GuardDirection.High;
         if (Covering(now)) return _cover;
         double beat = now / (1.45 + 0.75 * Hash01(Id, 7)) + Hash01(Id, 12);
         int phase = (int)beat;
@@ -462,6 +469,7 @@ public partial class PedestrianBody : MonoBehaviour
             {
                 if (Current == State.Down || Current == State.GettingUp) return;
                 Begin(State.Stagger, point, target);
+                if (Time.time >= _openUntil) _openUntil = Time.time + OpenFor;
                 bool rocked = duration > StaggerTime(false) * 1.4f;
                 _film = false;
                 _delay = force > 4.5f ? 0.09f : 0.05f;   // hang on the impact before sliding back
@@ -707,7 +715,7 @@ public partial class PedestrianBody : MonoBehaviour
         UpdatePursuit();
         UpdateEquipment();
         UpdateGuard();
-        if (Current == State.Scenery) return;
+        if (Current == State.Scenery) { TickScrap(); return; }
         float dt = Time.deltaTime;
         if (_delay > 0f) { _delay -= dt; return; }
         float phaseStep = Current == State.Shove ? dt * Pace : dt;

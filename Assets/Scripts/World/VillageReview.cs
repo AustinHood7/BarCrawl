@@ -45,7 +45,7 @@ public sealed class VillageReview : MonoBehaviour
     {
         for (int i = 0; i < 15; i++)
         {
-            var n = _night.Night;
+            var n = _night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
             n.Seed = 4711 + i * 7919; n.Theme = i % _night.City.ThemeCount;
             Var<NightManager.NightInfo>("_night").Value = n;
             yield return Until(() => _night.City.Seed == n.Seed, 10f);
@@ -238,7 +238,7 @@ public sealed class VillageReview : MonoBehaviour
         for (int i = 0; i < 6 && !LootTable.IsVillage(_night.Theme); i++) { _night.RerollCity(true); int was = seed; yield return Until(() => _night.Night.Seed != was && _night.City.Seed == _night.Night.Seed, 15f); seed = _night.Night.Seed; }
         if (!LootTable.IsVillage(_night.Theme))
         {
-            var n = _night.Night;
+            var n = _night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
             for (int i = 0; i < _night.City.ThemeCount; i++) if (LootTable.IsVillage(_night.City.GetTheme(i))) n.Theme = i;
             n.Seed++;
             Var<NightManager.NightInfo>("_night").Value = n;

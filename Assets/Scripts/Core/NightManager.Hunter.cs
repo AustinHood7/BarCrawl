@@ -121,7 +121,7 @@ public partial class NightManager
 
         if (s.Mode == HunterMode.Plinth)
         {
-            float wakes = HunterWakesOverride ?? (Night.Number == 1 ? CrawlSeconds : hunterWakes) - _hunterHush;
+            float wakes = HunterWakesOverride ?? (Night.Number == 1 || Kind == NightKind.Turf ? CrawlSeconds : hunterWakes) - _hunterHush;
             if (RunSeconds < wakes || watched) return;
             // Down it climbs, on the side away from the brass plate.
             if (!CityNavMesh.Sample(s.Plinth - Quaternion.Euler(0f, s.PlinthYaw, 0f) * Vector3.forward * 1.6f, 2f, out var down)) return;

@@ -310,6 +310,7 @@ public partial class NightManager
         if (Time.time < k.Next) { m.Speed = 0f; return; }
         k.Next = Time.time + .6f;
         // Nothing. Somewhere round where people are, it will find something: never right on top of them.
+        if (Time.time > k.Bored && Remembered(m, k, out var known)) { k.Going = true; k.Roams = false; k.Goal = known; k.Follow = 0f; k.Trail = 0; m.Repath = 0f; return; }
         k.Going = k.Roams = true; k.Goal = m.Position; k.Follow = 0f; k.Trail = 0; m.Repath = 0f;
         var p = Somebody();
         Vector3 round = p != null ? p.transform.position - Vector3.up : k.From;

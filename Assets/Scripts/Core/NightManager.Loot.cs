@@ -210,7 +210,7 @@ public partial class NightManager
         _loot[index] = s;
         if (!player.Wears(Ware.Slippers)) HearNoise(s.Position);
         Dared(id, Dare.Search);
-        Loot item = index == _freshSpot ? Fresh() : Roll(s.Risky);
+        Loot item = index == _freshSpot ? GoalFind() ?? Fresh() : Roll(s.Risky);
         if (item != Loot.None)
         {
             FoundRpc(id, LootTable.Get(item).Name, true);

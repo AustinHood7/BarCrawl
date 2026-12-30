@@ -8,7 +8,7 @@ using UnityEngine.AI;
 public enum SkinMode : byte { None, Wearing, Turning, Loose, Hunting, Carrying, Cowed, Sniffing, Listening, Searching, Stalking, Chasing, Leaving }
 
 /// <summary>
-/// Skin suits (Core Mode, The Village): a few of the people walking round the blocks aren't people. The rule is
+/// Skin suits (Core Mode; how many is up to the night, <see cref="NightPlan"/>): a few of the people walking round the blocks aren't people. The rule is
 /// "don't be alone". The host picks who wears a skin when the city is built, decides when one comes apart, walks the
 /// alien along the city's paths and rules on who is caught; <see cref="_skins"/> is replicated, so late joiners find
 /// each one where and as it is. Every machine draws them (<see cref="SkinSuitView"/>), and shows the seams on somebody
@@ -79,7 +79,8 @@ public partial class NightManager
     bool _skinsDealt;
 
     /// <summary>Is this a night with skin suits in it?</summary>
-    public bool SkinsTonight => Core && LootTable.IsVillage(Theme);
+    public bool SkinsTonight => Core && SkinsWanted > 0;
+    int SkinsWanted => Kind == NightKind.None ? LootTable.IsVillage(Theme) ? skinSuits : 0 : RulesNow.Skins;
     internal NetworkList<SkinState> SkinsNow => _skins;
     /// <summary>What this machine shows for one of them (null until it has been seen).</summary>
     public SkinSuitView SkinBody(int index) => index >= 0 && index < _skinViews.Count ? _skinViews[index] : null;
@@ -130,6 +131,7 @@ public partial class NightManager
         if (!Core && !BlackoutTonight || city == null || !city.HasCity) return;
         if (IsServer) ServerTickSkins();
         var me = NetworkPlayer.Local;
+        for (int i = _skinViews.Count - 1; i >= _skins.Count; i--) { if (_skinViews[i] != null) Destroy(_skinViews[i].gameObject); _skinViews.RemoveAt(i); }   // dealt again at another danger level
         for (int i = 0; i < _skins.Count; i++)
         {
             var s = _skins[i];
@@ -142,7 +144,7 @@ public partial class NightManager
             if (_skinViews[i] == null) _skinViews[i] = SkinSuitView.Build(transform);
             var before = _skinViews[i].Mode;
             _skinViews[i].Show(s, me);
-            if (before == SkinMode.Wearing && s.Mode >= SkinMode.Turning && s.Ped != StrangerId) SkinTurned?.Invoke(s, SkinAloneOverride == null && Outside() <= 1);
+            if ((before == SkinMode.Wearing && s.Mode >= SkinMode.Turning || before == SkinMode.None && s.Mode == SkinMode.Turning) && s.Ped != StrangerId) SkinTurned?.Invoke(s, SkinAloneOverride == null && Outside() <= 1);
         }
     }
 
@@ -214,7 +216,7 @@ public partial class NightManager
             if (b != null && b.Id < 10000 && b.Personality != PedPersonality.Grumpy && b.GetComponentInChildren<Animator>() is Animator a && a.isHuman) ids.Add(b.Id);
         ids.Sort();
         var rng = new System.Random(seed ^ 0x51C1);
-        for (int n = 0; n < skinSuits && ids.Count > 0; n++)
+        for (int n = 0; n < SkinsWanted && ids.Count > 0; n++)
         {
             int k = rng.Next(ids.Count);
             _skins.Add(new SkinState { Seed = seed, Ped = ids[k], Mode = SkinMode.Wearing });
@@ -447,13 +449,15 @@ public partial class NightManager
     }
 
     /// <summary>Host: a camera went off. One caught in the beam drops whoever it has and cowers.</summary>
-    internal void FlashSkins(Vector3 from, Vector3 aim)
+    internal void FlashSkins(Vector3 from, Vector3 aim, ulong by)
     {
         for (int i = 0; i < _skins.Count && i < _skinSims.Count; i++)
         {
             var s = _skins[i];
             if (s.Mode < SkinMode.Loose || !NetworkPlayer.Lit(from, aim, _skinSims[i].Position + Vector3.up * 1.8f)) continue;
             if (s.Mode == SkinMode.Carrying && s.Prey != 0) _skinSpared[s.Prey - 1] = Time.time + skinSpares;
+            if (i == _stalker) { ServerGoal(NightGoal.Photo); ServerMet(by, Foe.Stalker, true); }
+            else ServerMet(by, s.Ped >= 20000 ? Foe.Boss : Foe.SkinSuit, true);
             Cow(i, s, _skinSims[i]);
         }
     }

@@ -64,7 +64,10 @@ public partial class NightManager : NetworkBehaviour
         public bool Core;   // see CoreMode
         public Twist Twist;   // Core Mode only
         public bool House;    // the crew lives in the house between nights (always so in Core Mode)
-        public bool Equals(NightInfo o) => House == o.House && Seed == o.Seed && Theme == o.Theme && Number == o.Number && Bars == o.Bars && Core == o.Core && Twist == o.Twist;
+        public NightKind Kind;   // Core Mode: what leads tonight, and what's worth three clues (see NightPlan)
+        public NightGoal Goal;
+        public Loot GoalItem;
+        public bool Equals(NightInfo o) => Kind == o.Kind && Goal == o.Goal && GoalItem == o.GoalItem && House == o.House && Seed == o.Seed && Theme == o.Theme && Number == o.Number && Bars == o.Bars && Core == o.Core && Twist == o.Twist;
     }
 
     public struct DrinkRecord : INetworkSerializeByMemcpy, IEquatable<DrinkRecord>
@@ -136,6 +139,7 @@ public partial class NightManager : NetworkBehaviour
         if (GetComponent<Undertones>() == null) gameObject.AddComponent<Undertones>();
         if (GetComponent<BlackoutLook>() == null) gameObject.AddComponent<BlackoutLook>();
         if (GetComponent<BlackoutHUD>() == null) gameObject.AddComponent<BlackoutHUD>();
+        if (GetComponent<ProgressHUD>() == null) gameObject.AddComponent<ProgressHUD>();
         if (GetComponent<CameraRoll>() == null) gameObject.AddComponent<CameraRoll>();
         SetPhaseUI(null); // nothing until a session starts
     }
@@ -149,6 +153,10 @@ public partial class NightManager : NetworkBehaviour
         {
             NetworkManager.OnClientDisconnectCallback += ServerOnClientDisconnected;
             NetworkManager.OnClientConnectedCallback += ServerOnClientConnected;
+            LoadHouse();   // the cards ask what the crew has
+            LoadCase();
+            _goal.Value = default;
+            _tally.Value = default;
             if (useGeneratedCity)
             {
                 // The opening venue follows its theme even if the preset order changes.
@@ -166,10 +174,10 @@ public partial class NightManager : NetworkBehaviour
             _drinks.Clear();   // left over from an earlier session on this machine
             _home.Clear();
             _results.Clear();
-            LoadHouse();
             LoadFridge();
         }
         _book.OnValueChanged += OnBook;
+        _tally.OnValueChanged += OnTally;
         GenerateCityIfNeeded();
         ApplyPhase(_phase.Value);
     }
@@ -185,6 +193,7 @@ public partial class NightManager : NetworkBehaviour
         ClearBlackout();
         WatchFights(false);
         _book.OnValueChanged -= OnBook;
+        _tally.OnValueChanged -= OnTally;
         ClearPhotos();
         _phase.OnValueChanged -= OnPhaseChanged;
         _night.OnValueChanged -= OnNightChanged;
@@ -336,8 +345,8 @@ public partial class NightManager : NetworkBehaviour
     // Base payout grows with personal stops.
     internal const int FirstReward = 50, StopIncrease = 25, MixerReward = 25;
     public int NextReward(ulong client, Mixer additive, int venue = MeetingVenue) => (LastOrders ? 2 : 1) * PlainReward(client, additive, venue);
-    int PlainReward(ulong client, Mixer additive, int venue) => FirstReward + DrinksFor(client) * StopIncrease + (additive == Mixer.Plain ? 0 : MixerReward)
-        + (venue >= 0 && Concept(venue).Night == HouseNight.BigTipper ? 50 : 0) + (Core && Night.Twist == Twist.PowerCut ? Twists.CashExtra : 0);
+    int PlainReward(ulong client, Mixer additive, int venue) => NightPlan.Paid(FirstReward + DrinksFor(client) * StopIncrease + (additive == Mixer.Plain ? 0 : MixerReward)
+        + (venue >= 0 && Concept(venue).Night == HouseNight.BigTipper ? 50 : 0) + (Core && Night.Twist == Twist.PowerCut ? Twists.CashExtra : 0), NightPay);
     public int Earnings(ulong? client = null, bool securedOnly = false)
     {
         int sum = 0;
@@ -432,7 +441,7 @@ public partial class NightManager : NetworkBehaviour
     void Update()
     {
         if (IsSpawned && IsServer) { TickCrew(); TickChaos(); TickMorning(); }
-        if (IsSpawned) { TickEncounters(); TickDares(); TickLoot(); TickHunter(); TickBlackout(); TickSkins(); TickPhotos(); }
+        if (IsSpawned) { TickEncounters(); TickDares(); TickLoot(); TickHunter(); TickBlackout(); TickSkins(); TickPhotos(); TickProgress(); }
         if (!IsServer || _phase.Value != NightPhase.Run) return;
         if (ClockMinutes >= SunriseMinutes)
         {
@@ -484,12 +493,13 @@ public partial class NightManager : NetworkBehaviour
             foreach (var player in ServerPlayers()) { IssueGear(player); player.ServerSetOut(); if (player.Wears(Ware.FannyPack)) player.Cash += WareTable.FannyCash; }
             _runStart.Value = NetworkManager.ServerTime.Time;
         }
+        if (phase == NightPhase.Run) ServerStartGoal();
         _phase.Value = phase;
         if (Core && phase == NightPhase.Run) ServerDealDares();
         if (!HasHouse) return;
         // The house is somewhere else: out through its door is the taxi, and at sunrise everybody ends up back in it.
         if (phase == (Core ? NightPhase.Run : NightPhase.Briefing)) ServerTeleportAllToSpawns();
-        else if (phase == NightPhase.Home) { ServerEndNightAtHouse(); ServerWriteResults(); }
+        else if (phase == NightPhase.Home) { ServerEndNightAtHouse(); ServerSettleNight(); ServerWriteResults(); }
     }
 
     IEnumerable<NetworkPlayer> ServerPlayers()
@@ -640,7 +650,7 @@ public partial class NightManager : NetworkBehaviour
             }
             if (payout > 0) player.ServerBank(payout);
             player.ServerCaps(payout / Purse.DollarsPerCap, CapsFor.Haul);   // savings, in both modes
-            if (Core) ServerDaresHome(player, tier, hauled);
+            if (Core) { ServerDaresHome(player, tier, hauled); ServerGoalHome(player); }
             // The door takes you straight into the house: whoever you have by the ankle comes in with you.
             if (House != null && player.DragVictim is NetworkPlayer friend && friend != null) ServerPlayerReachedHome(friend.OwnerClientId);
             ServerBringIn(player, payout);

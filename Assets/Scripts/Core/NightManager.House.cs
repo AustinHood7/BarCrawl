@@ -3,7 +3,7 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>Something you can stand at and use in the crew's house. Wire values: append only.</summary>
-public enum HouseSpot : byte { None, Door, Map, Keg, Bench, Cameras, Leashes, Hats, Fridge, Whistles, Fingers, Horns, Extinguishers, Machine, Wardrobe, Locker, Phone }
+public enum HouseSpot : byte { None, Door, Map, Keg, Bench, Cameras, Leashes, Hats, Fridge, Whistles, Fingers, Horns, Extinguishers, Machine, Wardrobe, Locker, Phone, Danger }
 
 /// <summary>Big things stolen for the house, one bit each in <see cref="NightManager.HouseState.Trophies"/>. Append only (saved).</summary>
 public enum Trophy : byte { Moose, Jukebox, Goose }
@@ -137,7 +137,8 @@ public partial class NightManager
                 var o = _offers.Value;
                 if (!host || o.Count < 2) return host ? "Tonight's city" : "The host picks the city. Argue";
                 var other = o[(Chosen + 1) % o.Count];
-                return $"Go to {city.GetTheme(other.Theme).displayName} instead" + (Core ? $"   ·   {Twists.Name(other.Twist)}" : "");
+                return $"Go to {city.GetTheme(other.Theme).displayName} instead" + (Core ? $"   ·   {NightPlan.Name(other.Kind)}" : "");
+            case HouseSpot.Danger: return DangerOffer(host, before, out can);
             case HouseSpot.Keg:
                 can = before && player.Pregames < 1 + h.Perks[Perk.Keg];
                 return !before ? "Tapped out" : !can ? h.Perks[Perk.Keg] == 0 ? "One before you go. That was it" : "That's the lot. Off you go" : player.Pregamed ? "Have another. It's a bigger keg" : "Have one on the house";
@@ -221,6 +222,7 @@ public partial class NightManager
             case HouseSpot.Map:
                 ServerNextCity();
                 break;
+            case HouseSpot.Danger: ServerNextDanger(); break;
             case HouseSpot.Keg:
                 player.Pregames++;
                 player.ServerSetMix(player.Mix.Pour(Drinks.Get(DrinkType.Lager), Mixer.Plain));
@@ -300,6 +302,7 @@ public partial class NightManager
             SetHouse(h, true);
             HouseNewsRpc($"THE {TrophyName(what).ToUpperInvariant()} IS HOME   ·   +{Purse.ForTrophy} CAPS EACH");
             foreach (var player in ServerPlayers()) player.ServerCaps(Purse.ForTrophy, CapsFor.Trophy);
+            if (what == TonightsTrophy) ServerGoal(NightGoal.Trophy);
         }
         prop.NetworkObject.Despawn(true);
     }

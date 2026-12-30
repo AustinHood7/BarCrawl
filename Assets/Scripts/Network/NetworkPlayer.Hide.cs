@@ -69,6 +69,7 @@ public partial class NetworkPlayer
         if (night == null || Hidden || KnockedOut || _pc.IsFallen || night.CurrentPhase != NightPhase.Run || night.HideFull(index) || night.NearbyHide(this, out _, 1f) < 0) return;
         if ((night.HidesNow[index].Stand + Vector3.up - transform.position).sqrMagnitude > 16f) return;
         _hide.Value = index + 1;
+        night.ServerHidIn(night.HidesNow[index].Kind);
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
