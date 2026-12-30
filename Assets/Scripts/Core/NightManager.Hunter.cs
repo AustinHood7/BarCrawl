@@ -201,7 +201,7 @@ public partial class NightManager
     }
 
     /// <summary>The door of the bar this place is inside of (null = out in the street).</summary>
-    Transform BarDoorOf(Vector3 at)
+    internal Transform BarDoorOf(Vector3 at)
     {
         static bool In(Transform door, Transform order, Vector3 at)
         {

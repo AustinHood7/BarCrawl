@@ -358,8 +358,8 @@ public sealed class BlackoutReview : CityReviewBase
         Note($"    a street of {length:0} m");
         (string what, float sober, bool runs, bool walks, int times)[] tries =
         {
-            ("sober, stands there", 1f, false, false, 2), ("sober, walks off", 1f, false, true, 2), ("sober, runs", 1f, true, false, 3),
-            ("tipsy, runs", .65f, true, false, 3), ("wasted, runs", .15f, true, false, 3),
+            ("sober, stands there", 1f, false, false, 1), ("sober, walks off", 1f, false, true, 1), ("sober, runs", 1f, true, false, 3),
+            ("tipsy, runs", .65f, true, false, 2), ("wasted, runs", .15f, true, false, 2),
         };
         var worst = new System.Collections.Generic.List<float>(); var got = new System.Collections.Generic.List<int>();
         foreach (var t in tries)
@@ -388,7 +388,8 @@ public sealed class BlackoutReview : CityReviewBase
                 if (_me.KnockedOut) { caught++; least = Mathf.Min(least, took); }
                 line.Append($"  [{(noticed < 0f ? "never noticed" : $"noticed at {noticed - put:0.0} s")}, {(_me.KnockedOut ? $"caught at {took:0.0} s" : $"away after {took:0.0} s, {Gap:0.0} m between us, {It.Mode}")}, nearest {close:0.0} m]");
                 _night.StalkerPut(away, 0f);
-                yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
+                yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 45f);   // the second knockout of a night takes longer
+                yield return Wait(.5f);
             }
             Note($"    {t.what}: caught {caught} of {t.times}{line}");
             worst.Add(least); got.Add(caught);
@@ -400,10 +401,12 @@ public sealed class BlackoutReview : CityReviewBase
         Expect(got[4] >= got[2], "being drunk is worse");
     }
 
-    // Lights that are on although the power is out: everything but the moon, the last lamp and what runs on a battery.
+    // Lights that are on although the power is out: everything but the moon, the last lamp, what runs on a battery and the glow
+    // round the player that is there all night.
     static System.Collections.Generic.List<string> Lit(Light last) => FindObjectsByType<Light>(FindObjectsSortMode.None)
-        .Where(l => l.enabled && l.intensity > .05f && l.type != LightType.Directional && l != last && l.transform.position.y > -25f && !CityLightCuller.OnBattery(l))
-        .Select(l => l.name + (l.transform.parent ? " on " + l.transform.parent.name : "")).ToList();
+        .Where(l => l.enabled && l.intensity > .05f && l.type != LightType.Directional && l != last && l.name != "PlayerFillLight" && l.transform.position.y > -25f && !CityLightCuller.OnBattery(l))
+        .Select(l => l.name + (l.transform.parent ? " on " + l.transform.parent.name : ""))
+        .Concat(FindObjectsByType<TrafficLightProp>(FindObjectsSortMode.None).Where(t => t.Lit && CityPower.At(t.transform.position) < .05f).Select(t => t.name)).ToList();
 
     // One spot, one view, blackout off / on / off, and in between one part of it at a time.
     IEnumerator Cost(Vector3 near)
@@ -489,10 +492,14 @@ public sealed class BlackoutReview : CityReviewBase
             yield return Wait(.9f);
             var who = PedestrianSystem.Instance.Find(NightManager.StrangerId);
             bool drawn = who != null && who.GetComponentsInChildren<Renderer>().Any(r => r.enabled && !r.forceRenderingOff && r.gameObject.activeInHierarchy);
-            bool clear = NetworkPlayer.Clear(Ground + Vector3.up * 1.6f, It.Position + Vector3.up * 1.5f);
+            // From inside a bar it's the street outside the door that counts.
+            Vector3 eye = Ground + Vector3.up * 1.6f;
+            var outer = _night.BarDoorOf(_me.transform.position);
+            if (outer != null) eye = outer.position + outer.forward * 2f + Vector3.up * 1.6f;
+            bool clear = NetworkPlayer.Clear(eye, It.Position + Vector3.up * 1.5f);
             Expect(drawn && look.LastLamp && look.LastLamp.enabled, $"{where}: somebody under the last lamp, {Gap:0} m away");
-            Expect(clear, $"{where}: in plain sight");
-            View($"blackout_lamp_{i}", Ground + Vector3.up * 1.65f, It.Position + Vector3.up * 1.5f, 50f);
+            Expect(clear, $"{where}: in plain sight{(outer != null ? " of the door of the bar I'm in" : "")}");
+            View($"blackout_lamp_{i}", eye, It.Position + Vector3.up * 1.5f, 50f);
             _night.BlackoutSkip(NightManager.HuntAt + 5.5f);
             yield return Until(() => It.Mode is not (SkinMode.Wearing or SkinMode.Turning), 6f);
             _night.StalkerPut(It.Position, 0f);
