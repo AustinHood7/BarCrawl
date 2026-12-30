@@ -678,7 +678,7 @@ public class TrafficSystem : MonoBehaviour
                 var c = _cars[_turn = (_turn + 1) % _cars.Count];
                 if (c.way == CarWay.Gone || Time.time < c.think) continue;
                 c.think = Time.time + .2f;
-                bool night = CityPower.Dark >= 1f;
+                bool night = _night.BlackoutAge >= NightManager.DarkAt && _night.BlackoutOver < 0f;   // the clock's, not this screen's: the host may be at home
                 if (!c.Aside && Unseen(_root.TransformPoint(c.pos), night)) { c.way = CarWay.Gone; c.speed = 0f; c.off = c.slope = 0f; continue; }
                 if (!c.Kerbed && _night.BlackoutAge > 9f) FindKerb(c);
             }
