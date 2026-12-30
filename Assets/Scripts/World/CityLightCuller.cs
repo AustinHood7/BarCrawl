@@ -43,6 +43,9 @@ public class CityLightCuller : MonoBehaviour
         _instance._next = 0f;   // pick on the next frame, so new lights don't sit dark
     }
 
+    /// <summary>Not on the town's electricity: headlights and such (tests).</summary>
+    internal static bool OnBattery(Light l) => l != null && _instance != null && _instance._byLight.TryGetValue(l, out var e) && !e.mains;
+
     /// <summary>A lamp that flickers (any factor) or has died (0) since the city was built.</summary>
     public static void Scale(Light l, float factor)
     {

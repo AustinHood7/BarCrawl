@@ -1760,6 +1760,7 @@ public class FourPlayerCheck : MonoBehaviour
         Application.runInBackground = true;
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = 25;
+        AudioListener.volume = 0f;
         yield return null;
         var nm = NetworkManager.Singleton;
         nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", Port(), "127.0.0.1");

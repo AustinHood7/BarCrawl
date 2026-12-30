@@ -29,6 +29,12 @@ public sealed class BlackoutReview : CityReviewBase
     [MenuItem("BarCrawl/Test/Blackout Review 5 (is it fair)")]
     static void Fair() { SessionState.SetInt("BlackoutPart", 5); Begin<BlackoutReview>(); }
 
+    [MenuItem("BarCrawl/Test/Blackout Review 6 (what it costs)")]
+    static void Costs() { SessionState.SetInt("BlackoutPart", 6); Begin<BlackoutReview>(); }
+
+    [MenuItem("BarCrawl/Test/Blackout Review 7 (every city)")]
+    static void Cities() { SessionState.SetInt("BlackoutPart", 7); Begin<BlackoutReview>(); }
+
     // Straight to the hunt, which then doesn't end by itself.
     IEnumerator Loose()
     {
@@ -151,6 +157,9 @@ public sealed class BlackoutReview : CityReviewBase
         yield return Ending(a, b, theme);
         }
         if (_part == 1) yield break;
+
+        if (_part == 6) { yield return Cost(start); yield break; }
+        if (_part == 7) { yield return Everywhere(); yield break; }
 
         yield return Loose();
         // ── a trail ──
@@ -374,6 +383,106 @@ public sealed class BlackoutReview : CityReviewBase
         Expect(took[0] > 2.5f, "even standing still there's time to see it coming");
         Expect(took[2] > 90f, "sober and running: away");
         Expect(took[4] < 90f && took[4] > 2.5f, "wasted and running: caught, but not at once");
+    }
+
+    // Lights that are on although the power is out: everything but the moon, the last lamp and what runs on a battery.
+    static System.Collections.Generic.List<string> Lit(Light last) => FindObjectsByType<Light>(FindObjectsSortMode.None)
+        .Where(l => l.enabled && l.intensity > .05f && l.type != LightType.Directional && l != last && l.transform.position.y > -25f && !CityLightCuller.OnBattery(l))
+        .Select(l => l.name + (l.transform.parent ? " on " + l.transform.parent.name : "")).ToList();
+
+    // One spot, one view, blackout off / on / off, and in between one part of it at a time.
+    IEnumerator Cost(Vector3 near)
+    {
+        string[] names = { "Main Thread", "Render Thread", "GPU Frame Time" };
+        string[] counts = { "SetPass Calls Count", "Draw Calls Count", "Shadow Casters Count" };
+        Expect(Lane(near, 24f, out var a, out var b), "a clear 24 m to look down");
+        Vector3 along = (b - a).normalized;
+        var took = new System.Collections.Generic.Dictionary<string, float>();
+        IEnumerator Frames(string what, Vector3? it = null)
+        {
+            Stand(a, b);
+            if (it.HasValue) _night.StalkerPut(it.Value, Quaternion.LookRotation(along).eulerAngles.y);
+            yield return Wait(.7f);
+            var ms = names.Select(n => Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Internal, n, 1)).ToArray();
+            var no = counts.Select(n => Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, n, 1)).ToArray();
+            var all = new System.Collections.Generic.List<float>();
+            var sum = new double[ms.Length]; var many = new double[no.Length];
+            float end = Time.realtimeSinceStartup + 2.5f;
+            while (Time.realtimeSinceStartup < end)
+            {
+                yield return null;
+                all.Add(Time.unscaledDeltaTime * 1000f);
+                for (int i = 0; i < ms.Length; i++) sum[i] += ms[i].LastValue * 1e-6;
+                for (int i = 0; i < no.Length; i++) many[i] += no[i].LastValue;
+            }
+            all.Sort();
+            took[what] = all[all.Count / 2];
+            int walkers = PedestrianSystem.Instance.Bodies.Count(p => p && p.isActiveAndEnabled);
+            Note($"    {what,-34} {all[all.Count / 2],5:0.0} ms (mean {all.Average():0.0}, 95% {all[all.Count * 95 / 100]:0.0})  {string.Join("  ", names.Select((n, i) => $"{n} {sum[i] / all.Count:0.0}"))}  {string.Join("  ", counts.Select((n, i) => $"{n.Replace(" Count", "")} {many[i] / all.Count:0}"))}  lights {FindObjectsByType<Light>(FindObjectsSortMode.None).Count(l => l.enabled)}  walkers {walkers}");
+            foreach (var r in ms) r.Dispose();
+            foreach (var r in no) r.Dispose();
+        }
+        var look = _night.GetComponent<BlackoutLook>();
+        yield return Frames("off");
+        yield return Frames("off again");
+        yield return Loose();
+        yield return Frames("on, the last lamp still lit");
+        yield return Wait(4f);
+        Vector3 far = b + along * 30f, close = a + along * 12f;
+        if (!CityNavMesh.Sample(far, 12f, out far)) far = b;
+        yield return Frames("on, it is out of sight", far);
+        yield return Frames("on, it is 12 m in front of me", close);
+        if (View() != null)
+        {
+            View().Body.gameObject.SetActive(false);
+            yield return Frames("on, its body switched off", close);
+            View().Body.gameObject.SetActive(true);
+        }
+        look.enabled = false;
+        yield return Frames("the lights on, the hunt going on", close);
+        look.enabled = true;
+        yield return Frames("on again", close);
+        _night.BlackoutEnd();
+        yield return Until(() => _night.Blackout == BlackoutPhase.None && _night.Stalker < 0, 24f);
+        yield return Wait(1f);
+        yield return Frames("off, afterwards");
+        float off = (took["off again"] + took["off, afterwards"]) * .5f, on = (took["on, it is 12 m in front of me"] + took["on again"]) * .5f;
+        Expect(on < off * 1.35f + .5f, $"same place, same view: {off:0.0} ms with the lights on, {on:0.0} ms in the blackout");
+    }
+
+    // The last lamp in every city, two streets each: somebody under it, in sight, and nothing else lit.
+    IEnumerator Everywhere()
+    {
+        for (int i = 0; i < _night.City.ThemeCount * 2; i++)
+        {
+            int theme = i / 2;
+            yield return Go(theme, 7100 + i * 13);
+            yield return Until(() => _night.HidesNow.Count > 0 && PedestrianSystem.Instance.HasBuilt(PedestrianSystem.Instance.Layout), 12f);
+            Vector3 door = _night.City.MeetingDoor.position + _night.City.MeetingDoor.forward * 5f;
+            if (Lane(door + Vector3.right * (i % 2 * 25f), 20f, out var a, out var b)) Stand(a, b);
+            yield return Wait(.6f);
+            _night.BlackoutIn(.1f, 3600f);
+            yield return Wait(.4f);
+            foreach (float to in new[] { NightManager.CutAt - .4f, NightManager.DarkAt - .2f }) { _night.BlackoutSkip(to); yield return Wait(.8f); }
+            var look = _night.GetComponent<BlackoutLook>();
+            var lit = Lit(look.LastLamp);
+            string where = $"{_night.Theme.displayName} {_night.Night.Seed}";
+            Expect(lit.Count == 0, $"{where}: dark, {lit.Count} lights left on {string.Join(", ", lit.Take(6))}");
+            yield return Until(() => _night.Blackout == BlackoutPhase.Arrival && PedestrianSystem.Instance.Find(NightManager.StrangerId) != null && look.LastLamp && look.LastLamp.enabled, 4f);
+            yield return Wait(.9f);
+            var who = PedestrianSystem.Instance.Find(NightManager.StrangerId);
+            bool drawn = who != null && who.GetComponentsInChildren<Renderer>().Any(r => r.enabled && !r.forceRenderingOff && r.gameObject.activeInHierarchy);
+            bool clear = NetworkPlayer.Clear(Ground + Vector3.up * 1.6f, It.Position + Vector3.up * 1.5f);
+            Expect(drawn && look.LastLamp && look.LastLamp.enabled, $"{where}: somebody under the last lamp, {Gap:0} m away");
+            Expect(clear, $"{where}: in plain sight");
+            View($"blackout_lamp_{i}", Ground + Vector3.up * 1.65f, It.Position + Vector3.up * 1.5f, 50f);
+            _night.BlackoutSkip(NightManager.HuntAt + 5.5f);
+            yield return Until(() => It.Mode is not (SkinMode.Wearing or SkinMode.Turning), 6f);
+            _night.StalkerPut(It.Position, 0f);
+            yield return Wait(.6f);
+            lit = Lit(null);
+            Expect(lit.Count == 0, $"{where}: the last lamp has died too, {lit.Count} left on {string.Join(", ", lit.Take(6))}");
+        }
     }
 
     IEnumerator Bar(Unity.Netcode.NetworkList<NightManager.HideSpot> kinds, Vector3 a, Vector3 b)
