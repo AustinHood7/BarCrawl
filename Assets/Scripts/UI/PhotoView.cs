@@ -43,7 +43,7 @@ public sealed class PhotoView : MonoBehaviour
     void Build(Transform root)
     {
         _group = root.gameObject.AddComponent<CanvasGroup>();
-        UIKit.Img(root, "Dark", null, new Color(.07f, .035f, .05f, .92f), true).rectTransform.Fill();
+        UIKit.Img(root, "Dark", null, new Color(.07f, .035f, .05f, .985f), true).rectTransform.Fill();
         _title = UIKit.Label(root, "Title", "LAST NIGHT", UIKit.Face.Display, 76f, UIKit.Text, TextAlignmentOptions.Center);
         _title.rectTransform.At(UIKit.Top, new Vector2(0f, -34f), new Vector2(1200f, 84f));
         _sub = UIKit.Label(root, "Sub", "", UIKit.Face.Body, 26f, UIKit.Muted, TextAlignmentOptions.Center);

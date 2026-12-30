@@ -15,7 +15,7 @@ using UnityEngine.Rendering;
 [InitializeOnLoad]
 public static class UIPreview
 {
-    const string Version = "3";
+    const string Version = "4";
     const string Stamp = "Library/UIPreview.version";
     const int W = 1920, H = 1080;
 
@@ -102,7 +102,7 @@ public static class UIPreview
             hud.SetMode(HudMode.Briefing);
             hud.SetBriefing(new HudView.BriefingData
             {
-                night = 2, cash = 50, barsInTown = 7, city = city, tagline = tagline, lastCall = "2:00 AM", sunrise = "5:00 AM",
+                night = 2, cash = 50, barsInTown = 7, city = city, tagline = tagline, lastCall = "02:00", sunrise = "05:00",
                 meetingBar = meeting, isHost = true, cursorLocked = false,
             });
             hud.SetCash(40);
@@ -121,7 +121,7 @@ public static class UIPreview
             hud.SetMode(HudMode.Run);
             hud.SetRun(new HudView.RunData
             {
-                night = 2, city = city, bars = 2, drinks = 3, crew = 325, carried = 225, drunk = .74f, chaos = 47, chaosLevel = 3, chaosName = "PUBLIC MENACE", clock = "11:48 PM", next = "LAST CALL AT 2:00 AM",
+                night = 2, city = city, bars = 2, drinks = 3, crew = 325, carried = 225, drunk = .74f, chaos = 47, chaosLevel = 3, chaosName = "PUBLIC MENACE", clock = "23:48", next = "LAST CALL AT 02:00",
                 progress = 0.3f, lastCallMark = 4f / 7f,
             });
             hud.SetFeed(new[]
@@ -157,7 +157,7 @@ public static class UIPreview
             hud.SetMenu(false, null, Color.white, null);
             hud.SetRun(new HudView.RunData
             {
-                night = 2, city = city, bars = 4, drinks = 6, crew = 700, carried = 450, drunk = .95f, chaos = 93, chaosLevel = 5, chaosName = "CITY EMERGENCY", clock = "2:41 AM", next = "LAST CALL!  HOME BY 5:00 AM",
+                night = 2, city = city, bars = 4, drinks = 6, crew = 700, carried = 450, drunk = .95f, chaos = 93, chaosLevel = 5, chaosName = "CITY EMERGENCY", clock = "02:41", next = "LAST CALL!  HOME BY 05:00",
                 lastCallPassed = true, progress = 0.67f, lastCallMark = 4f / 7f,
             });
             hud.SetFeed(new HudView.FeedItem[0]);

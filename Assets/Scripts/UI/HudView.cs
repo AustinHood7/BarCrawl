@@ -302,7 +302,7 @@ public class HudView : MonoBehaviour
         _house = AddFade(bar, new Vector2(0f, 30f));
         _houseTop = L(bar, "Night", "", UIKit.Face.Display, 32f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -10f), new Vector2(820f, 38f));
         _houseLine = L(bar, "Next", "", UIKit.Face.Body, 24f, UIKit.Amber, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -48f), new Vector2(820f, 32f));
-        _houseHint = L(bar, "Hint", "", UIKit.Face.Body, 20f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Bottom, new Vector2(0f, -32f), new Vector2(400f, 28f));
+        _houseHint = L(bar, "Hint", "", UIKit.Face.Body, 20f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Bottom, new Vector2(0f, 10f), new Vector2(400f, 28f));
     }
 
     /// <summary>While this is on, the briefing card stays away.</summary>
@@ -315,6 +315,7 @@ public class HudView : MonoBehaviour
         _houseTop.text = top;
         _houseLine.text = line;
         _houseHint.text = hint;
+        ((RectTransform)_houseHint.transform.parent).sizeDelta = new Vector2(860f, hint.Length > 0 ? 120f : 92f);
     }
 
     void BuildRun()
@@ -373,6 +374,8 @@ public class HudView : MonoBehaviour
             var icon = UIKit.Img(row, "Icon", UIKit.Icon("Beer"), Color.white);
             icon.rectTransform.At(UIKit.Left, new Vector2(18f, 0f), new Vector2(36f, 36f));
             var text = L(row, "Text", "", UIKit.Face.Body, 21f, UIKit.Text, TextAlignmentOptions.Left, UIKit.Left, new Vector2(62f, 0f), new Vector2(424f, 40f));
+            text.textWrappingMode = TextWrappingModes.Normal;   // long lines go on two, a little smaller
+            text.enableAutoSizing = true; text.fontSizeMax = text.fontSize; text.fontSizeMin = 14f;
             text.overflowMode = TextOverflowModes.Ellipsis;
             _feedRows.Add((row, g, bar, icon, text));
         }
@@ -399,9 +402,9 @@ public class HudView : MonoBehaviour
             UIKit.Img(gauge, "Tick", UIKit.Rounded(3), new Color(1f, 1f, 1f, 0.7f)).rectTransform.At(UIKit.Left, new Vector2(344f * Sloshed.Start(i) - 1.5f, 0f), new Vector2(3f, 18f));
 
         // Your secret for tonight, right under it.
-        _dare = UIKit.Panel(_sloshed, "Dare", UIKit.Pink, 0.14f).At(UIKit.TopLeft, new Vector2(0f, -94f), new Vector2(380f, 84f));
+        _dare = UIKit.Panel(_sloshed, "Dare", UIKit.Pink, 0.14f).At(UIKit.TopLeft, new Vector2(0f, -94f), new Vector2(380f, 92f));
         _dareHead = L(_dare, "Head", "", UIKit.Face.Display, 20f, UIKit.Pink, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -8f), new Vector2(344f, 24f));
-        _dareText = L(_dare, "What", "", UIKit.Face.Bold, 20f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.TopLeft, new Vector2(18f, -31f), new Vector2(344f, 48f));
+        _dareText = L(_dare, "What", "", UIKit.Face.Bold, 20f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.TopLeft, new Vector2(18f, -36f), new Vector2(344f, 48f));
         _dareText.textWrappingMode = TextWrappingModes.Normal;
 
         _perkText = L(_root, "Mix", "", UIKit.Face.Bold, 23f, UIKit.Text, TextAlignmentOptions.BottomRight,
@@ -433,7 +436,7 @@ public class HudView : MonoBehaviour
     void BuildOrdering()
     {
         // "[E] Order ..." prompt.
-        _promptRoot = UIKit.Node("Prompt", _root).At(UIKit.Bottom, new Vector2(0f, 149f), new Vector2(520f, 66f));
+        _promptRoot = UIKit.Node("Prompt", _root).At(UIKit.Bottom, new Vector2(0f, 178f), new Vector2(520f, 66f));
         _prompt = AddFade(_promptRoot, new Vector2(0f, -20f));
         _promptPanel = UIKit.Panel(_promptRoot, "Panel", UIKit.Amber, 0.25f).Fill();
         _promptKey = UIKit.KeyCap(_promptRoot, "E", 42f);
