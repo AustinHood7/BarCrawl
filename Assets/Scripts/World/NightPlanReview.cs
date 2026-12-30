@@ -268,6 +268,7 @@ public sealed class NightPlanReview2 : NightPlanStage
         Expect(war >= 0 && Stops[war].Side == 1 && Stops[war + 1].Side == 2, "two crews face to face");
         var left = Crowd.Find(Id(war, 2)); var right = Crowd.Find(Id(war + 1, 2));
         Vector3 mid = (left.transform.position + right.transform.position) * .5f, side = Vector3.Cross(Vector3.up, (right.transform.position - left.transform.position).normalized);
+        if (!NetworkPlayer.Clear(mid + Vector3.up * 1.5f, mid + side * 5f + Vector3.up * 1.7f)) side = -side;
         if (!Lane(mid + side * 11f, 2f, out var off, out _)) off = mid + side * 11f;
         Stand(off, mid);
         int scraps = 0;
