@@ -1488,6 +1488,155 @@ public class FourPlayerCheck : MonoBehaviour
 
     // Core Mode in The Village: skin suits as two machines see them. Together, apart, together again, caught, carried, pulled free. About 50 s.
     // The host leads through the stages with the guest's cash, which is replicated anyway.
+    /// <summary>
+    /// -blackout: the host is alone in a dead city with it already loose when the guest joins (start that copy ~20 s later).
+    /// Same darkness, same hunter, same hiding places; hiding, a full skip, being pulled out, a rescue, a noise that saves
+    /// somebody, and somebody whose game stops while they sit in a skip.
+    /// </summary>
+    IEnumerator BlackoutCheck(bool host, NetworkManager nm)
+    {
+        float limit = Time.realtimeSinceStartup + 120f;
+        while (!NetworkPlayer.Local || !NightManager.Instance || !NightManager.Instance.City.HasCity) yield return null;
+        var me = NetworkPlayer.Local;
+        var night = NightManager.Instance;
+        var input = me.GetComponent<PlayerInputReader>();
+        PedestrianNet.Calm = true;
+        input.MoveOverride = Vector2.zero; input.LookDegreesOverride = Vector2.zero;
+        bool good = true; string role = host ? "host" : "guest";
+        void Expect(bool ok, string what) { good &= ok; Debug.Log($"BlackoutCheck {role} {(ok ? "ok  " : "FAIL")} {what}"); }
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        static Vector3 Level(Vector3 v) { v.y = 0f; return v; }
+        void Stand(Vector3 ground, Vector3 look) { me.Controller.Teleport(ground + Vector3.up * 1.05f, Quaternion.LookRotation(Level(look) + Vector3.forward * .001f)); if (me.Controller.CameraRig) me.Controller.CameraRig.Snap(); }
+        WaitForSecondsRealtime Wait(float s) => new(s);
+        IEnumerator Until(System.Func<bool> done, float most) { float end = Mathf.Min(limit, Time.realtimeSinceStartup + most); while (!done() && Time.realtimeSinceStartup < end) yield return null; }
+        IEnumerator Press() { input.InteractOverride = true; yield return null; input.InteractOverride = false; }
+        NightManager.SkinState It() => night.Stalker >= 0 ? night.SkinsNow[night.Stalker] : default;
+        if (host)
+        {
+            night.SetCoreMode(true);
+            yield return Wait(.5f);
+            var v = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night", Hidden).GetValue(night);
+            var n = v.Value;
+            for (int i = 0; i < night.City.ThemeCount; i++) if (LootTable.IsVillage(night.City.GetTheme(i))) n.Theme = i;
+            n.Seed++; v.Value = n;
+            yield return Until(() => night.Core && LootTable.IsVillage(night.Theme) && night.City.Seed == night.Night.Seed && night.HidesNow.Count > 0, 40f);
+            night.HunterWakesOverride = 9999f; night.SkinGraceOverride = 9999f; night.StartRun();
+            yield return Until(() => night.CurrentPhase == NightPhase.Run, 8f);
+            Stand(night.HidesNow[0].Stand, Vector3.forward);
+            night.BlackoutIn(.1f, 400f);
+            yield return Wait(.4f);
+            foreach (float to in new[] { NightManager.CutAt - .4f, NightManager.DarkAt - .2f, NightManager.SplitAt - .6f }) { night.BlackoutSkip(to); yield return Wait(.9f); }
+            yield return Until(() => night.Blackout == BlackoutPhase.Hunt && It().Mode == SkinMode.Sniffing, 12f);
+            Expect(night.Blackout == BlackoutPhase.Hunt && night.Stalker >= 0, $"dark, and it is loose ({It().Mode}); the guest may come");
+            night.StalkerPut(night.City.MeetingDoor.position + Vector3.right, 0f);
+            yield return Until(() => NetworkPlayer.All.Count > 1, 60f);
+        }
+        else yield return Until(() => night.CurrentPhase == NightPhase.Run && night.City.Seed == night.Night.Seed && night.Stalker >= 0 && night.HidesNow.Count > 0 && PedestrianSystem.Instance && PedestrianSystem.Instance.HasBuilt(PedestrianSystem.Instance.Layout), 50f);
+        yield return Wait(host ? 5f : 1.5f);
+        Expect(NetworkPlayer.All.Count == 2, "two of us");
+        if (NetworkPlayer.All.Count < 2) { Debug.Log($"BlackoutCheck {role} pass=False"); Application.Quit(1); yield break; }
+        var guest = NetworkPlayer.All.Find(p => p.OwnerClientId != NetworkManager.ServerClientId);
+        var first = NetworkPlayer.All.Find(p => p.OwnerClientId == NetworkManager.ServerClientId);
+        IEnumerator Stage(int n) { if (host) guest.Cash = 9000 + n; while (guest && guest.Cash != 9000 + n && Time.realtimeSinceStartup < limit) yield return null; }
+        yield return Stage(1);
+        Expect(night.Blackout == BlackoutPhase.Hunt && !CityPower.Off && CityPower.At(night.City.MeetingDoor.position + Vector3.up * 3f) < .05f, $"the same phase and the same dark ({night.Blackout}, {night.BlackoutAge:0} s in)");
+        var body = night.SkinBody(night.Stalker);
+        Expect(body != null && body.Body != null && Level(body.Position - It().Position).magnitude < 1.5f && night.HidesNow.Count >= 8, $"the same hunter ({It().Mode}), the same {night.HidesNow.Count} hiding places");
+
+        // Into a skip; the other one can't get in.
+        int hide = -1;
+        for (int i = 0; i < night.HidesNow.Count && hide < 0; i++) if (night.HidesNow[i].Kind == HideKind.Skip) hide = i;
+        var spot = night.HidesNow[hide];
+        Vector3 far = default, by = spot.Stand;
+        if (host)
+        {
+            foreach (var h in night.HidesNow) if (Level(h.Stand - spot.Stand).magnitude > Level(far - spot.Stand).magnitude || far == default) far = h.Stand;
+            for (int i = 0; i < 16; i++) if (CityNavMesh.Sample(spot.Stand + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * (i < 8 ? 3f : 1.8f), .5f, out by) && NetworkPlayer.Clear(by + Vector3.up, spot.Stand + Vector3.up)) break;
+            night.StalkerPut(far, 0f);
+        }
+        yield return Stage(2);
+        IEnumerator Climb() { me.HiccupIn = 999f; Stand(spot.Stand, spot.Position - spot.Stand); yield return Wait(.5f); Debug.Log($"BlackoutCheck {role} at the lid: open {night.HidingOpen}, blocked {me.Controller.InputBlocked}, core {CoreMode.On}, fallen {me.Controller.IsFallen}, can {me.CanHide}, near {night.NearbyHide(me, out _)} of {hide}, {Level(me.transform.position - spot.Stand).magnitude:0.0} m and {me.transform.position.y - spot.Stand.y:0.0} up, help {me.HelpTarget}, home {night.IsHome(me.OwnerClientId)}"); yield return Press(); yield return Until(() => me.Hidden, 2f); }
+        if (!host) yield return Climb();
+        yield return Until(() => guest.Hidden, 5f);
+        yield return Wait(.4f);
+        bool drawn = false;
+        foreach (var r in guest.GetComponentsInChildren<SkinnedMeshRenderer>()) drawn |= r.enabled && !r.forceRenderingOff && r.gameObject.activeInHierarchy;
+        Expect(guest.Hidden && guest.HideIndex == hide && night.HideFull(hide) && (host ? !drawn : true), $"the guest is in the skip, on this screen too (seen: {drawn})");
+        if (host)
+        {
+            Stand(spot.Stand, spot.Position - spot.Stand); yield return Wait(.4f); yield return Press(); yield return Wait(.8f);
+            Expect(!me.Hidden, "there is no room for two in it");
+            Stand(far, Vector3.forward);
+            yield return Wait(.5f);
+        }
+
+        // A noise somewhere else while its nose is at the lid.
+        yield return Stage(3);
+        Vector3 loud = default;
+        if (host)
+        {
+            night.StalkerPut(by, 0f);
+            night.Racket(spot.Stand, 30f);
+            yield return Until(() => It().Mode == SkinMode.Searching, 7f);
+            Expect(It().Mode == SkinMode.Searching, $"it is at the skip ({It().Mode})");
+            for (int i = 0; i < 24; i++) if (CityNavMesh.Sample(It().Position + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * (12f - i / 8 * 2f), 1f, out loud)) break;
+            night.HearNoise(loud);
+            yield return Until(() => Level(It().Position - loud).magnitude < 4f || guest.KnockedOut, 9f);
+            Expect(!guest.KnockedOut && guest.Hidden && Level(It().Position - loud).magnitude < 5f, $"a bottle goes off {Level(loud - spot.Stand).magnitude:0} m away: it leaves the guest alone");
+        }
+        yield return Stage(4);
+        if (host) { night.StalkerPut(by, 0f); night.Racket(spot.Stand, 30f); }
+        yield return Until(() => guest.KnockedOut, 14f);
+        yield return Wait(1f);
+        Expect(guest.KnockedOut && !guest.Hidden && night.Taken(guest) && It().Mode == SkinMode.Carrying, $"breathing in there: pulled out and carried off ({It().Mode})");
+
+        // The host comes and takes hold of the guest.
+        yield return Stage(5);
+        if (host)
+            for (int tries = 0; tries < 5 && !me.Dragging; tries++)
+            {
+                Vector3 side = Vector3.Cross(Vector3.up, Level(guest.transform.position - It().Position).normalized) * (tries % 2 == 0 ? 1.1f : -1.1f);
+                Stand(guest.transform.position - Vector3.up * 1.05f + side, -side);
+                yield return Wait(.2f);
+                input.GrabOverride = true;
+                yield return Until(() => me.Dragging, 1.5f);
+                if (!me.Dragging) { input.GrabOverride = false; yield return Wait(.2f); }
+            }
+        yield return Until(() => !night.Taken(guest), 10f);
+        Expect(!night.Taken(guest) && It().Mode == SkinMode.Cowed, $"a friend takes hold: it lets go and cowers ({It().Mode})");
+        yield return Wait(.5f);
+        input.GrabOverride = false;
+        yield return Until(() => !guest.KnockedOut && !guest.Controller.IsFallen && !guest.Controller.IsGettingUp, 20f);
+        Expect(!guest.KnockedOut, "the guest is up again");
+        yield return Stage(6);
+
+        // Gone, in the middle of hiding.
+        if (host) night.StalkerPut(far, 0f);
+        yield return Wait(.5f);
+        if (!host)
+        {
+            yield return Climb();
+            Expect(me.Hidden, "in again, and then the game stops");
+            Debug.Log($"BlackoutCheck {role} pass={good}");
+            yield return Wait(1.5f);
+            Application.Quit(good ? 0 : 1);
+            yield break;
+        }
+        yield return Until(() => guest.Hidden, 6f);
+        Expect(guest.Hidden, "the guest hides again");
+        yield return Until(() => NetworkPlayer.All.Count == 1 || !guest, 14f);
+        yield return Wait(.5f);
+        Expect(!night.HideFull(hide) && night.Stalker >= 0 && night.Blackout == BlackoutPhase.Hunt, "they're gone: the skip is free, the hunt goes on");
+        yield return Climb();
+        Expect(me.Hidden, "and I fit in it");
+        night.BlackoutEnd();
+        yield return Until(() => night.Blackout == BlackoutPhase.None, 14f);
+        Expect(CityPower.Off && night.Blackout == BlackoutPhase.None, "the power is back");
+        Debug.Log($"BlackoutCheck {role} pass={good}");
+        yield return Wait(.4f);
+        Application.Quit(good ? 0 : 1);
+    }
+
     IEnumerator SkinsCheck(bool host, NetworkManager nm)
     {
         float limit = Time.realtimeSinceStartup + 110f;
@@ -1650,6 +1799,11 @@ public class FourPlayerCheck : MonoBehaviour
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-skins")>=0)
         {
             yield return SkinsCheck(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-blackout")>=0)
+        {
+            yield return BlackoutCheck(host,nm);
             yield break;
         }
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-statue")>=0)

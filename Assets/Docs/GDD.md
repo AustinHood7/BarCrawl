@@ -12,7 +12,7 @@ This is the **what the game is and why** document. For build order, milestones a
 
 Think of the structure of Lethal Company or R.E.P.O. (a new generated map each night, get back before time runs out), but the "loot" is drinks and the hazard is your own legs.
 
-**Where it's heading (planned, not built):** some of the people in this town aren't people, and only drunk people can tell. See [Next: some of them aren't people](#next-some-of-them-arent-people) in §3.
+**What's under it (Core Mode):** some of the people in this town aren't people. Once a night the power goes and one of them hunts you. See [The blackout](#the-blackout) and [Next: some of them aren't people](#next-some-of-them-arent-people) in §3.
 
 - **Engine:** Unity 6 (URP), C#
 - **Platform target:** PC / Steam
@@ -177,9 +177,37 @@ Planned, not built: a street parade as a twist, a finale on night 5, voice chat 
 
 Shops still sell knuckles, jackets, shoes, salts, money belts and sandwiches. The locker keeps its contents but stays shut. The numbers are first guesses and need playtests.
 
+### The blackout
+
+Once a night in Core Mode, in every city, the lights go out and something looks for you. The skin suits' rule ("don't be alone") goes on around it; this is the big moment on top. All numbers are first guesses.
+
+| When | What happens |
+|---|---|
+| Early on | Small wrong things, funny first. Missing-person posters with the faces of people who are walking about ("STILL OWES ME $20"), and later the same posters say something else ("THAT ISN'T HIS WALK"). Claw marks on the skips. An empty skin by the bins. Somebody who stands too still behind you, and isn't there when you look again. A barkeep's remark. |
+| 4¼–6½ min in, a different time each night | **Omens**, 20 s. The lamps dip in slow waves, the music sags, everybody stops and looks up at a roof. Something walks along it and stops to look at you. |
+| +20 s | **The cut.** The power dies block by block toward you, a thud for each: lamps, neon, windows, traffic lights, bars. The moon and the headlights are left. |
+| +30 s | **The last lamp.** One comes back on near you with somebody under it. The skin comes apart. You keep the camera and the controls all the way through. |
+| 90 s | **The hunt.** |
+| After | The power comes back block by block and it runs off into the dark. Back home the TV shows only static. |
+
+It never starts in the first minutes and never runs into last call.
+
+**How it hunts.** It has no idea where you are; it finds out. You can read what it's doing from how it moves.
+
+- **Smell.** You leave a trail for about 25 seconds, longer when you're drunk, shorter in the rain. Nose down, it follows it.
+- **Hearing.** Sprinting, falling, fights, breaking bottles and shouting (the ping) carry. It stands up, turns its head and goes to look. A bottle thrown the other way saves a friend.
+- **Sight.** About 10 metres in front of it, further when you run. Behind its back, at a walk, you can leave.
+- **Losing it.** It goes to where it last saw you, listens, then picks up the trail. A sober sprint just about outruns it. A drunk one doesn't.
+
+**Hiding.** Skips, parked cars, bushes, portable toilets and the tables in bars, up to 40 a city. Press Interact to get in and out; you look out through the gap. When it puts its nose to the lid, hold your breath (Jump). You can't hold it for ever, a drunk hiccups, and it doesn't help if it saw you climb in. Two people don't fit in one place. Bars are no shelter by themselves: it comes in.
+
+**Caught** is the usual knockout: it drags you off, a friend who takes hold of you makes it let go, and alone it drops you after a while. Never a game over.
+
+**Not built:** a torch or phone light. You see by the moon and the traffic.
+
 ### Next: some of them aren't people
 
-**Status: planned, nothing in this section is built except the statue and the body of the first alien** (model, rig and its own movement, 3.5 m; a harmless local stand-in can show it in a street, but none of the rules below exist yet)**.** It changes the Core Mode run described above. The full game stays as it is. All numbers are first guesses.
+**Status: partly built.** The statue, the skin suits (don't be alone), the first alien's body and [the blackout](#the-blackout) are in Core Mode. The other monsters, blind start, loot multiplier and front-door defence below are plans. It changes the Core Mode run described above. The full game stays as it is. All numbers are first guesses.
 
 > Some of the people in this town aren't people, and only drunk people can tell.
 

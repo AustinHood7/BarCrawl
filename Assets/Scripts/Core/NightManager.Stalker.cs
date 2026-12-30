@@ -20,6 +20,8 @@ public partial class NightManager
     [SerializeField] private float stalkSees = 10f, stalkCone = 62f;
     [Tooltip("How far off it can pick up a trail (m) and how long one lasts (s).")]
     [SerializeField] private float stalkSmells = 6f, stalkTrail = 25f;
+    [Tooltip("Seconds it rears up and stares at whoever it has just seen before it runs (half that after creeping up): your head start.")]
+    [SerializeField] private float stalkWarns = 1.2f;
     [Tooltip("How much faster (m/s) it chases somebody blind drunk: sober you can just about outrun it.")]
     [SerializeField] private float stalkThirst = 2.6f;
     [Tooltip("Sniffing about / going to look at a noise / creeping up on you / running (m/s). A sober sprint is 6.")]
@@ -33,7 +35,7 @@ public partial class NightManager
     sealed class StalkMind
     {
         public Vector3 Known, Goal, Heard, From;
-        public float KnownAt = -99f, See, HeardAt = -99f, Answered = -99f, ModeAt, Pause, Follow, Lost = -99f, Bored = -99f, Nose, Breath, Next;
+        public float KnownAt = -99f, See, HeardAt = -99f, Answered = -99f, ModeAt, Pause, Follow, Lost = -99f, Bored = -99f, Nose, Breath, Next, Stare = -99f;
         public bool Going, Saw, Roams;
         public ulong Prey, Trail;
         public int Spot = -1;
@@ -199,6 +201,7 @@ public partial class NightManager
             k.Prey = seen.OwnerClientId + 1; k.KnownAt = Time.time; k.Known = seen.transform.position - Vector3.up;
             k.Spot = -1; k.Going = false; m.Repath = m.Grab = 0f;
             Mood(ref s, near > 6f && Flat(seen.SyncedVelocity).magnitude < 4.4f ? SkinMode.Stalking : SkinMode.Chasing, k.Known);
+            if (s.Mode == SkinMode.Chasing) k.Stare = Time.time + stalkWarns;
         }
         // ── ears ── (whoever it can see, or is about to have, is more interesting)
         bool heard = k.HeardAt > k.Answered && Time.time - k.HeardAt < 1.5f;
@@ -381,15 +384,22 @@ public partial class NightManager
         bool runs = s.Mode == SkinMode.Chasing;
         // A drunk throws himself down the street faster than he can run, and it follows the smell of that better than anything.
         float pace = stalkRuns + (fair ? p.Controller.Drunkness.Drunk * stalkThirst : 0f);
-        if (!runs && (far < 5f || Time.time - k.ModeAt > 4.5f || fair && Flat(p.SyncedVelocity).magnitude > 4.4f)) { Mood(ref s, SkinMode.Chasing, k.Known + Vector3.up); runs = true; }
-        if (Time.time >= m.Repath) { m.Repath = Time.time + .25f; SkinAim(m, k.Known); }
+        if (!runs && (far < 5f || Time.time - k.ModeAt > 4.5f || fair && Flat(p.SyncedVelocity).magnitude > 4.4f)) { Mood(ref s, SkinMode.Chasing, k.Known + Vector3.up); runs = true; k.Stare = Time.time + stalkWarns * .5f; }
+        if (Time.time < k.Stare)
+        {
+            m.Speed = 0f; m.Grab = 0f;
+            m.Yaw = Mathf.MoveTowardsAngle(m.Yaw, Facing(m.Position, k.Known, m.Yaw), 300f * dt);
+            return false;
+        }
+        pace *= Mathf.Lerp(.6f, 1f, (Time.time - k.Stare) / .9f);
+        if (Time.time >= m.Repath) { m.Repath = Time.time + (far < 5f ? .08f : .25f); SkinAim(m, k.Known); }   // close up: at you, not at where you just were
         if (far < 1.3f && sees)
         {
             Vector3 back = m.Position + Flat(m.Position - k.Known).normalized * (skinCloseSpeed * dt);
             if (CityNavMesh.Sample(back, .4f, out back)) m.Position = back;
             m.Speed = skinCloseSpeed;
         }
-        else SkinWalk(m, runs ? far < 3.2f ? pace * .82f : pace : stalkCreeps, sees ? 1.4f : .3f, true);
+        else SkinWalk(m, runs ? far < 3.2f ? pace * .82f : pace : stalkCreeps, sees ? 1.1f : .3f, true);
         if (sees && far < 7f) m.Yaw = Mathf.MoveTowardsAngle(m.Yaw, Facing(m.Position, k.Known, m.Yaw), 300f * dt);
         bool reach = sees && Flat(p.transform.position - m.Position).magnitude < SkinCatch && Mathf.Abs(p.transform.position.y - 1f - m.Position.y) < 1.6f;
         m.Grab = reach ? m.Grab + dt : Mathf.Max(0f, m.Grab - 2f * dt);

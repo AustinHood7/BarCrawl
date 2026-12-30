@@ -26,6 +26,9 @@ public sealed class BlackoutReview : CityReviewBase
     [MenuItem("BarCrawl/Test/Blackout Review 4 (a bar)")]
     static void Inside() { SessionState.SetInt("BlackoutPart", 4); Begin<BlackoutReview>(); }
 
+    [MenuItem("BarCrawl/Test/Blackout Review 5 (is it fair)")]
+    static void Fair() { SessionState.SetInt("BlackoutPart", 5); Begin<BlackoutReview>(); }
+
     // Straight to the hunt, which then doesn't end by itself.
     IEnumerator Loose()
     {
@@ -230,6 +233,7 @@ public sealed class BlackoutReview : CityReviewBase
         Expect(!noticed, $"walking off quietly behind its back works ({It.Mode}, {Gap:0.0} m)");
 
         }
+        if (_part == 5) yield return Fairness(a, b);
         if (_part == 4) yield return Bar(kinds, a, b);
         if (_part != 3) yield break;
 
@@ -331,6 +335,45 @@ public sealed class BlackoutReview : CityReviewBase
         yield return Until(() => It.Mode != SkinMode.Carrying, 30f);
         yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
 
+    }
+
+    // It comes round the corner 6.5 m off (further away it doesn't notice somebody standing still), looking my way. How long have I got?
+    IEnumerator Fairness(Vector3 a, Vector3 b)
+    {
+        Vector3 along = (b - a).normalized;
+        (string what, float sober, float notice, bool runs, bool walks)[] tries =
+        {
+            ("sober, frozen to the spot", 1f, 99f, false, false), ("sober, walks off after 1 s", 1f, 1f, false, true),
+            ("sober, runs after 1 s", 1f, 1f, true, false), ("tipsy, runs after 1 s", .65f, 1f, true, false), ("wasted, runs after 1 s", .15f, 1f, true, false),
+        };
+        float[] took = new float[tries.Length];
+        for (int i = 0; i < tries.Length; i++)
+        {
+            var t = tries[i];
+            _me.SetSobrietyRpc(t.sober); yield return Wait(.3f);
+            Stand(a + along * 6.5f, b);
+            _night.StalkerPut(a, Quaternion.LookRotation(along).eulerAngles.y);
+            float put = Time.time, seen = -1f, close = 99f;
+            while (Time.time - put < 8f && !_me.KnockedOut)
+            {
+                if (seen < 0f && It.Mode is SkinMode.Stalking or SkinMode.Chasing) seen = seen < 0f ? Time.time : seen;
+                if (seen > 0f && Time.time - seen > t.notice) { _in.MoveOverride = Vector2.up; _in.SprintOverride = t.runs; }
+                close = Mathf.Min(close, Gap);
+                yield return null;
+            }
+            _in.MoveOverride = Vector2.zero; _in.SprintOverride = null;
+            took[i] = _me.KnockedOut ? Time.time - seen : 99f;
+            Note($"    {t.what}: seen after {(seen < 0f ? -1f : seen - put):0.0} s, {(_me.KnockedOut ? $"caught {took[i]:0.0} s later" : $"not caught ({Gap:0.0} m off after 8 s, {It.Mode}, never nearer than {close:0.0} m)")}");
+            if (_me.KnockedOut)
+            {
+                yield return Until(() => It.Mode != SkinMode.Carrying, 25f);
+                yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
+            }
+        }
+        _me.SetSobrietyRpc(1f);
+        Expect(took[0] > 2.5f, "even standing still there's time to see it coming");
+        Expect(took[2] > 90f, "sober and running: away");
+        Expect(took[4] < 90f && took[4] > 2.5f, "wasted and running: caught, but not at once");
     }
 
     IEnumerator Bar(Unity.Netcode.NetworkList<NightManager.HideSpot> kinds, Vector3 a, Vector3 b)

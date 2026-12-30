@@ -80,6 +80,7 @@ public sealed class SkinSuitView : MonoBehaviour
                 person.SetParent(transform, true);
             }
         }
+        if (s.Mode == SkinMode.Chasing && Mode is (SkinMode.Sniffing or SkinMode.Listening or SkinMode.Searching)) _chitter = 0f;   // and says so
         Mode = s.Mode;
         if (Body == null && _person != null && _tell != null && age < NightManager.SkinSplit)
         {
@@ -182,6 +183,7 @@ public sealed class SkinSuitView : MonoBehaviour
                 {
                     float far = Vector3.ProjectOnPlane(prey.transform.position - _at, Vector3.up).magnitude;
                     look = Face(prey); Body.Grab = Face(prey) - Vector3.up * .35f;
+                    if (age < 1.3f && s.Speed < .3f) { tall = 1f; break; }   // it has seen you: all the way up first
                     tall = Mathf.Lerp(1f, .8f, Mathf.InverseLerp(3.5f, 5.5f, far));
                     reach = Mathf.InverseLerp(4.4f, NightManager.SkinCatch, far);
                 }
