@@ -131,14 +131,16 @@ public sealed class BlackoutLook : MonoBehaviour
         CombatFX.LampSpark(foot + Vector3.up * 4.6f);
     }
 
-    // Along the roof edge and gone. The body does its own walking.
+    // Along the roof edge, a stop halfway to look down at you, and gone. The body does its own walking.
     void Walker(NightManager.BlackoutState b, BlackoutPhase phase, float t)
     {
-        const float From = 9f, Speed = 2.1f;
+        const float From = 9f, Takes = 9f;
         float along = b.RoofA == default ? 0f : (b.RoofB - b.RoofA).magnitude;
-        bool there = along > 0f && phase == BlackoutPhase.Omens && t > From && (t - From) * Speed < along;
+        bool there = along > 0f && phase == BlackoutPhase.Omens && t > From && t < From + Takes;
         if (!there) { if (OnRoof != null) { Destroy(OnRoof.gameObject); OnRoof = null; } return; }
-        Vector3 way = (b.RoofB - b.RoofA) / along, at = b.RoofA + way * ((t - From) * Speed);
+        Vector3 way = (b.RoofB - b.RoofA) / along, at;
+        float u = (t - From) / Takes, k = u < .36f ? u / .72f : u < .66f ? .5f : .5f + (u - .66f) / .68f;
+        at = b.RoofA + way * (along * k);
         float yaw = Quaternion.LookRotation(new Vector3(way.x, 0f, way.z)).eulerAngles.y;
         if (OnRoof == null)
         {
@@ -152,7 +154,7 @@ public sealed class BlackoutLook : MonoBehaviour
         OnRoof.Tall = .7f;
         // It stops being shy halfway.
         var cam = Camera.main;
-        OnRoof.Look = cam != null && (t - From) * Speed > along * .4f ? cam.transform.position : null;
+        OnRoof.Look = cam != null && u > .32f ? cam.transform.position : null;
     }
 
     // Lit lettering has its own material (TextMeshPro): it goes out with its block.
