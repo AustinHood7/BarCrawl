@@ -2,7 +2,7 @@ using Unity.Netcode;
 using UnityEngine;
 
 /// <summary>
-/// Core Mode: what this player bought and has on, their secret dare and their bottle caps. The owner writes the outfit (from
+/// What this player bought and has on, their upgrades and bottle caps (both modes) and their secret dare (Core Mode). The owner writes the outfit (from
 /// its own <see cref="Purse"/>), so late joiners see it like everything else. The host writes the dare, pays the caps and
 /// uses the outfit where it rules (pockets, muggers, who notices whom); movement and hits use it on the owner.
 /// </summary>
@@ -14,8 +14,8 @@ public partial class NetworkPlayer
     /// <summary>Owner, at the machine: something not paid for yet, only on this screen.</summary>
     public Outfit? TryOn;
     /// <summary>What to draw.</summary>
-    public Outfit Shown => !IsSpawned || !CoreMode.On ? default : TryOn ?? _outfit.Value;
-    public bool Wears(Ware w) => IsSpawned && CoreMode.On && _outfit.Value.Has(w);
+    public Outfit Shown => !IsSpawned ? default : TryOn ?? _outfit.Value;
+    public bool Wears(Ware w) => IsSpawned && _outfit.Value.Has(w);
     /// <summary>The dare of the night. Only the player themself and the host know it.</summary>
     public DareState Challenge => _dare.Value;
 

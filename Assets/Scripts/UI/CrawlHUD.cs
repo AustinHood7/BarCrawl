@@ -100,6 +100,7 @@ public class CrawlHUD : MonoBehaviour
                 if (p != null) p.SetAppearance(PlayerAppearance.Random(System.Environment.TickCount));
             };
             _wardrobe.DoneClicked += () => _wardrobeOpen = false;
+            _wardrobe.SpecialClicked += () => Special(true);
         }
         _wardrobe.gameObject.SetActive(true);
         if (_photos == null)
@@ -112,6 +113,7 @@ public class CrawlHUD : MonoBehaviour
         {
             _shop = ShopView.Create();
             _shop.DoneClicked += () => _shopOpen = false;
+            _shop.BackClicked += () => Special(false);
             _shop.Changed += OnShop;
         }
         _shop.gameObject.SetActive(true);
@@ -150,12 +152,20 @@ public class CrawlHUD : MonoBehaviour
         if (_shop != null) Destroy(_shop.gameObject);
     }
 
+    // The wardrobe has two doors: your own clothes, and what costs caps.
+    void Special(bool on)
+    {
+        if (_spot != HouseSpot.Wardrobe) return;
+        _shopOpen = on; _wardrobeOpen = !on;
+    }
+
     // Something bought, put on or only tried on.
     void OnShop()
     {
         var me = NetworkPlayer.Local;
         if (me == null) return;
         me.PutOn(Purse.Worn);
+        me.Report(Purse.Perks);
         me.TryOn = _shop.Open ? _shop.Look : null;
         if (_shop.Open && WareTable.Get(_shop.Picked).Slot == WareSlot.Falls) FallParty.Burst(_shop.Picked, me.transform.position + Vector3.up * .5f);
     }
@@ -371,11 +381,17 @@ public class CrawlHUD : MonoBehaviour
             }
             else if (_shopOpen)
             {
-                if (input.InteractPressed || input.CursorPressed) _shopOpen = false;
+                _shop.Nav(input.MenuStep());
+                if (input.JumpPressed) _shop.Act();
+                if (_shop.Clothes && input.GrabPressed) Special(false);
+                else if (input.InteractPressed || input.CursorPressed || input.ShovePressed) _shopOpen = false;
             }
             else if (_wardrobeOpen)
             {
-                if (input.WardrobePressed || input.CursorPressed) _wardrobeOpen = false;
+                _wardrobe.Nav(input.MenuStep());
+                if (_night.InHouse && input.GrabPressed) Special(true);
+                else if (_night.InHouse ? input.InteractPressed || input.ShovePressed : input.WardrobePressed) _wardrobeOpen = false;
+                else if (input.CursorPressed) _wardrobeOpen = false;
             }
             else if (_spot != HouseSpot.None && input.InteractPressed)
             {
@@ -396,14 +412,14 @@ public class CrawlHUD : MonoBehaviour
             else if (input.CursorPressed) _cursorFree = !_cursorFree;
         }
         if (_wardrobeOpen && !WardrobeAllowed(phase, local)) _wardrobeOpen = false;
-        if (_shopOpen && (_spot != HouseSpot.Machine || phase != NightPhase.Briefing)) _shopOpen = false;
+        if (_shopOpen && (_spot is not (HouseSpot.Machine or HouseSpot.Wardrobe) || !_night.InHouse)) _shopOpen = false;
         if (_shop.Open != _shopOpen)
         {
-            _shop.SetOpen(_shopOpen);
+            _shop.SetOpen(_shopOpen, clothes: _spot == HouseSpot.Wardrobe);
             if (!_shopOpen) OnShop();
         }
         // Back to the machine, so there's a room to look at you from.
-        if (_shopOpen && controller) controller.HoldFacing(-90f, .2f);
+        if (_shopOpen && controller) controller.HoldFacing(_shop.Clothes ? 0f : -90f, .2f);
         if (_menuOpen && venue != _menuVenue) _menuOpen = false; // walked (or got knocked) away
         if (local != null && local.Controller != null && local.Controller.IsFallen) _menuOpen = false;
 
@@ -425,12 +441,13 @@ public class CrawlHUD : MonoBehaviour
         if (_camera != null)
         {
             _camera.Showcase = _wardrobeOpen || _shopOpen;
-            _camera.Portrait = _wardrobeOpen && _wardrobe != null && _wardrobe.CloseUp || _shopOpen && _shop.Slot == WareSlot.Face;
+            _camera.Portrait = _wardrobeOpen && _wardrobe != null && _wardrobe.CloseUp || _shopOpen && _shop.Clothes && _shop.Slot == WareSlot.Face;
             _camera.ShowcaseTurn = _shopOpen && _shop.Look.Back == Ware.KegPack && _shop.Slot == WareSlot.Back ? 118f : 0f;
         }
         if (_wardrobe != null)
         {
             _wardrobe.SetOpen(_wardrobeOpen);
+            _wardrobe.SetSpecial(_night.InHouse);
             _wardrobe.SetHint(!_night.HasHouse && !_wardrobeOpen && !_shopOpen && !_menuOpen && WardrobeAllowed(phase, local));
             if (_wardrobeOpen) _wardrobe.Refresh(local.AppearanceTarget, local.Appearance.valid ? local.Appearance : PlayerAppearance.Load());
         }
@@ -597,7 +614,7 @@ public class CrawlHUD : MonoBehaviour
         // At home there's a room to walk around in: the card waits behind Tab.
         bool inside = _night.InHouse;
         _view.SetHouse(inside && !_cursorFree, $"NIGHT {n.Number}   ·   {cityName}",
-            !inside ? "" : _night.Core ? $"Crew has ${_night.HouseNow.Fund}   ·   {_night.NextGoal}   ·   {Purse.Caps} caps" : "Pick a city on the board, then leave by the front door", _night.CanSwitchCore ? "TAB  options" : "");
+            !inside ? "" : _night.Core ? $"Crew has ${_night.HouseNow.Fund}   ·   {_night.NextGoal}   ·   {Purse.Caps} caps" : $"Crew has ${_night.HouseNow.Fund}   ·   {Purse.Caps} caps   ·   Pick a city, then leave by the front door", _night.CanSwitchCore ? "TAB  options" : "");
 
         if (phase is NightPhase.Briefing or NightPhase.House)
         {

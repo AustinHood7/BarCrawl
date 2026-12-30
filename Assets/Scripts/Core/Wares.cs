@@ -2,11 +2,12 @@ using System;
 using Unity.Netcode;
 using UnityEngine;
 
-/// <summary>Everything the machine in the crew's house sells for bottle caps (Core Mode). Wire and saved values: append only, 63 at most.</summary>
+/// <summary>Gear and clothes for bottle caps, in both modes. Wire and saved values: append only, 63 at most.</summary>
 public enum Ware : byte
 {
     None, Skates, Slippers, MoonBoots, FannyPack, DuckRing, KegPack, PartyHat, Propeller, ChefHat, TopHat, Viking, Halo, DiscoBall,
     ClownNose, EyePatch, Disguise, Snorkel, HotPink, Lime, Gold, Confetti, Feathers, CashShower,
+    Cowboy, BeerHelmet, Monocle, Royal, Ice,
 }
 
 /// <summary>One thing in each place at a time. The first two do something, the rest is for show.</summary>
@@ -82,6 +83,11 @@ public static class WareTable
         new(WareSlot.Falls, "Confetti", 30, "Hooray, you fell over", "", null),
         new(WareSlot.Falls, "Feathers", 30, "Like a pillow fight you lost", "", null),
         new(WareSlot.Falls, "Money Shower", 75, "None of it is real", "", null),
+        new(WareSlot.Hat, "Cowboy Hat", 35, "The nearest horse is in another state", "", "Interior/Int_GCowboy"),
+        new(WareSlot.Hat, "Beer Helmet", 80, "Hands free. Judgement free", "", "Interior/Int_GBeerHelmet"),
+        new(WareSlot.Face, "Monocle", 30, "One eye is a gentleman", "", "Interior/Int_GMonocle"),
+        new(WareSlot.Colour, "Royal Purple", 25, "By appointment to nobody", "", null),
+        new(WareSlot.Colour, "Ice Blue", 25, "Cool, or just cold", "", null),
     };
 
     public static int Count => All.Length;
@@ -91,20 +97,20 @@ public static class WareTable
     public static bool IsGear(WareSlot s) => s is WareSlot.Feet or WareSlot.Back;
 
     /// <summary>What everything you wear is dyed (null = its own colours), and whether it shines.</summary>
-    public static Color? Dye(Ware w) => w switch { Ware.HotPink => new Color(1f, .20f, .58f), Ware.Lime => new Color(.66f, .95f, .12f), Ware.Gold => new Color(1f, .70f, .16f), _ => null };
+    public static Color? Dye(Ware w) => w switch { Ware.HotPink => new Color(1f, .20f, .58f), Ware.Lime => new Color(.66f, .95f, .12f), Ware.Gold => new Color(1f, .70f, .16f), Ware.Royal => new Color(.42f, .16f, .85f), Ware.Ice => new Color(.45f, .85f, 1f), _ => null };
 }
 
 /// <summary>Why somebody got bottle caps. Wire values: append only.</summary>
 public enum CapsFor : byte { Haul, Dare, Trophy }
 
 /// <summary>
-/// This player's bottle caps and what they bought with them, on this machine only. Never lost, whatever happens to the crawl.
+/// This player's savings (bottle caps, both modes) and what they bought with them: gear, clothes and upgrades, on this machine only (<see cref="SaveFile"/>). Never lost, whatever happens to the crawl.
 /// The host says what was earned (<c>NetworkPlayer.ServerCaps</c>); spending is this machine's own business, because the
 /// game trusts its players: nobody checks whether a hat was paid for. Leaving mid-night keeps what was already paid out.
 /// </summary>
 public static class Purse
 {
-    [Serializable] class Save { public int caps; public long owned; public int[] worn; }
+    [Serializable] class Save { public int caps; public long owned; public int[] worn; public long perks; }
     const string Key = "BarCrawl.Purse.v1";
     /// <summary>Money that gets home, per cap.</summary>
     public const int DollarsPerCap = 10;
@@ -113,6 +119,7 @@ public static class Purse
     public static int Caps { get; private set; }
     static long _owned;
     public static Outfit Worn { get; private set; }
+    public static PerkSet Perks { get; private set; }
     static readonly int[] _tonight = new int[3];
     public static int Tonight(CapsFor why) => _tonight[(int)why];
     public static int TonightAll => _tonight[0] + _tonight[1] + _tonight[2];
@@ -122,9 +129,9 @@ public static class Purse
 
     public static void Open()
     {
-        Caps = 0; _owned = 0; Worn = default;
+        Caps = 0; _owned = 0; Worn = default; Perks = default;
         NewNight();
-        if (!Pretend) Unpack(PlayerPrefs.GetString(Key, "{}"));
+        if (!Pretend) Unpack(SaveFile.GetString(Key, "{}"));
     }
 
     internal static void Unpack(string text)
@@ -132,7 +139,7 @@ public static class Purse
         var save = JsonUtility.FromJson<Save>(text);
         if (save == null) return;
         Worn = default;
-        Caps = Mathf.Max(0, save.caps); _owned = save.owned;
+        Caps = Mathf.Max(0, save.caps); _owned = save.owned; Perks = new PerkSet { Bits = save.perks };
         for (int i = 0; save.worn != null && i < save.worn.Length && i < 6; i++)
             if (save.worn[i] < WareTable.Count && Owns((Ware)save.worn[i])) Worn = Worn.With((WareSlot)i, (Ware)save.worn[i]);
     }
@@ -140,15 +147,14 @@ public static class Purse
     static void Write()
     {
         if (Pretend) return;
-        PlayerPrefs.SetString(Key, Pack());
-        PlayerPrefs.Save();
+        SaveFile.SetString(Key, Pack());
     }
 
     internal static string Pack()
     {
         var worn = new int[6];
         for (int i = 0; i < worn.Length; i++) worn[i] = (int)Worn[(WareSlot)i];
-        return JsonUtility.ToJson(new Save { caps = Caps, owned = _owned, worn = worn });
+        return JsonUtility.ToJson(new Save { caps = Caps, owned = _owned, worn = worn, perks = Perks.Bits });
     }
 
     public static void NewNight() => Array.Clear(_tonight, 0, _tonight.Length);
@@ -170,6 +176,17 @@ public static class Purse
         Caps -= price;
         _owned |= 1L << (int)w;
         Wear(w, true);
+        return true;
+    }
+
+    /// <summary>The next level of a personal upgrade. <paramref name="have"/> is the level you were looking at.</summary>
+    public static bool Buy(Perk p, int have)
+    {
+        int price = PerkTable.Price(p, have);
+        if (PerkTable.Get(p).House || Perks[p] != have || price < 0 || Caps < price) return false;
+        Caps -= price;
+        Perks = Perks.With(p, have + 1);
+        Write();
         return true;
     }
 

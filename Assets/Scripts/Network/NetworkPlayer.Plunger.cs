@@ -19,10 +19,12 @@ public partial class NetworkPlayer
 
     readonly NetworkVariable<bool> _plungerHome = new();
     readonly NetworkVariable<double> _plungeAt = new();
-    readonly NetworkVariable<bool> _pregamed = new();
+    readonly NetworkVariable<byte> _pregames = new();
 
-    /// <summary>Had the one drink you get before the crawl (host-written, a new night clears it).</summary>
-    public bool Pregamed { get => _pregamed.Value; internal set { if (IsServer) _pregamed.Value = value; } }
+    /// <summary>Had a drink on the house before the crawl (host-written, a new night clears it).</summary>
+    public bool Pregamed { get => _pregames.Value > 0; internal set { if (IsServer) _pregames.Value = (byte)(value ? Mathf.Max(1, _pregames.Value) : 0); } }
+    /// <summary>How many. One each, more with a bigger keg.</summary>
+    public int Pregames { get => _pregames.Value; internal set { if (IsServer) _pregames.Value = (byte)value; } }
     public bool OwnsPlunger => CarriesPlunger || PlungerAtHome;
     /// <summary>In your hands or your pocket (NetworkPlayer.Kit.cs).</summary>
     public bool CarriesPlunger => _kit.Value.Has(Loot.Plunger);

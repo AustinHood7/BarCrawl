@@ -1332,7 +1332,7 @@ public class PlayerController : MonoBehaviour
     public float WalkSpeed => walkSpeed;
     public float SprintSpeed => sprintSpeed;
     /// <summary>Seconds from the floor to standing: quick sober, two tries when wasted. The same on every machine.</summary>
-    public float GetUpTime => getUpDuration * Mathf.Lerp(1f, 1.6f, _drunk.Impaired);
+    public float GetUpTime => getUpDuration * Mathf.Lerp(1f, 1.6f, _drunk.Impaired) * (1f - PerkTable.RiserTime * _drunk.Level(Perk.Riser));
     /// <summary>Owner: 0..1 through getting up (0 while lying there).</summary>
     public float GetUpProgress => _isGettingUp ? Mathf.Clamp01(_fallTimer / GetUpTime) : 0f;
     public bool IsGrounded => _isGrounded;

@@ -13,8 +13,8 @@ public enum Trophy : byte { Moose, Jukebox, Goose }
 /// garage builds, the finds and the bottle caps belong to Core Mode, which is switched on in here.
 /// Tests that start a host themselves skip it and begin at the taxi (<see cref="StartInHouse"/>); Core Mode always has it.
 /// The host owns everything here. <see cref="_house"/> is replicated, so late joiners see the same walls and workbench.
-/// Trophies, the garage and what you know how to build are saved on the host's machine and are never lost. The crew's
-/// money and the shelf last as long as the session. Requests are RPCs, checked for place and price.
+/// Trophies, the garage, upgrades, the crew's money and what you know how to build are saved on the host's machine and are
+/// never lost. The shelf lasts as long as the session. Requests are RPCs, checked for place and price.
 /// The room itself (<see cref="CrewHouse"/>) is built locally by every machine, far away from the city.
 /// Whoever joins while the crew is home walks in here, later they join the night. Leaving loses nothing for the others.
 /// </summary>
@@ -22,13 +22,14 @@ public partial class NightManager
 {
     public struct HouseState : INetworkSerializeByMemcpy, IEquatable<HouseState>
     {
-        public int Fund;          // this crawl's banked money that hasn't been spent
+        public PerkSet Perks;     // upgrades of the house (saved)
+        public int Fund;          // money the crew brought home and hasn't spent (saved)
         public byte Trophies;     // see Trophy
         public bool Garage;       // repaired
         public bool Plunger;      // the crew knows how to build it
         public int Found;         // every kind of find that ever got home, one bit per Loot (saved)
         public ulong Shelf;       // how many of each tool are at home, for this crawl: four bits per Loot
-        public bool Equals(HouseState o) => Fund == o.Fund && Trophies == o.Trophies && Garage == o.Garage && Plunger == o.Plunger && Found == o.Found && Shelf == o.Shelf;
+        public bool Equals(HouseState o) => Perks.Equals(o.Perks) && Fund == o.Fund && Trophies == o.Trophies && Garage == o.Garage && Plunger == o.Plunger && Found == o.Found && Shelf == o.Shelf;
         public readonly int Count(Loot item) => (int)(Shelf >> ((int)item * 4) & 15UL);
         public void Put(Loot item, int count) => Shelf = Shelf & ~(15UL << ((int)item * 4)) | (ulong)Mathf.Clamp(count, 0, 15) << ((int)item * 4);
         public bool HasFound(Loot item) => (Found & (1 << (int)item)) != 0;
@@ -105,8 +106,8 @@ public partial class NightManager
         return Works(spot) ? spot : HouseSpot.None;
     }
 
-    /// <summary>Garage, finds and machine only do something on Core Mode nights, and those have no weapons to lock away.</summary>
-    bool Works(HouseSpot spot) => spot == HouseSpot.Locker ? !Core : Core || spot is HouseSpot.Door or HouseSpot.Map or HouseSpot.Keg or HouseSpot.Fridge or HouseSpot.Wardrobe or HouseSpot.Phone;
+    /// <summary>Garage and finds only do something on Core Mode nights, and those have no weapons to lock away.</summary>
+    bool Works(HouseSpot spot) => spot == HouseSpot.Locker ? !Core : Core || spot is HouseSpot.Machine or HouseSpot.Door or HouseSpot.Map or HouseSpot.Keg or HouseSpot.Fridge or HouseSpot.Wardrobe or HouseSpot.Phone;
 
     /// <summary>What using this spot would do (the prompt), and whether it would work. The host asks the same question.</summary>
     public string HouseOffer(HouseSpot spot, NetworkPlayer player, out bool can)
@@ -138,11 +139,11 @@ public partial class NightManager
                 var other = o[(Chosen + 1) % o.Count];
                 return $"Go to {city.GetTheme(other.Theme).displayName} instead" + (Core ? $"   ·   {Twists.Name(other.Twist)}" : "");
             case HouseSpot.Keg:
-                can = before && !player.Pregamed;
-                return !before ? "Tapped out" : player.Pregamed ? "One before you go. That was it" : "Have one on the house";
+                can = before && player.Pregames < 1 + h.Perks[Perk.Keg];
+                return !before ? "Tapped out" : !can ? h.Perks[Perk.Keg] == 0 ? "One before you go. That was it" : "That's the lot. Off you go" : player.Pregamed ? "Have another. It's a bigger keg" : "Have one on the house";
             case HouseSpot.Machine:   // your own caps, your own screen
                 can = true;
-                return $"Spend bottle caps   ·   you have {Purse.Caps}";
+                return $"Upgrades   ·   you have {Purse.Caps} caps, the crew has ${h.Fund}";
             case HouseSpot.Fridge:   // looking is free, and only happens on your own screen
                 can = _roll.Count + _fridge.Count > 0;
                 return !can ? "Nothing worth remembering yet" : _roll.Count > 0 ? "Last night's photos" : "The crew's best photos";
@@ -221,7 +222,7 @@ public partial class NightManager
                 ServerNextCity();
                 break;
             case HouseSpot.Keg:
-                player.Pregamed = true;
+                player.Pregames++;
                 player.ServerSetMix(player.Mix.Pour(Drinks.Get(DrinkType.Lager), Mixer.Plain));
                 player.DrinkRpc(DrinkType.Lager, Mixer.Plain);
                 break;
@@ -259,6 +260,29 @@ public partial class NightManager
     [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Server)]
     void HouseNewsRpc(string text) => HouseNews?.Invoke(text);
 
+    /// <summary>What the crew has built into the house: works for everybody who is here.</summary>
+    public int HouseLevel(Perk perk) => _house.Value.Perks[perk];
+
+    /// <summary>Anybody at the counter can spend the crew's money. <paramref name="have"/> is the level the buyer saw, so a second
+    /// click, or a friend with the same idea, doesn't pay for the next one.</summary>
+    public void BuyForHouse(Perk perk, int have) { if (IsSpawned) BuyPerkRpc(perk, have); }
+
+    // Paid and built in one go: whoever drops out in between either bought it or didn't.
+    [Rpc(SendTo.Server)]
+    void BuyPerkRpc(Perk perk, int have, RpcParams args = default)
+    {
+        var player = ServerPlayer(args.Receive.SenderClientId);
+        var h = _house.Value;
+        if (!InHouse || player == null || (int)perk >= PerkTable.Count || !PerkTable.Get(perk).House || h.Perks[perk] != have ||
+            House.Near(player.transform.position, SpotRange + 0.8f) != HouseSpot.Machine) return;
+        int price = PerkTable.Price(perk, have);
+        if (price < 0 || h.Fund < price) return;
+        h.Fund -= price;
+        h.Perks = h.Perks.With(perk, have + 1);
+        SetHouse(h, true);
+        HouseNewsRpc($"{player.DisplayName} bought the crew: {PerkTable.Get(perk).Name}{(have > 0 ? $" {have + 1}" : "")}");
+    }
+
     NetworkPlayer ServerPlayer(ulong id)
     {
         var po = NetworkManager.ConnectedClients.TryGetValue(id, out var client) ? client.PlayerObject : null;
@@ -284,7 +308,7 @@ public partial class NightManager
     void ServerBringIn(NetworkPlayer player, int payout)
     {
         if (House == null) return;
-        if (payout > 0) { var h = _house.Value; h.Fund += payout; SetHouse(h, false); }
+        if (payout > 0) { var h = _house.Value; h.Fund += payout; SetHouse(h, true); }
         for (int i = GrabbableProp.All.Count - 1; i >= 0; i--)
         {
             var prop = GrabbableProp.All[i];
@@ -330,7 +354,7 @@ public partial class NightManager
 
     // ── saving (host) ──
 
-    [Serializable] class HouseSave { public int trophies; public bool garage, plunger; public int found; }
+    [Serializable] class HouseSave { public int trophies; public bool garage, plunger; public int found, fund; public long perks; }
     const string HouseKey = "house.host";
     /// <summary>Tests: start with an empty house and never touch the saved one.</summary>
     internal static bool ThrowawayHouse;
@@ -339,10 +363,10 @@ public partial class NightManager
     {
         if (!IsServer) return;
         var state = default(HouseState);
-        if (!ThrowawayHouse && PlayerPrefs.HasKey(HouseKey))
+        if (!ThrowawayHouse && SaveFile.HasKey(HouseKey))
         {
-            var save = JsonUtility.FromJson<HouseSave>(PlayerPrefs.GetString(HouseKey));
-            if (save != null) { state.Trophies = (byte)save.trophies; state.Garage = save.garage; state.Plunger = save.plunger; state.Found = save.found; }
+            var save = JsonUtility.FromJson<HouseSave>(SaveFile.GetString(HouseKey));
+            if (save != null) { state.Trophies = (byte)save.trophies; state.Garage = save.garage; state.Plunger = save.plunger; state.Found = save.found; state.Fund = Mathf.Max(0, save.fund); state.Perks = new PerkSet { Bits = save.perks }; }
         }
         _house.Value = StartInHouse && _kept.any ? _kept.house : state;
     }
@@ -351,7 +375,6 @@ public partial class NightManager
     {
         _house.Value = state;
         if (!save || ThrowawayHouse) return;
-        PlayerPrefs.SetString(HouseKey, JsonUtility.ToJson(new HouseSave { trophies = state.Trophies, garage = state.Garage, plunger = state.Plunger, found = state.Found }));
-        PlayerPrefs.Save();
+        SaveFile.SetString(HouseKey, JsonUtility.ToJson(new HouseSave { trophies = state.Trophies, garage = state.Garage, plunger = state.Plunger, found = state.Found, fund = state.Fund, perks = state.Perks.Bits }));
     }
 }

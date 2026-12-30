@@ -553,6 +553,7 @@ public partial class NightManager : NetworkBehaviour
         player.Pregamed = false;
         // Core Mode: a night's money is the night's. What lasts is bottle caps.
         player.Cash = StartingCash + (Core ? _house.Value.Has(Trophy.Jukebox) ? JukeboxCash : 0 : player.WalletBonus);
+        player.ServerNewPerkNight();
         ServerDeal(player);
     }
 
@@ -632,7 +633,8 @@ public partial class NightManager : NetworkBehaviour
                 _drinks[i] = record;
             }
             if (payout > 0) player.ServerBank(payout);
-            if (Core) { player.ServerCaps(payout / Purse.DollarsPerCap, CapsFor.Haul); ServerDaresHome(player, tier, hauled); }
+            player.ServerCaps(payout / Purse.DollarsPerCap, CapsFor.Haul);   // savings, in both modes
+            if (Core) ServerDaresHome(player, tier, hauled);
             // The door takes you straight into the house: whoever you have by the ankle comes in with you.
             if (House != null && player.DragVictim is NetworkPlayer friend && friend != null) ServerPlayerReachedHome(friend.OwnerClientId);
             ServerBringIn(player, payout);

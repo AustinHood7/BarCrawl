@@ -472,12 +472,12 @@ public class CombatHud : MonoBehaviour
         float dt = Time.deltaTime, now = Time.time;
         _ceiling = _root.rect.height * 0.5f - (night != null && night.CurrentPhase == NightPhase.Briefing ? 500f : 290f);
 
-        float hp = _me.Health / NetworkPlayer.MaxHealth;
+        float hp = _me.Health / _me.HealthMax;
         _hp.Set(hp, dt);
         _hp.fill.color = hp > 0.5f ? Color.Lerp(UIKit.Amber, UIKit.Good, hp * 2f - 1f) : Color.Lerp(UIKit.Bad, UIKit.Amber, hp * 2f);
         _hpText.text = Mathf.CeilToInt(_me.Health).ToString();
         bool grit = _me.Grit > 1f && !_me.KnockedOut;
-        _hp.Pale(grit ? Mathf.Clamp01(hp + _me.Grit / NetworkPlayer.MaxHealth) : 0f);
+        _hp.Pale(grit ? Mathf.Clamp01(hp + _me.Grit / _me.HealthMax) : 0f);
         _gritText.enabled = grit;
         if (hp < 0.3f && !_me.KnockedOut && now >= _beatAt)
         {
@@ -594,14 +594,14 @@ public class CombatHud : MonoBehaviour
         }
         foreach (var np in NetworkPlayer.All)
         {
-            if (np == null || np == _me || np.Health >= NetworkPlayer.MaxHealth - 0.5f) continue;
+            if (np == null || np == _me || np.Health >= np.HealthMax - 0.5f) continue;
             if ((np.transform.position - _me.transform.position).sqrMagnitude > 400f) continue;
             var plate = Claim(np);
             if (plate == null) break;
             plate.name.text = np.OutCold ? "OUT COLD" : np.KnockedOut ? "KNOCKED OUT" : "";
             plate.name.color = UIKit.Text;
             plate.health.fill.color = UIKit.Good;
-            plate.health.Set(np.Health / NetworkPlayer.MaxHealth, dt);
+            plate.health.Set(np.Health / np.HealthMax, dt);
             plate.stun.root.gameObject.SetActive(false);
             Guard(plate, GuardDirection.None, 0f);
             plate.ring.enabled = plate.alert.enabled = false;

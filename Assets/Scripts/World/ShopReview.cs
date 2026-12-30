@@ -147,6 +147,7 @@ public sealed class ShopReview : ReviewStage
         shop.Pick(Ware.MoonBoots); shop.Act();
         yield return Wait(.2f);
         Expect(Purse.Caps == 410 && _me.Wears(Ware.MoonBoots), "bought, and on straight away");
+        yield return Wait(.4f);   // a double click on Buy doesn't take it off again
         shop.Act();
         yield return Wait(.1f);
         Expect(!_me.Wears(Ware.MoonBoots) && Purse.Owns(Ware.MoonBoots), "off again, still mine");
@@ -258,6 +259,112 @@ public sealed class ShopReview : ReviewStage
         Purse.Unpack(saved);
         Expect(empty && Purse.Caps == caps && Purse.Worn.Feet == Ware.MoonBoots && Purse.Owns(Ware.MoonBoots), $"saved and read back: {saved}");
         TrafficSystem.Harmless = false;
+    }
+}
+/// <summary>
+/// Solo host, about 40 s: the upgrades, bought in the panel and at work, in Core Mode and the full game; clothes from the wardrobe.
+/// Pretend caps only. Logs/upgrade_review.txt ("Finished: passed"), Logs/upgrade_*.png.
+/// </summary>
+public sealed class UpgradeReview : ReviewStage
+{
+    protected override string LogName => "upgrade_review";
+    [MenuItem("BarCrawl/Test/Upgrade Review")]
+    static void Run() => Begin<UpgradeReview>();
+
+    protected override IEnumerator Body()
+    {
+        yield return Until(() => _night.House && _night.House.Contains(_me.transform.position), 5f);
+        yield return Wait(.6f);
+        float plain = _pc.GetUpTime;
+        int cash = _me.Cash;
+        yield return House(HouseSpot.Machine, Vector3.right);
+        var shop = FindAnyObjectByType<ShopView>();
+        Expect(shop && shop.Open && !shop.Clothes, "the machine");
+        shop.ShowUpgrades(false); shop.Pick(Perk.Pockets); shop.Act();
+        Expect(Purse.Perks[Perk.Pockets] == 0, "no caps, no upgrade");
+        _me.ServerCaps(63, CapsFor.Haul);
+        yield return Wait(.9f);
+        shop.Pick(Perk.Pockets);
+        Shot("upgrade_you"); yield return null;
+        shop.Act(); shop.Act();
+        yield return Wait(.6f);
+        Expect(Purse.Perks[Perk.Pockets] == 1 && Purse.Caps == 38 && _me.Cash == cash + PerkTable.PocketCash, $"deep pockets, one level for two clicks, ${cash} to ${_me.Cash}");
+        _me.ServerCaps(2000, CapsFor.Haul);
+        yield return Wait(.2f);
+        foreach (var p in new[] { Perk.Skin, Perk.Skin, Perk.Skin, Perk.Riser, Perk.Riser, Perk.Riser, Perk.FirstRound, Perk.Salts, Perk.Burp, Perk.Party })
+        {
+            shop.Pick(p); shop.Act();
+            yield return Wait(.5f);
+        }
+        Expect(_me.HealthMax == 145f && _me.Health == 145f, $"thick skin: {_me.Health}/{_me.HealthMax}");
+        Expect(_pc.GetUpTime < plain * .62f && _pc.GetUpTime > plain * .5f, $"quick riser: {_pc.GetUpTime:0.00} s, was {plain:0.00}");
+        Expect(_me.Has(BarGood.Salts), "salts in my pocket already");
+        shop.Pick(Perk.Skin);
+        Shot("upgrade_you_owned"); yield return null;
+
+        // The crew's money.
+        _night.SetFund(390);
+        shop.ShowUpgrades(true); shop.Pick(Perk.Kitty);
+        cash = _me.Cash;
+        yield return Wait(.2f);
+        shop.Act(); shop.Act();
+        yield return Wait(.6f);
+        Expect(_night.HouseLevel(Perk.Kitty) == 1 && _night.HouseNow.Fund == 190 && _me.Cash == cash + PerkTable.KittyCash, $"the kitty, once: ${_night.HouseNow.Fund} left");
+        shop.Pick(Perk.Keg); shop.Act();
+        yield return Wait(.5f);
+        Shot("upgrade_house"); yield return null;
+        // Stick or keys.
+        var from = shop.PickedPerk;
+        shop.Nav(new Vector2Int(0, 1));
+        Expect(shop.PickedPerk != from, "down goes one down");
+        shop.Nav(new Vector2Int(1, 0));
+        Expect(shop.PickedPerk == null && shop.Slot == WareSlot.Feet, "right turns the page");
+        yield return Press(); yield return Wait(.4f);
+        Expect(!shop.Open, "closed");
+        for (int i = 0; i < 3; i++) { yield return House(HouseSpot.Keg, new Vector3(-1f, 0f, .6f)); yield return Wait(.6f); }
+        Expect(_me.Pregames == 2, $"bigger keg: {_me.Pregames} on the house, not three");
+
+        // The wardrobe, and through to the special pieces.
+        yield return House(HouseSpot.Wardrobe, Vector3.back);
+        yield return Wait(1f);
+        Shot("upgrade_wardrobe"); yield return null;
+        FindAnyObjectByType<WardrobeView>().transform.Find("Wardrobe/Special").GetComponent<UnityEngine.UI.Button>().onClick.Invoke();
+        yield return Wait(.6f);
+        Expect(shop.Open && shop.Clothes, "special pieces");
+        foreach (var w in new[] { Ware.Cowboy, Ware.BeerHelmet, Ware.Monocle, Ware.Royal })
+        {
+            shop.Show(WareTable.Get(w).Slot); shop.Pick(w);
+            yield return Wait(.9f);
+            Shot("upgrade_wear_" + w.ToString().ToLowerInvariant()); yield return null;
+        }
+        shop.Show(WareSlot.Hat); shop.Pick(Ware.Cowboy); shop.Act();
+        yield return Press(); yield return Wait(.4f);
+        Expect(_me.Wears(Ware.Cowboy) && _me.Shown.Hat == Ware.Cowboy && _me.Shown.Colour == Ware.None, "bought the hat, only tried the rest");
+
+        // The full game keeps all of it.
+        int seed = _night.Night.Seed;
+        _night.SetCoreMode(false);
+        yield return Until(() => _night.Night.Seed != seed && _night.City.Seed == _night.Night.Seed && CityNavMesh.Ready, 25f);
+        yield return Wait(1f);
+        Expect(!CoreMode.On && _me.Wears(Ware.Cowboy) && _me.HealthMax == 145f && _me.Has(BarGood.Salts), "same hat, same skin, salts again in the full game");
+        Expect(_me.Cash == _night.StartingCash + _me.WalletBonus + PerkTable.PocketCash + PerkTable.KittyCash, $"starts on ${_me.Cash}");
+        _night.StartRun();
+        yield return Until(() => _night.CurrentPhase == NightPhase.Run, 3f);
+        int bar = 0;
+        for (int i = 0; i < _night.City.Bars.Count; i++) if (_night.Concept(i).Night is not (HouseNight.HappyHour or HouseNight.OnTheHouse)) { bar = i; break; }
+        var drink = _night.Concept(bar).Special;
+        int full = Drinks.Get(drink).Price;
+        Expect(_night.Price(drink, bar, _me.OwnerClientId) == Mathf.Max(1, full / 2), $"first round: ${_night.Price(drink, bar, _me.OwnerClientId)} instead of ${full}");
+        _pc.Teleport(_night.OrderPoint(bar).position + Vector3.up * 1.05f, Quaternion.identity); yield return Wait(.3f);
+        _night.RequestBuy(drink, bar, Mixer.Plain);
+        yield return Wait(1.6f);
+        Expect(_night.Price(drink, bar, _me.OwnerClientId) >= full, "the next one costs what it costs");
+        int caps = Purse.Caps;
+        _night.TestEarn(_me.OwnerClientId, 200);
+        _night.ServerPlayerReachedHome(_me.OwnerClientId);
+        yield return Wait(.8f);
+        Expect(Purse.Caps >= caps + 20, $"full game pays caps too: +{Purse.Caps - caps}");
+        Shot("upgrade_results"); yield return null;
     }
 }
 #endif

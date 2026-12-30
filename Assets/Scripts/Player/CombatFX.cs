@@ -251,6 +251,13 @@ public static class CombatFX
     public static void Spray(Vector3 at) => PlayNamed("Spray", 1.25f, 86, at, .8f, 1f, (t, n, low) => (n - low * 1.5f) * Mathf.Clamp01(t * 25f) * Mathf.Clamp01((1.25f - t) * 3f) * (.85f + .15f * Mathf.Sin(t * 90f)));
     public static void Slap(Vector3 at) => PlayNamed("Slap", .22f, 87, at, 1f, 1f, (t, n, low) => n * Mathf.Exp(-t * 60f) + Tone(170f - 260f * t, t) * Mathf.Exp(-t * 26f));
 
+    /// <summary>Better out than in. Deeper the drunker you are.</summary>
+    public static void Burp(Vector3 at, float drunk) => PlayNamed("Burp", .95f, 94, at, .9f, 1.12f - .3f * drunk, (t, n, low) =>
+    {
+        float hz = 118f - 46f * t + 9f * Mathf.Sin(t * 41f), flap = .55f + .45f * Mathf.Sin(2f * Mathf.PI * (24f - 8f * t) * t);
+        return (Buzz(hz, t) * .55f + Tone(hz * 2.1f, t) * .35f + Tone(hz * 4.3f, t) * .2f + low * .9f + n * .08f) * flap * Mathf.Clamp01(t * 22f) * Mathf.Clamp01((.95f - t) * 4f);
+    });
+
     static AudioClip _tune;
     /// <summary>The only song the stolen jukebox knows: eight bars of a pub piano, round and round.</summary>
     public static AudioClip Tune()

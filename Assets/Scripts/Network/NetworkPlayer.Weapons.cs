@@ -29,12 +29,11 @@ public partial class NetworkPlayer
     {
         if (IsServer) { LoadLocker("gear.host"); return; }
         const string key = "gear.profile";
-        if (!PlayerPrefs.HasKey(key))
+        if (!SaveFile.HasKey(key))
         {
-            PlayerPrefs.SetString(key,System.Guid.NewGuid().ToString("N"));
-            PlayerPrefs.Save();
+            SaveFile.SetString(key,System.Guid.NewGuid().ToString("N"));
         }
-        RegisterLockerRpc(new Unity.Collections.FixedString64Bytes(PlayerPrefs.GetString(key)));
+        RegisterLockerRpc(new Unity.Collections.FixedString64Bytes(SaveFile.GetString(key)));
     }
 
     [Rpc(SendTo.Server)]
@@ -51,7 +50,7 @@ public partial class NetworkPlayer
     void LoadLocker(string key)
     {
         lockerKey = key;
-        locker = JsonUtility.FromJson<Locker>(PlayerPrefs.GetString(key,"{}")) ?? new Locker();
+        locker = JsonUtility.FromJson<Locker>(SaveFile.GetString(key,"{}")) ?? new Locker();
         locker.pistols ??= new List<Ammo>();
         PublishLocker();
     }
@@ -60,8 +59,7 @@ public partial class NetworkPlayer
     {
         if (persist)
         {
-            PlayerPrefs.SetString(lockerKey,JsonUtility.ToJson(locker));
-            PlayerPrefs.Save();
+            SaveFile.SetString(lockerKey,JsonUtility.ToJson(locker));
         }
         int count = locker.pistols.Count;
         Ammo gun = count == 0 ? default : locker.pistols[count-1];

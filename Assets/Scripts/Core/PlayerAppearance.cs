@@ -68,7 +68,7 @@ public struct PlayerAppearance : INetworkSerializable, IEquatable<PlayerAppearan
     /// <summary>Keep legacy choices. Missing slots default to the original look.</summary>
     public static PlayerAppearance Load()
     {
-        string s = PlayerPrefs.GetString(PrefsKey, "");
+        string s = SaveFile.GetString(PrefsKey, "");
         var parts = s.Split(',');
         if (parts.Length != 12 && parts.Length != 13 && parts.Length != 15 && parts.Length != 18 && parts.Length != SlotCount) return new PlayerAppearance { valid = true };
         var a = new PlayerAppearance { valid = true };
@@ -80,8 +80,7 @@ public struct PlayerAppearance : INetworkSerializable, IEquatable<PlayerAppearan
     {
         var vals = new string[SlotCount];
         for (int i = 0; i < SlotCount; i++) vals[i] = Get((AppearanceSlot)i).ToString();
-        PlayerPrefs.SetString(PrefsKey, string.Join(",", vals));
-        PlayerPrefs.Save();
+        SaveFile.SetString(PrefsKey, string.Join(",", vals));
     }
 
     public void NetworkSerialize<T>(BufferSerializer<T> s) where T : IReaderWriter

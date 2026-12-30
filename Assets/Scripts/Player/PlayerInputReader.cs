@@ -56,6 +56,20 @@ public class PlayerInputReader : MonoBehaviour
     internal bool HoldJumpOverride { get; set; }
     public bool JumpHeld => HoldJumpOverride || IsHeld(_jump);
 
+    float _navNext;
+    Vector2Int _navWas;
+    /// <summary>Menus: one step per push of the stick, WASD or D-pad, repeating while held. x right, y down. Ask once a frame.</summary>
+    public Vector2Int MenuStep()
+    {
+        Vector2 v = Move;
+        if (Gamepad.current != null) v += Gamepad.current.dpad.ReadValue();
+        Vector2Int now = v.magnitude < .55f ? default : Mathf.Abs(v.x) > Mathf.Abs(v.y) ? new Vector2Int(v.x > 0f ? 1 : -1, 0) : new Vector2Int(0, v.y > 0f ? -1 : 1);
+        if (now == _navWas && (now == default || Time.unscaledTime < _navNext)) return default;
+        _navNext = Time.unscaledTime + (now == _navWas ? .13f : .38f);
+        _navWas = now;
+        return now;
+    }
+
     // ── Actions (wired up as combat / carry / interaction systems land) ──
     public bool? PunchOverride { get; set; }
     public bool? CoverOverride { get; set; }

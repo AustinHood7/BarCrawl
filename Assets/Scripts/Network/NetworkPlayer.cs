@@ -152,8 +152,7 @@ public partial class NetworkPlayer : NetworkBehaviour
 #if UNITY_EDITOR
         if (SkipProfileSave) return;
 #endif
-        PlayerPrefs.SetInt(RecipeKey(drink,mixer),1);
-        PlayerPrefs.Save();
+        SaveFile.SetInt(RecipeKey(drink,mixer),1);
     }
 #if UNITY_EDITOR
     internal bool SkipProfileSave;
@@ -172,8 +171,7 @@ public partial class NetworkPlayer : NetworkBehaviour
 #if UNITY_EDITOR
         if (SkipProfileSave) return;
 #endif
-        PlayerPrefs.SetInt(BankKey,LifetimeEarnings);
-        PlayerPrefs.Save();
+        SaveFile.SetInt(BankKey,LifetimeEarnings);
     }
 
     public int Cash
@@ -297,11 +295,12 @@ public partial class NetworkPlayer : NetworkBehaviour
             Local = this;
             Purse.Open();
             _outfit.Value = Purse.Worn;
+            _perks.Value = Purse.Perks;
             OpenLocker();
-            LifetimeEarnings = PlayerPrefs.GetInt(BankKey,0);
+            LifetimeEarnings = SaveFile.GetInt(BankKey,0);
             foreach (DrinkType drink in Enum.GetValues(typeof(DrinkType)))
                 foreach (Mixer mixer in new[]{Mixer.SparkDust,Mixer.Jellybeans})
-                    if (PlayerPrefs.HasKey(RecipeKey(drink,mixer))) _recipes.Add((drink,mixer));
+                    if (SaveFile.HasKey(RecipeKey(drink,mixer))) _recipes.Add((drink,mixer));
             if (_anim != null) _anim.ActionPlayed += OnLocalActionPlayed;
             _name.Value = new FixedString32Bytes(ConnectionMenu.PlayerName);
             _pc.BindCamera(null);
@@ -331,7 +330,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         _appearance.OnValueChanged -= OnAppearanceChanged;
         _pendingSpawn = null;
 #if UNITY_EDITOR
-        if (testLocker) PlayerPrefs.DeleteKey(lockerKey);
+        if (testLocker) SaveFile.SetString(lockerKey, "{}");
 #endif
         All.Remove(this);
         if (_anim != null) _anim.ActionPlayed -= OnLocalActionPlayed;
@@ -351,6 +350,8 @@ public partial class NetworkPlayer : NetworkBehaviour
         TickPlunger();
         TickKit();
         TickWares();
+        TickPerks();
+        TickBurp();
         TickEyes();
         if (FireInFlight) DrawFireball();
         if (IsOwner) OwnerUpdate();
@@ -452,6 +453,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         float strength = info.Strength;
         _drunk.SetSobriety(_drunk.Sobriety - strength);
         if (strength <= 0f) return; // water: no wobble
+        if (Level(Perk.Burp) > 0) _burpAt = Time.time + 1.1f;
         Vector2 dir = UnityEngine.Random.insideUnitCircle.normalized;
         _drunk.ApplyImpulse(new Vector3(dir.x, 0f, dir.y) * Mathf.Lerp(0.8f, 2f, Mathf.Clamp01(strength / 0.2f)));
     }

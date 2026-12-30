@@ -16,7 +16,8 @@ public class WakeCheck : MonoBehaviour
         var args = System.Environment.GetCommandLineArgs();
         bool host = System.Array.IndexOf(args, "-wakeHost") >= 0;
         if (!host && System.Array.IndexOf(args, "-wakeGuest") < 0) return;
-        NightManager.ThrowawayHouse = true;
+        bool keep = System.Array.IndexOf(args, "-saveName") >= 0;   // ShoppingCheck: a save of its own (never the player's)
+        NightManager.ThrowawayHouse = !keep;
         Application.runInBackground = true;
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = 30;
@@ -27,7 +28,7 @@ public class WakeCheck : MonoBehaviour
         check._host = host;
         check._role = host ? "host" : "guest";
         check._port = i >= 0 ? ushort.Parse(args[i + 1]) : (ushort)27660;
-        check.StartCoroutine(check.Body());
+        check.StartCoroutine(keep ? check.Shopping(System.Array.IndexOf(args, "-again") >= 0, System.Array.IndexOf(args, "-late") >= 0) : check.Body());
     }
 
     bool _host, _good = true;
@@ -45,6 +46,53 @@ public class WakeCheck : MonoBehaviour
     {
         float limit = Time.realtimeSinceStartup + seconds;
         while (!done() && Time.realtimeSinceStartup < limit) yield return null;
+    }
+
+    /// <summary>
+    /// -saveName NAME: buy, quit, start again (-again): everything is still owned and worn, on the machine that bought it, and the
+    /// other sees it. The host's house keeps its upgrade. -wakeGuest -late: joins about 25 s after the others and reads what's there.
+    /// </summary>
+    IEnumerator Shopping(bool again, bool late)
+    {
+        var line = FindAnyObjectByType<ConnectionMenu>();
+        if (late) _role = "late";
+        yield return Until(() => AtHome, 20f);
+        yield return new WaitForSecondsRealtime(1f);
+        var mine = new Outfit { Hat = _host ? Ware.TopHat : Ware.Viking, Colour = Ware.HotPink };
+        Expect(AtHome && Me.Shown.Equals(again ? mine : default) && Me.Level(Perk.Skin) == (again && !_host ? 1 : 0) && Purse.Caps == (again ? _host ? 440 : 400 : 0), $"woke up {(again ? "with everything from last time" : "with nothing")}: {Purse.Caps} caps, hat {Me.Shown.Hat}, skin {Me.Level(Perk.Skin)}");
+        if (_host) Expect(Night.HouseLevel(Perk.Kitty) == (again ? 1 : 0) && Night.HouseNow.Fund == (again ? 100 : 0), $"the house: kitty {Night.HouseLevel(Perk.Kitty)}, ${Night.HouseNow.Fund}");
+        if (_host) line.HostLan(_port); else { yield return new WaitForSecondsRealtime(3f); line.JoinLan("127.0.0.1", _port); }
+        yield return null;
+        yield return Until(() => !line.Busy && AtHome, 30f);
+        yield return Until(() => NetworkPlayer.All.Count >= 2, 40f);
+        yield return new WaitForSecondsRealtime(3f);
+        if (!again && !late)
+        {
+            Purse.Earn(500, CapsFor.Haul);
+            Purse.Buy(mine.Hat); Purse.Buy(Ware.HotPink);
+            if (!_host) { Expect(Purse.Buy(Perk.Skin, 0) && !Purse.Buy(Perk.Skin, 0), "a level, once, however often I click"); Purse.Earn(0, CapsFor.Haul); }
+            Me.PutOn(Purse.Worn); Me.Report(Purse.Perks);
+            if (_host)
+            {
+                Night.SetFund(300);
+                Me.Controller.Teleport(Night.House.At(HouseSpot.Machine) + Vector3.up * 1.05f, Quaternion.identity);
+                yield return new WaitForSecondsRealtime(1f);
+                Night.BuyForHouse(Perk.Kitty, 0); Night.BuyForHouse(Perk.Kitty, 0);
+                yield return new WaitForSecondsRealtime(.5f);
+                Expect(Night.HouseLevel(Perk.Kitty) == 1 && Night.HouseNow.Fund == 100, $"two clicks, one level: kitty {Night.HouseLevel(Perk.Kitty)}, ${Night.HouseNow.Fund}");
+            }
+        }
+        yield return new WaitForSecondsRealtime(4f);
+        var host = NetworkPlayer.All.Find(p => p.OwnerClientId == NetworkManager.ServerClientId);
+        var guest = NetworkPlayer.All.Find(p => p.OwnerClientId == 1);
+        string seen = "";
+        foreach (var p in NetworkPlayer.All) seen += $"#{p.OwnerClientId} hat {p.Shown.Hat} colour {p.Shown.Colour} skin {p.Level(Perk.Skin)} health {p.Health:0}/{p.HealthMax:0} ${p.Cash}; ";
+        bool gear = host && guest && host.GetComponent<GearView>() && guest.GetComponent<GearView>();
+        Expect(gear && host.Shown.Hat == Ware.TopHat && guest.Shown.Hat == Ware.Viking && guest.Level(Perk.Skin) == 1 && Mathf.Approximately(guest.Health, 115f) && Night.HouseLevel(Perk.Kitty) == 1, "what everybody has on here: " + seen);
+        Expect(Me.Cash == Night.StartingCash + Me.WalletBonus + PerkTable.KittyCash, $"the kitty is in my pocket, once: ${Me.Cash}");
+        if (!late) yield return new WaitForSecondsRealtime(_host ? 34f : 30f);   // the late one looks round
+        Debug.Log($"ShoppingCheck {_role} pass={_good}");
+        Application.Quit(_good ? 0 : 1);
     }
 
     static NightManager Night => NightManager.Instance;

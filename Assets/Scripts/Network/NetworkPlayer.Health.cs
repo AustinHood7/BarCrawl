@@ -71,12 +71,12 @@ public partial class NetworkPlayer
         {
             // The one knockout that doesn't count. The power is spent, the rest of the mix stays.
             ServerSetMix(Mix.Without(DrinkMove.ExtraLife));
-            _health.Value = WakeHealth;
+            _health.Value = HealthOnWaking;
             SecondWindRpc();
             return false;
         }
         bool salts = ServerUseGood(BarGood.Salts);
-        _wakeHealth = salts ? MaxHealth : WakeHealth;
+        _wakeHealth = salts ? HealthMax : HealthOnWaking;
         bool friend = FriendNear(), cold = ++_knockouts > 1 && friend && !salts;
         float down = salts ? 2.2f : cold ? ColdSeconds : friend ? CrewKnockoutSeconds : KnockoutSeconds;
         // A goose that lives with you has opinions about you lying in the street.
@@ -110,13 +110,14 @@ public partial class NetworkPlayer
 
     internal void ServerHeal(float amount)
     {
-        if (IsServer && !_knockedOut.Value) _health.Value = Mathf.Min(MaxHealth, _health.Value + amount);
+        if (IsServer && !_knockedOut.Value) _health.Value = Mathf.Min(HealthMax, _health.Value + amount);
     }
 
     public void ServerResetHealth()
     {
         if (!IsServer) return;
-        _health.Value = MaxHealth;
+        _health.Value = HealthMax;
+        _fullWas = HealthMax;
         _grit.Value = 0f;
         _knockedOut.Value = false;
         _knockouts = 0;

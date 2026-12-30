@@ -12,7 +12,7 @@ using UnityEngine;
 public class WardrobeView : MonoBehaviour
 {
     public event Action<AppearanceSlot, int> Step;   // slot, -1 / +1
-    public event Action RandomClicked, DoneClicked;
+    public event Action RandomClicked, DoneClicked, SpecialClicked;
 
     static readonly string[] SlotNames = { "Body", "Skin", "Hair", "Hair colour", "Top", "Top colour", "Bottom", "Bottom colour", "Shoes", "Hat", "Glasses", "Extra", "Eyes", "Shirt", "Face", "Facial hair", "Stubble", "Marks", "Hat colour" };
 
@@ -31,6 +31,9 @@ public class WardrobeView : MonoBehaviour
     static bool IsColourSlot(AppearanceSlot s) => s is AppearanceSlot.Skin or AppearanceSlot.HairColor or AppearanceSlot.TopColor or AppearanceSlot.BottomColor or AppearanceSlot.Shoes;
     string _layoutKey;
     bool _open, _hintOn;
+    readonly List<(AppearanceSlot slot, UnityEngine.UI.Image back)> _order = new();
+    UIKit.ButtonRefs _special;
+    int _row = -1;
     public bool CloseUp { get; private set; }
 
     public static WardrobeView Create()
@@ -45,17 +48,19 @@ public class WardrobeView : MonoBehaviour
 
     void Build(Transform root)
     {
-        _panel = UIKit.Panel(root, "Wardrobe", UIKit.Cyan).At(UIKit.Right, new Vector2(-70f, 0f), new Vector2(540f, 760f));
+        _panel = UIKit.Panel(root, "Wardrobe", UIKit.Cyan).At(UIKit.Right, new Vector2(-70f, 0f), new Vector2(540f, 820f));
         _panelGroup = _panel.gameObject.AddComponent<CanvasGroup>();
         UIKit.Label(_panel, "Title", "WARDROBE", UIKit.Face.Display, 58f, UIKit.Text, TextAlignmentOptions.Center)
             .rectTransform.At(UIKit.Top, new Vector2(0f, -20f), new Vector2(480f, 64f));
         UIKit.Label(_panel, "Sub", "Pick your look for tonight", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Center)
             .rectTransform.At(UIKit.Top, new Vector2(0f, -80f), new Vector2(480f, 30f));
         _rows = UIKit.Node("Rows", _panel);
-        _rows.Fill(24f, 121f, 24f, 110f);
+        _rows.Fill(24f, 121f, 24f, 170f);
         var zoom = UIKit.MakeButton(_panel, "Portrait", "FACE  /  FULL OUTFIT", UIKit.ButtonStyle.Ghost,
             () => CloseUp = !CloseUp, 25f);
         zoom.root.At(UIKit.Bottom,new Vector2(0,102),new Vector2(472,46));
+        _special = UIKit.MakeButton(_panel, "Special", "SPECIAL PIECES   ·   R / X", UIKit.ButtonStyle.Secondary, () => SpecialClicked?.Invoke(), 27f);
+        _special.root.At(UIKit.Bottom, new Vector2(0f, 158f), new Vector2(472f, 50f));
         _empty = UIKit.Label(_panel, "Empty", "This character can't change clothes yet.", UIKit.Face.Body, 24f, UIKit.Muted, TextAlignmentOptions.Center);
         _empty.rectTransform.At(UIKit.Center, Vector2.zero, new Vector2(480f, 60f));
         _empty.textWrappingMode = TextWrappingModes.Normal;
@@ -81,7 +86,24 @@ public class WardrobeView : MonoBehaviour
         _open = open;
         _panelGroup.alpha = open ? 1f : 0f;
         _panelGroup.interactable = _panelGroup.blocksRaycasts = open;
+        _row = -1;
+        Mark();
     }
+
+    /// <summary>Special pieces are for sale (only at home).</summary>
+    public void SetSpecial(bool on) { if (_special.root.gameObject.activeSelf != on) _special.root.gameObject.SetActive(on); }
+
+    /// <summary>Stick or keys: up and down picks the row, left and right changes it.</summary>
+    public void Nav(Vector2Int step)
+    {
+        if (step == default || _order.Count == 0) return;
+        if (_row < 0) _row = 0;
+        else if (step.y != 0) _row = (_row + step.y + _order.Count) % _order.Count;
+        if (step.x != 0) Step?.Invoke(_order[_row].slot, step.x);
+        Mark();
+    }
+
+    void Mark() { for (int i = 0; i < _order.Count; i++) if (_order[i].back) _order[i].back.enabled = i == _row; }
 
     public void SetHint(bool on, bool instant = false)
     {
@@ -115,6 +137,8 @@ public class WardrobeView : MonoBehaviour
         foreach (Transform c in _rows) Destroy(c.gameObject);
         _values.Clear();
         _swatches.Clear();
+        _order.Clear();
+        _row = -1;
         if (target == null) return;
         float y = 0f;
         int visible = 0;
@@ -127,6 +151,10 @@ public class WardrobeView : MonoBehaviour
             int i = (int)slot;
             if (target.OptionCount(slot) <= 0) continue;
             var row = UIKit.Node(slot.ToString(), _rows).At(UIKit.TopLeft, new Vector2(0f, -y), new Vector2(492f, rowH - 1f));
+            var back = UIKit.Img(row, "Marked", UIKit.Rounded(8), UIKit.A(UIKit.Cyan, .16f));
+            back.rectTransform.Fill(-8f, 0f, -8f, 0f);
+            back.enabled = false;
+            _order.Add((slot, back));
             string title = target is PaintedOutfit ? slot switch
             {
                 AppearanceSlot.Accessory => "NECKWEAR",

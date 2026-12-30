@@ -193,6 +193,7 @@ public class DrunkPhysics : MonoBehaviour
     }
     public bool Wears(BarGood good) => _player && _player.IsSpawned && _player.Has(good);
     public bool Wears(Ware ware) => _player && _player.Wears(ware);
+    public int Level(Perk perk) => _player ? _player.Level(perk) : 0;
     public float Level(Trait trait) => Mix[trait] * (.1f + .15f * Drunk);
     public bool Combo(Trait a, Trait b) => Drunk >= DrinkMix.Threshold && Mix.Pair(a,b);
     public bool Liability => Drunk >= DrinkMix.Threshold && Mix.Liability;

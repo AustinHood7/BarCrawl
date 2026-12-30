@@ -196,7 +196,7 @@ public partial class NetworkPlayer
         Vector3 pull = Vector3.ProjectOnPlane(limb - TowHand(limb), Vector3.up);
         float taut = Mathf.Clamp01(pull.magnitude / 1.2f);
         // Snagged on something, you hardly get anywhere until it comes loose.
-        _pc.Burden = Mathf.Lerp(_haul.Value.Leash ? LeashSpeed : victim.Haulers() > 1 ? DragSpeedTwo : DragSpeed, 0.12f, Mathf.InverseLerp(0.3f, 1f, taut));
+        _pc.Burden = Mathf.Lerp(_haul.Value.Leash ? LeashSpeed : Mathf.Min(LeashSpeed, (victim.Haulers() > 1 ? DragSpeedTwo : DragSpeed) + PerkTable.BackSpeed * Level(Perk.Back)), 0.12f, Mathf.InverseLerp(0.3f, 1f, taut));
         Vector3 back = Vector3.ProjectOnPlane(limb - transform.position, Vector3.up).normalized;
         _drunk.ApplyImpulse(back * ((0.25f + taut) * (0.5f + 1.6f * _drunk.Impaired) * Time.fixedDeltaTime), false);
     }

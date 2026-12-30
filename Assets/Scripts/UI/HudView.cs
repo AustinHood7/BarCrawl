@@ -826,7 +826,7 @@ public class HudView : MonoBehaviour
         _rStatus.label.color = Color.Lerp(c, Color.white, 0.25f);
         _rStatus.fill.color = UIKit.A(c, 0.16f);
         _rStatus.root.Find("Border").GetComponent<Image>().color = UIKit.A(c, 0.6f);
-        _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   Lifetime ${d.lifetime}   ·   Next wallet +${d.bonus}";
+        _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   Lifetime ${d.lifetime}   ·   Next wallet +${d.bonus}   ·   <color=#FFC55C><b>+{d.capsTonight} caps</b>, you have {d.caps}</color>";
         if (d.core) _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   <color=#FFC55C><b>+{d.capsTonight} caps</b>{(d.capsWhy == "" ? "" : $" ({d.capsWhy})")}, you have {d.caps}</color>";
         var saved = NetworkPlayer.Local ? NetworkPlayer.Local.Stash.Saved : WeaponKind.None;
         if (d.banked && saved != WeaponKind.None) _rHome.text += $"   ·   {saved} saved";

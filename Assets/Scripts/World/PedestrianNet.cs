@@ -459,6 +459,7 @@ public class PedestrianNet : MonoBehaviour
         {
             if (body.Combat != null) Unnerve(body, sender);
             NightManager.Instance?.ServerRivalDown(body);
+            if (culprit != null) culprit.ServerFloored(at);
             Bystanders(at, knockdownRadius, sender, id);
         }
     }
@@ -762,6 +763,7 @@ public class PedestrianNet : MonoBehaviour
     internal void Steal(PedestrianBody thief, NetworkPlayer player)
     {
         int cash = Mathf.Min(player.Cash, player.Wears(Ware.FannyPack) ? player.Cash : Mathf.Clamp(Mathf.RoundToInt(player.Cash * 0.4f), 5, 40)), bar = 0;
+        if (player.Level(Perk.Sock) > 0) cash = Mathf.RoundToInt(cash * PerkTable.SockShare);
         int haul = NightManager.Instance != null ? NightManager.Instance.ServerTakeHaul(player.OwnerClientId, out bar) : 0;
         int amount = cash + haul;
         if (amount <= 0)

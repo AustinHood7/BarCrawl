@@ -55,7 +55,7 @@ public partial class NightManager
     }
 
 #if UNITY_EDITOR || BARCRAWL_SPAWN_CHECK
-    internal void SetFund(int dollars) { var h = _house.Value; h.Fund = dollars; SetHouse(h, false); }
+    internal void SetFund(int dollars) { var h = _house.Value; h.Fund = dollars; SetHouse(h, true); }
     internal void TestEarn(ulong client, int dollars) => _drinks.Add(new DrinkRecord { Client = client, Bar = 900 + _drinks.Count, Reward = dollars });
 #endif
 

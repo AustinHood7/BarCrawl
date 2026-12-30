@@ -29,6 +29,8 @@ public partial class NightManager
         var night = Concept(venue).Night;
         if (night == HouseNight.HappyHour) return Mathf.Max(1, price / 2);
         if (night == HouseNight.OnTheHouse && info.Alcoholic && !HasDrunkAt(venue, client)) return Price(info, additive) - info.Price;
+        int round = info.Alcoholic && venue != MeetingVenue && NetworkPlayer.Of(client) is { } who ? who.Level(Perk.FirstRound) : 0;
+        if (round > 0 && DrinksFor(client) == 0) return round > 1 ? Price(info, additive) - info.Price : Mathf.Max(1, price / 2);
         return price;
     }
 
