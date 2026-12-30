@@ -67,3 +67,4 @@ Thumbs.db
 # Unity crash recovery scenes
 /Assets/_Recovery/
 /Assets/_Recovery.meta
+__pycache__/

@@ -9,13 +9,13 @@ using UnityEngine.Rendering;
 /// <summary>
 /// BarCrawl → UI → Preview UI: generates a city in edit mode (not saved into the scene), puts the
 /// camera at the taxi drop-off, and renders the real HUD / menu (HudView, MenuView) over it with sample
-/// data into Logs/ui_&lt;state&gt;.png at 1920×1080: menu, briefing, run, drinks menu, last call, results.
+/// data into Logs/ui_&lt;state&gt;.png at 1920×1080: title, menu, briefing, house, run, drinks menu, last call, results.
 /// Runs once automatically per Version.
 /// </summary>
 [InitializeOnLoad]
 public static class UIPreview
 {
-    const string Version = "1";
+    const string Version = "2";
     const string Stamp = "Library/UIPreview.version";
     const int W = 1920, H = 1080;
 
@@ -74,6 +74,13 @@ public static class UIPreview
             Color c0 = gen.Bars.Count > 0 ? gen.Bars[0].NeonColor : UIKit.Pink;
             Color c1 = gen.Bars.Count > 1 ? gen.Bars[1].NeonColor : UIKit.Cyan;
 
+            // ── Title ──
+            var title = TitleView.Create(cam);
+            temp.Add(title.gameObject);
+            title.SetReady(true);
+            Shot(cam, rt, "ui_title", log);
+            title.gameObject.SetActive(false);
+
             // ── Connection menu ──
             var menu = MenuView.Create(cam);
             temp.Add(menu.gameObject);
@@ -103,6 +110,12 @@ public static class UIPreview
             hud.SetPrompt(null, Color.white);
             hud.Snap();
             Shot(cam, rt, "ui_briefing", log);
+
+            // ── At home ──
+            hud.SetHouse(true, "NIGHT 3   ·   BROOKLYN   ·   CREW MONEY $640", "Next: steal the goose", "TAB frees the mouse");
+            hud.Snap();
+            Shot(cam, rt, "ui_house", log);
+            hud.SetHouse(false, "", "", "");
 
             // ── Run ──
             hud.SetMode(HudMode.Run);

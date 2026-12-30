@@ -10,7 +10,8 @@ using UnityEngine;
 /// <summary>
 /// The way into and between sessions. Lives on the NetworkManager object; the look is MenuView (uGUI).
 ///
-///   • The game starts at home: a solo session in your own house, no menu first.
+///   • The game starts at home: a solo session in your own house, no menu first. The title picture (TitleView) covers the
+///     loading and leaves by itself.
 ///   • From the phone by the front door you open your house to friends or go to theirs. Either way the session restarts
 ///     behind a short fade. If joining fails, or the host is gone, you're back in your own house with what you had.
 ///   • The menu only fills the screen when there is no session at all.
@@ -69,7 +70,25 @@ public class ConnectionMenu : MonoBehaviour
         SessionCode = null;
         if (PlayTest.Running) return;
         SaveName();
-        StartSolo();
+        if (Application.isBatchMode) StartSolo();
+        else WithTitle();
+    }
+
+    // The picture has to be on screen before the city gets built, or loading is a black window.
+    async void WithTitle()
+    {
+        _busy = true;
+        var title = TitleView.Create();
+        try
+        {
+            for (int i = 0; i < 2; i++) await Awaitable.NextFrameAsync(destroyCancellationToken);
+            try { StartSolo(); } finally { _busy = false; }
+            for (float until = Time.realtimeSinceStartup + 20f; _nm.IsListening && !Placed && Time.realtimeSinceStartup < until;)
+                await Awaitable.NextFrameAsync(destroyCancellationToken);
+            if (title) title.SetReady(true);
+            if (title && !Placed) title.Leave();   // whatever went wrong is behind it
+        }
+        catch (OperationCanceledException) { }   // the game is closing
     }
 
     void OnDestroy()

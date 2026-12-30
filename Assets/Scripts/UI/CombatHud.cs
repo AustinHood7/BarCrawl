@@ -168,7 +168,7 @@ public class CombatHud : MonoBehaviour
         }
 
         // You.
-        _self = UIKit.Panel(_root, "Health", UIKit.Pink, 0.14f, 18).At(UIKit.BottomLeft, new Vector2(296f, 28f), new Vector2(330f, 62f));
+        _self = UIKit.Panel(_root, "Health", UIKit.Pink, 0.14f).At(UIKit.BottomLeft, new Vector2(296f, 28f), new Vector2(330f, 62f));
         UIKit.Label(_self, "Label", "HP", UIKit.Face.Display, 28f, UIKit.Muted).rectTransform.At(UIKit.Left, new Vector2(18f, 0f), new Vector2(40f, 40f));
         _hp = new Bar(_self, "Bar", UIKit.Good, UIKit.Left, new Vector2(58f, 0f), new Vector2(196f, 22f));
         _hpText = UIKit.Label(_self, "Value", "100", UIKit.Face.Display, 34f, UIKit.Text, TextAlignmentOptions.Right);
@@ -204,7 +204,7 @@ public class CombatHud : MonoBehaviour
         _callout.rectTransform.At(UIKit.Center, new Vector2(0f, -168f), new Vector2(700f, 60f));
         _calloutGroup = _callout.gameObject.AddComponent<CanvasGroup>();
 
-        _hint = UIKit.Panel(_root, "Controls", UIKit.Amber, 0.16f, 18, UIKit.InkSolid).At(UIKit.Bottom, new Vector2(0f, 122f), new Vector2(860f, 46f));
+        _hint = UIKit.Panel(_root, "Controls", UIKit.Amber, 0.16f).At(UIKit.Bottom, new Vector2(0f, 122f), new Vector2(860f, 46f));
         _hintGroup = _hint.gameObject.AddComponent<CanvasGroup>();
         _hintText = UIKit.Label(_hint, "Text", "", UIKit.Face.Bold, 23f, UIKit.Text, TextAlignmentOptions.Center);
         _hintText.rectTransform.Fill();
@@ -564,7 +564,7 @@ public class CombatHud : MonoBehaviour
                 : by != null ? $"{NameOf(by.OwnerClientId)} is dragging you"
                 : _me.OutCold ? $"back up in {left}, unless a friend drags you home"
                 : $"back up in {left}{(_me.KnockoutLength > NetworkPlayer.KnockoutSeconds ? ", sooner if a friend helps" : "")}";
-            _koText.text = $"{(_me.OutCold ? "OUT COLD" : "KNOCKED OUT")}\n<size=44><color=#BDB2D6>{what}</color></size>" +
+            _koText.text = $"{(_me.OutCold ? "OUT COLD" : "KNOCKED OUT")}\n<size=44><color=#D4BA99>{what}</color></size>" +
                 (_pocketNote.Length > 0 ? $"\n<size=40><color=#FFC247>{_pocketNote}</color></size>" : "");
         }
     }

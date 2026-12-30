@@ -12,6 +12,6 @@ public class UIFieldFocus : MonoBehaviour
     void Update()
     {
         if (field == null || border == null) return;
-        border.color = field.isFocused ? UIKit.A(UIKit.Pink, 0.9f) : new Color(1f, 1f, 1f, 0.16f);
+        border.color = field.isFocused ? UIKit.A(UIKit.Amber, 0.9f) : UIKit.A(UIKit.Muted, 0.3f);
     }
 }

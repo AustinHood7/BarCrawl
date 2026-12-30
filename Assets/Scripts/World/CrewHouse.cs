@@ -155,7 +155,7 @@ public sealed class CrewHouse : MonoBehaviour
     }
 
     /// <summary>Flat text on a surface. <paramref name="parent"/>'s +x is the reader's right, its +z points into the wall.</summary>
-    TextMeshPro Text(Transform parent, Vector3 at, Vector2 size, float height, Color color, TextAlignmentOptions align, UIKit.Face face = UIKit.Face.Display)
+    TextMeshPro Text(Transform parent, Vector3 at, Vector2 size, float height, Color color, TextAlignmentOptions align, UIKit.Face face = UIKit.Face.Sign)
     {
         var t = new GameObject("Text").AddComponent<TextMeshPro>();
         t.transform.SetParent(parent, false);
@@ -307,7 +307,7 @@ public sealed class CrewHouse : MonoBehaviour
         Put("Interior/Int_HMapBoard", -W + .06f, 1.98f, -.9f, 90f, false);
         _map = Facing(-W + .14f, 1.98f, -.9f, 90f);
         _title = Text(_map, new Vector3(-.80f, .66f, 0f), new Vector2(1.55f, .36f), .22f, UIKit.Text, TextAlignmentOptions.TopLeft);
-        _bars = Text(_map, new Vector3(-.80f, -.21f, 0f), new Vector2(1.55f, 1.26f), .078f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.Face.Body);
+        _bars = Text(_map, new Vector3(-.80f, -.21f, 0f), new Vector2(1.55f, 1.26f), .078f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.Face.SignBody);
         _bars.enableAutoSizing = true; _bars.fontSizeMin = .4f; _bars.fontSizeMax = .8f;
         _spots.Add((HouseSpot.Map, new Vector3(-W + 1.3f, 0f, .1f)));
 
@@ -512,12 +512,12 @@ public sealed class CrewHouse : MonoBehaviour
             Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.30f, .20f, .13f)));
             Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.17f, .13f, .26f) : new Color(.09f, .08f, .13f)));
             Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.72f, .68f, .80f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
-            if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.Body).text = theme.tagline; continue; }
+            if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.SignBody).text = theme.tagline; continue; }
             Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);
-            Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.80f, .76f, .88f), TextAlignmentOptions.Left, UIKit.Face.Body).text = Twists.Does(offer.Twist);
+            Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.80f, .76f, .88f), TextAlignmentOptions.Left, UIKit.Face.SignBody).text = Twists.Does(offer.Twist);
             var trophy = NightManager.TrophyOf(theme);
             bool have = h.Has(trophy);
-            Text(card, new Vector3(-.02f, .018f, -.004f), new Vector2(.92f, .05f), .036f, have ? UIKit.Good : new Color(1f, .48f, .36f), TextAlignmentOptions.Left, UIKit.Face.Body).text =
+            Text(card, new Vector3(-.02f, .018f, -.004f), new Vector2(.92f, .05f), .036f, have ? UIKit.Good : new Color(1f, .48f, .36f), TextAlignmentOptions.Left, UIKit.Face.SignBody).text =
                 have ? $"You have the {NightManager.TrophyName(trophy)}" : $"Steal the {NightManager.TrophyName(trophy)}: {NightManager.TrophyGives(trophy)}";
             var finds = LootTable.Of(theme);
             for (int k = 0; k < finds.Length; k++)
@@ -572,7 +572,7 @@ public sealed class CrewHouse : MonoBehaviour
             _prints.Add(m);
             Print(card, new Vector3(0f, .03f * w, -.002f), new Vector2(w * .92f, w * .69f), m);
             Print(card, new Vector3(0f, w * .41f, -.004f), new Vector2(.035f, .035f), Slot("magnet" + i % 3, i % 3 == 0 ? new Color(.85f, .2f, .2f) : i % 3 == 1 ? new Color(.95f, .75f, .2f) : new Color(.2f, .6f, .8f), .5f));
-            if (i == 0) Text(card, new Vector3(0f, -w * .385f, -.004f), new Vector2(w * .95f, .08f), .026f, new Color(.16f, .13f, .20f), TextAlignmentOptions.Center, UIKit.Face.Body).text = $"<noparse>{photo.Info.Caption}</noparse>";
+            if (i == 0) Text(card, new Vector3(0f, -w * .385f, -.004f), new Vector2(w * .95f, .08f), .026f, new Color(.16f, .13f, .20f), TextAlignmentOptions.Center, UIKit.Face.SignBody).text = $"<noparse>{photo.Info.Caption}</noparse>";
         }
     }
 

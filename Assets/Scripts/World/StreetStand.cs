@@ -51,7 +51,7 @@ internal sealed class StreetStand
         label.transform.SetParent(sign,false);
         label.transform.localPosition=new Vector3(0,0,-.06f);
         label.rectTransform.sizeDelta=new Vector2(2.04f,.45f);
-        label.font=UIKit.Font(UIKit.Face.Display);
+        label.font=UIKit.Font(UIKit.Face.Sign);
         label.fontSize=3.6f;
         label.alignment=TextAlignmentOptions.Center;
         label.color=stop.Tint;

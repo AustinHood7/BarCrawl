@@ -46,11 +46,8 @@ def poster():      # a gig poster on kraft paper with torn edges, taped up
     slab(458, 458, .002, paint('ink', '#5b1d1a', .3), .02, .001, .064, jag=.004); slab(450, 450, .002, paint('paper2', '#ecd6a4', .13, .4, .95), .02, .001, .068, jag=.004)
     t = plain('tape', '#d9c27c', .5, alpha=.82)
     for x, y, a in ((-206, 222, 38), (206, 222, -38)): o = slab(112, 34, .006, t, .01, .002, .09, x, y, .012, 7); o.rotation_euler = (math.pi / 2, math.radians(-a), 0)
-def receipt():     # the bar tab: a strip of till paper, zigzag at the bottom
-    pass
 def plank(c, lip, seed):
     stage(320, 128); slab(312, 118, .22, paint('lip', lip, .5), .14, .05, 0, jag=.008, seed=seed); slab(298, 104, .2, paint('face', c, .38, .7), .11, .035, .08, jag=.006, seed=seed + 1)
-    for x in (-134, 134): nail(x, 0, .21, '#d8b266')
 def button(): plank('#c2352a', '#e0a13c', 3)
 def button2(): plank('#23685e', '#123832', 5)
 def button3(): plank('#3a2a36', '#20161f', 7)
@@ -66,4 +63,7 @@ def ticket():      # small labels, toasts
 def strip():       # a neutral board to tint
     stage(320, 128); slab(312, 118, .2, paint('n', '#e8e4de', .35, .7), .12, .05, 0, jag=.008, seed=11)
 ALL = dict(Board=board, Chalk=chalk, Poster=poster, Button=button, Button2=button2, Button3=button3, Key=key, Coaster=coaster, Ticket=ticket, Strip=strip)
-for n in sys.argv[1:] or ALL: ALL[n](); render(KIT / (n + '.png'))
+for n in sys.argv[1:] or ALL:
+    ALL[n](); render(KIT / (n + '.png'))
+    if n == 'Poster':       # paper is the brightest thing on screen; flat light leaves it grey
+        from PIL import Image; import numpy as np; f = KIT / 'Poster.png'; a = np.asarray(Image.open(f)).astype(float); a[..., :3] = np.clip(a[..., :3] * (1.16, 1.14, 1.08), 0, 255); Image.fromarray(a.astype('uint8')).save(f)

@@ -56,6 +56,20 @@ public class PlayerInputReader : MonoBehaviour
     internal bool HoldJumpOverride { get; set; }
     public bool JumpHeld => HoldJumpOverride || IsHeld(_jump);
 
+    /// <summary>Any key, mouse button or gamepad button went down this frame. For the title picture, which is up before there is a player.</summary>
+    public static bool AnythingPressed
+    {
+        get
+        {
+            if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame) return true;
+            if (Mouse.current != null && (Mouse.current.leftButton.wasPressedThisFrame || Mouse.current.rightButton.wasPressedThisFrame)) return true;
+            if (Gamepad.current == null) return false;
+            foreach (var c in Gamepad.current.allControls)
+                if (c is UnityEngine.InputSystem.Controls.ButtonControl b && !b.synthetic && b.wasPressedThisFrame) return true;
+            return false;
+        }
+    }
+
     float _navNext;
     Vector2Int _navWas;
     /// <summary>Menus: one step per push of the stick, WASD or D-pad, repeating while held. x right, y down. Ask once a frame.</summary>

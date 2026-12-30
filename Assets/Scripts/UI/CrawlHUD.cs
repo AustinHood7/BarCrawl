@@ -726,7 +726,7 @@ public class CrawlHUD : MonoBehaviour
                 for (int i = 0; i < bar.Goods.Length; i++)
                 {
                     var good = BarGoods.Get(bar.Goods[i]);
-                    _menuRows.Add(new HudView.MenuRow { icon = "Cash", name = good.Name, blurb = good.Effect, price = good.Price, reason = _night.WhyNot(_menuVenue, i, local) });
+                    _menuRows.Add(new HudView.MenuRow { icon = bar.Goods[i].ToString(), name = good.Name, blurb = good.Effect, price = good.Price, reason = _night.WhyNot(_menuVenue, i, local) });
                 }
                 kicker = bar.Night == HouseNight.None ? bar.KindName : $"{bar.NightName}: {bar.NightRule.ToUpperInvariant()}";
             }

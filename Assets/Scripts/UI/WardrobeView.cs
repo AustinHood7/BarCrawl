@@ -73,7 +73,7 @@ public class WardrobeView : MonoBehaviour
         _hint = UIKit.Node("Hint", root).At(UIKit.BottomRight, new Vector2(-150f, 40f), new Vector2(260f, 44f));
         _hintGroup = _hint.gameObject.AddComponent<CanvasGroup>();
         _hintGroup.blocksRaycasts = false;
-        UIKit.KeyCap(_hint, "C", 40f, UIKit.Cyan).At(UIKit.Left, new Vector2(6f, 0f), new Vector2(40f, 40f));
+        UIKit.KeyCap(_hint, "C", 40f).At(UIKit.Left, new Vector2(6f, 0f), new Vector2(40f, 40f));
         UIKit.Label(_hint, "Text", "WARDROBE", UIKit.Face.Display, 30f, UIKit.Text).rectTransform.At(UIKit.Left, new Vector2(58f, 0f), new Vector2(180f, 40f));
 
         SetOpen(false, true);
