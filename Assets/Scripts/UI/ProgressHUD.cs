@@ -34,15 +34,15 @@ public sealed class ProgressHUD : MonoBehaviour
         DontDestroyOnLoad(_canvas.gameObject);
         var root = _canvas.transform;
 
-        _goal = UIKit.Panel(root, "Goal", UIKit.Amber, .14f, 16).At(UIKit.TopLeft, new Vector2(30f, -398f), new Vector2(380f, 84f));
+        _goal = UIKit.Panel(root, "Goal", UIKit.Amber).At(UIKit.TopLeft, new Vector2(30f, -398f), new Vector2(380f, 84f));
         _goalHead = Line(_goal, "Head", 20f, UIKit.Amber, UIKit.Face.Display, new Vector2(18f, -8f), new Vector2(344f, 24f));
         _goalText = Line(_goal, "What", 20f, UIKit.Text, UIKit.Face.Bold, new Vector2(18f, -31f), new Vector2(344f, 48f));
 
-        _first = UIKit.Panel(root, "First", UIKit.Good, .2f, 16).At(UIKit.Top, new Vector2(0f, -168f), new Vector2(900f, 58f));
+        _first = UIKit.Panel(root, "First", UIKit.Good).At(UIKit.Top, new Vector2(0f, -168f), new Vector2(900f, 58f));
         _firstText = UIKit.Label(_first, "Text", "", UIKit.Face.Display, 28f, UIKit.Good, TextAlignmentOptions.Center);
         _firstText.rectTransform.Fill(12f, 4f, 12f, 4f);
 
-        _case = UIKit.Panel(root, "Case", UIKit.Amber, .2f, 18, UIKit.InkSolid).At(UIKit.Right, new Vector2(-24f, 40f), new Vector2(500f, 560f));
+        _case = UIKit.Panel(root, "Case", UIKit.Amber).At(UIKit.Right, new Vector2(-24f, 40f), new Vector2(500f, 560f));
         _caseHead = Line(_case, "Head", 30f, UIKit.Amber, UIKit.Face.Display, new Vector2(28f, -20f), new Vector2(444f, 38f));
         _caseCount = Line(_case, "Count", 44f, UIKit.Text, UIKit.Face.Display, new Vector2(28f, -58f), new Vector2(444f, 54f));
         for (int i = 0; i < _pins.Length; i++)

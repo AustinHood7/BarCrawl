@@ -515,11 +515,11 @@ public sealed partial class CrewHouse : MonoBehaviour
             card.SetParent(_cards[i], false);
             card.localRotation = Quaternion.Euler(0f, 0f, on ? 0f : i % 2 == 0 ? -1.2f : 1.4f);
             _dealt.Add(card.gameObject);
+            if (_night.Core && offer.Kind != NightKind.None) { FillCard(card, offer, theme, on); continue; }
             Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.30f, .20f, .13f)));
             Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.17f, .13f, .26f) : new Color(.09f, .08f, .13f)));
             Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.72f, .68f, .80f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
             if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.Body).text = theme.tagline; continue; }
-            if (offer.Kind != NightKind.None) { FillCard(card, offer, theme, on); continue; }
             Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);
             Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.80f, .76f, .88f), TextAlignmentOptions.Left, UIKit.Face.Body).text = Twists.Does(offer.Twist);
             var trophy = NightManager.TrophyOf(theme);

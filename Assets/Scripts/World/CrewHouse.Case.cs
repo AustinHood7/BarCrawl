@@ -10,7 +10,9 @@ using UnityEngine;
 public sealed partial class CrewHouse
 {
     // The lettering out in the room, in one place.
-    const UIKit.Face Letters = UIKit.Face.Display, Small = UIKit.Face.Body;
+    // By name: signs have a face of their own in the redesigned UI, and this has to read the same before and after it.
+    static readonly UIKit.Face Letters = System.Enum.TryParse("Sign", out UIKit.Face sign) ? sign : UIKit.Face.Display;
+    static readonly UIKit.Face Small = System.Enum.TryParse("SignBody", out UIKit.Face small) ? small : UIKit.Face.Body;
     const float CaseX = -2.72f, CaseZ = .42f, PlateZ = 2.46f;
     Transform _plate, _case;
     readonly List<Object> _drawn = new();
@@ -70,6 +72,9 @@ public sealed partial class CrewHouse
         var c = _night.CaseNow;
         int clues = c.Of(offer.Theme);
         Color quiet = new(.80f, .76f, .88f);
+        Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.30f, .20f, .13f)));
+        Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.17f, .13f, .26f) : new Color(.09f, .08f, .13f)));
+        Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.72f, .68f, .80f), TextAlignmentOptions.Left, Letters).text = theme.displayName.ToUpperInvariant();
         Text(card, new Vector3(.26f, .225f, -.004f), new Vector2(.40f, .10f), .055f, clues >= NightPlan.CaseSize ? UIKit.Good : quiet, TextAlignmentOptions.Right, Letters).text = clues >= NightPlan.CaseSize ? "CASE FULL" : $"CASE {clues}/{NightPlan.CaseSize}";
         Text(card, new Vector3(-.10f, .135f, -.004f), new Vector2(.76f, .09f), .086f, NightPlan.Tint(offer.Kind), TextAlignmentOptions.Left, Letters).text = NightPlan.Name(offer.Kind);
         Pips(card, new Vector3(.215f, .135f, -.004f), .058f, .042f, _night.Danger, c.Open);
