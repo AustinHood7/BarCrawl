@@ -473,11 +473,14 @@ public static class UIKit
         Img(root, "Face", Kit("Key"), Color.white).rectTransform.Fill(-2f, -1f, -2f, -4f);
         var label = Label(root, "Text", key, Face.Display, height * 0.66f, PaperInk, TextAlignmentOptions.Center, Inked(Face.Display));
         label.rectTransform.Fill(0f, 0f, 0f, 3f);
-        label.font.TryAddCharacters(key);   // a dynamic font measures short until it has the glyphs
-        float w = Mathf.Max(height, label.GetPreferredValues(key).x + height * 0.6f);
-        root.sizeDelta = new Vector2(w, height);
+        root.sizeDelta = new Vector2(KeyWidth(label, key, height), height);
         return root;
     }
+
+    /// <summary>How wide a key has to be. A label that hasn't been drawn yet can measure far too short, so the number of
+    /// letters sets a least width.</summary>
+    public static float KeyWidth(TMP_Text label, string key, float height) =>
+        key.Length < 2 ? height : Mathf.Max(label.GetPreferredValues(key).x, key.Length * height * 0.36f) + height * 0.6f;
 
     /// <summary>A canvas (overlay, or on a camera for offline previews) scaled for 1920×1080.</summary>
     public static Canvas MakeCanvas(string name, int sortingOrder, Camera cam = null)

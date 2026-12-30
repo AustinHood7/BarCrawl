@@ -736,7 +736,7 @@ public class HudView : MonoBehaviour
         {
             keyLabel.text = key;
             float h = _promptKey.sizeDelta.y;
-            _promptKey.sizeDelta = new Vector2(Mathf.Max(h, keyLabel.GetPreferredValues(key).x + h * 0.6f), h);
+            _promptKey.sizeDelta = new Vector2(UIKit.KeyWidth(keyLabel, key, h), h);
         }
         FitPills();
         UIKit.TintPanel(_promptPanel, c, 0.3f);

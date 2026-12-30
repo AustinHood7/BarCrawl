@@ -121,15 +121,39 @@ public abstract class ReviewStage : MonoBehaviour
         Destroy(tex); Destroy(rt);
     }
 
-    /// <summary>What the player sees, HUD and all.</summary>
-    protected static void Shot(string name)
+    /// <summary>What the player sees, HUD and all. The game draws its overlay after the colour grade, so the HUD goes
+    /// over the finished picture on a camera without one: on the main camera it would come out nearly black.</summary>
+    public static void Shot(string name)
     {
         var cam = Camera.main;
+        var world = new RenderTexture(1600, 900, 24);
+        cam.targetTexture = world;
+        cam.Render();
+        cam.targetTexture = null;
+
         var over = FindObjectsByType<Canvas>(FindObjectsSortMode.None).Where(c => c.isRootCanvas && c.renderMode == RenderMode.ScreenSpaceOverlay).ToList();
-        foreach (var c in over) { c.renderMode = RenderMode.ScreenSpaceCamera; c.worldCamera = cam; c.planeDistance = cam.nearClipPlane + .05f; }
+        var flat = new GameObject("ReviewHudCam").AddComponent<Camera>();   // URP cameras start without post-processing
+        flat.enabled = false;
+        flat.transform.position = Vector3.down * 5000f;
+        flat.clearFlags = CameraClearFlags.SolidColor; flat.backgroundColor = Color.black;
+        flat.cullingMask = 1 << 5; flat.nearClipPlane = .1f; flat.farClipPlane = 10f;
+
+        var back = new GameObject("ReviewWorld", typeof(RectTransform)) { layer = 5 };
+        var sheet = back.AddComponent<Canvas>();
+        sheet.renderMode = RenderMode.ScreenSpaceCamera; sheet.worldCamera = flat; sheet.planeDistance = 2f; sheet.sortingOrder = short.MinValue;
+        var picture = new GameObject("Picture", typeof(RectTransform)) { layer = 5 }.AddComponent<UnityEngine.UI.RawImage>();
+        picture.transform.SetParent(back.transform, false);
+        picture.texture = world;
+        var r = picture.rectTransform;
+        r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = r.offsetMax = Vector2.zero;
+
+        foreach (var c in over) { c.renderMode = RenderMode.ScreenSpaceCamera; c.worldCamera = flat; c.planeDistance = 1f; }
+        var size = new RenderTexture(1600, 900, 24);
+        flat.targetTexture = size;   // before the layout, or the canvases take the window's shape
         Canvas.ForceUpdateCanvases();
-        Save(cam, name);
+        Save(flat, name);
         foreach (var c in over) { c.renderMode = RenderMode.ScreenSpaceOverlay; c.worldCamera = null; }
+        Destroy(back); Destroy(flat.gameObject); Destroy(world); Destroy(size);
     }
 
     protected static void View(string name, Vector3 from, Vector3 at, float fov = 60f)

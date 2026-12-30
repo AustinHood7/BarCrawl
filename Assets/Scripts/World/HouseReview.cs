@@ -64,23 +64,7 @@ public sealed class HouseReview : MonoBehaviour
     }
 
     // The player's view with the HUD, drawn by hand: ScreenCapture writes nothing in a batch-mode editor.
-    void Shot(string name)
-    {
-        var cam = Camera.main;
-        var over = FindObjectsByType<Canvas>(FindObjectsSortMode.None).Where(c => c.isRootCanvas && c.renderMode == RenderMode.ScreenSpaceOverlay).ToList();
-        var rt = new RenderTexture(1600, 900, 24);
-        cam.targetTexture = rt;
-        foreach (var c in over) { c.renderMode = RenderMode.ScreenSpaceCamera; c.worldCamera = cam; c.planeDistance = cam.nearClipPlane + .05f; }
-        Canvas.ForceUpdateCanvases();
-        cam.Render();
-        RenderTexture.active = rt;
-        var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
-        tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0); tex.Apply();
-        RenderTexture.active = null; cam.targetTexture = null;
-        foreach (var c in over) { c.renderMode = RenderMode.ScreenSpaceOverlay; c.worldCamera = null; }
-        File.WriteAllBytes($"Logs/{name}.png", tex.EncodeToPNG());
-        Destroy(tex); Destroy(rt);
-    }
+    void Shot(string name) => ReviewStage.Shot(name);
 
     // The room from a corner, without the HUD.
     void View(string name, Vector3 from, Vector3 at, float fov = 70f)
