@@ -90,6 +90,7 @@ public class CombatHud : MonoBehaviour
     PedestrianBody _hauling, _booting, _snapped;
     float _beatAt;
     TextMeshProUGUI _hpText, _callout, _hintText, _koText;
+    RectTransform _calloutBack;
     CanvasGroup _guardGroup, _hintGroup, _koGroup, _calloutGroup;
     Image _flash;
     readonly Image[] _ticks = new Image[4];
@@ -100,7 +101,7 @@ public class CombatHud : MonoBehaviour
     bool _wasOut;
 
     // Things worth running across the street for: a friend in trouble, somebody's money getting away.
-    sealed class Pointer { public RectTransform root; public Image arrow; public TextMeshProUGUI text; }
+    sealed class Pointer { public RectTransform root, back; public Image arrow; public TextMeshProUGUI text; }
     readonly Pointer[] _pointers = new Pointer[4];
     PedestrianBody _charger;
     string _pocketNote = "";
@@ -150,12 +151,14 @@ public class CombatHud : MonoBehaviour
 
         for (int i = 0; i < _pointers.Length; i++)
         {
-            var node = UIKit.Node("Pointer", _root).At(UIKit.Center, Vector2.zero, new Vector2(420f, 70f));
+            var node = UIKit.Node("Pointer", _root).At(UIKit.Center, Vector2.zero, new Vector2(560f, 74f));
             var p = _pointers[i] = new Pointer { root = node };
-            p.text = UIKit.Label(node, "Text", "", UIKit.Face.Display, 30f, UIKit.Bad, TextAlignmentOptions.Center);
-            p.text.rectTransform.At(UIKit.Center, new Vector2(0f, 18f), new Vector2(420f, 38f));
+            var line = UIKit.Node("Line", node).At(UIKit.Center, new Vector2(0f, 18f), new Vector2(560f, 38f));
+            p.back = Strip(line);
+            p.text = UIKit.Label(line, "Text", "", UIKit.Face.Display, 30f, UIKit.Bad, TextAlignmentOptions.Center);
+            p.text.rectTransform.Fill();
             p.arrow = UIKit.Img(node, "Arrow", UIKit.Arrow, UIKit.Bad);
-            p.arrow.rectTransform.At(UIKit.Center, new Vector2(0f, -18f), new Vector2(30f, 30f));
+            p.arrow.rectTransform.At(UIKit.Center, new Vector2(0f, -20f), new Vector2(30f, 30f));
             node.gameObject.SetActive(false);
         }
         for (int i = 0; i < 6; i++) _plates.Add(MakePlate());
@@ -200,9 +203,12 @@ public class CombatHud : MonoBehaviour
         _from = UIKit.Img(_root, "Hit From", UIKit.Arrow, Color.clear);
         _from.rectTransform.At(UIKit.Center, Vector2.zero, new Vector2(54f, 54f));
 
-        _callout = UIKit.Label(_root, "Callout", "", UIKit.Face.Display, 46f, UIKit.Cyan, TextAlignmentOptions.Center);
-        _callout.rectTransform.At(UIKit.Center, new Vector2(0f, -168f), new Vector2(700f, 60f));
-        _calloutGroup = _callout.gameObject.AddComponent<CanvasGroup>();
+        // On a dark strip: red and amber letters get lost against brick and lamplight.
+        var call = UIKit.Node("Callout", _root).At(UIKit.Center, new Vector2(0f, -172f), new Vector2(700f, 62f));
+        _calloutGroup = call.gameObject.AddComponent<CanvasGroup>();
+        _calloutBack = Strip(call);
+        _callout = UIKit.Label(call, "Text", "", UIKit.Face.Display, 46f, UIKit.Cyan, TextAlignmentOptions.Center);
+        _callout.rectTransform.Fill();
 
         _hint = UIKit.Panel(_root, "Controls", UIKit.Amber, 0.16f).At(UIKit.Bottom, new Vector2(0f, 122f), new Vector2(860f, 46f));
         _hintGroup = _hint.gameObject.AddComponent<CanvasGroup>();
@@ -216,6 +222,24 @@ public class CombatHud : MonoBehaviour
         _koText = UIKit.Label(ko.transform, "Text", "", UIKit.Face.Display, 96f, UIKit.Bad, TextAlignmentOptions.Center);
         _koText.rectTransform.At(UIKit.Center, new Vector2(0f, 60f), new Vector2(1200f, 260f));
         _koGroup.alpha = _guardGroup.alpha = _hintGroup.alpha = _calloutGroup.alpha = 0f;
+    }
+
+    static RectTransform Strip(Transform parent)
+    {
+        var img = UIKit.Img(parent, "Back", UIKit.Rounded(8), new Color(0.07f, 0.04f, 0.06f, 0.72f));
+        return img.rectTransform.Fill();
+    }
+
+    /// <summary>Changes the words and fits the strip behind them.</summary>
+    static void Write(TextMeshProUGUI label, RectTransform strip, string text)
+    {
+        if (label.text == text) return;
+        label.text = text;
+        float half = label.GetPreferredValues(text).x * 0.5f + 16f;
+        strip.anchorMin = new Vector2(0.5f, 0f);
+        strip.anchorMax = new Vector2(0.5f, 1f);
+        strip.offsetMin = new Vector2(-half, 0f);
+        strip.offsetMax = new Vector2(half, 0f);
     }
 
     Plate MakePlate()
@@ -353,14 +377,14 @@ public class CombatHud : MonoBehaviour
         Vector3 at = Screen(cam, world);
         Vector2 spot = at;
         if (at.z < 0.1f) spot = new Vector2(-at.x, -Mathf.Abs(at.y) - 1f);
-        float w = _root.rect.width * 0.5f - 250f, top = _ceiling - 30f, bottom = -_root.rect.height * 0.5f + 210f;
+        float w = _root.rect.width * 0.5f - 300f, top = _ceiling - 30f, bottom = -_root.rect.height * 0.5f + 210f;
         bool off = at.z < 0.1f || Mathf.Abs(spot.x) > w || spot.y > top || spot.y < bottom;
         Vector2 way = off ? spot.normalized : Vector2.down;
         if (at.z < 0.1f) spot = new Vector2(Mathf.Sign(spot.x) * w, spot.y);   // behind you: to the nearer side
         spot = new Vector2(Mathf.Clamp(spot.x, -w, w), Mathf.Clamp(spot.y, bottom, top));
         p.root.anchoredPosition = spot;
         float pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 9f);
-        p.text.text = text;
+        Write(p.text, p.back, text);
         p.text.color = color;
         p.arrow.color = UIKit.A(color, pulse);
         p.arrow.rectTransform.localRotation = Quaternion.Euler(0f, 0f, Vector2.SignedAngle(Vector2.up, way));
@@ -439,7 +463,7 @@ public class CombatHud : MonoBehaviour
     {
         // Money news stays up through the punches that follow it.
         if (life < 1.5f && _calloutLife > 2f && Time.time - _calloutAt < 1.5f) return;
-        _callout.text = text;
+        Write(_callout, _calloutBack, text);
         _callout.color = color;
         _calloutAt = Time.time;
         _calloutLife = life;
@@ -533,7 +557,7 @@ public class CombatHud : MonoBehaviour
 
         float call = now - _calloutAt;
         _calloutGroup.alpha = Mathf.Clamp01((_calloutLife - call) * 4f);
-        _callout.rectTransform.localScale = Vector3.one * (1f + 0.35f * Mathf.Exp(-call * 16f));
+        _calloutGroup.transform.localScale = Vector3.one * (1f + 0.35f * Mathf.Exp(-call * 16f));
 
         // Controls: until they've had a fair chance to sink in.
         if (threatened && _hintLeft > 0f) _hintLeft -= dt;
