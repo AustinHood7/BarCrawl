@@ -39,7 +39,7 @@ public static class CityLook
         RenderSettings.fogDensity = t.fogDensity + haze + (1f - Glow) * DarkAir;
         RenderSettings.fogColor = fog;
         if (_sky == null) return;
-        _sky.SetFloat("_Stars", t.stars * (1f - overcast) * Glow);
+        _sky.SetFloat("_Stars", t.stars * (1f - overcast) * Glow * Glow * Glow);
         _sky.SetColor("_Glow", t.skyGlow * Glow);
         _sky.SetColor("_Ground", t.fogColor * (.4f * Glow));
         _sky.SetColor("_Horizon", Color.Lerp(t.fogColor * Glow, fog, overcast));

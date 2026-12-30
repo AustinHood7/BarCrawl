@@ -93,7 +93,9 @@ public sealed class BlackoutLook : MonoBehaviour
     {
         float left = Mathf.Lerp(1f, night.BlackoutLight, dark);
         CityPower.Dark = dark;
-        CityLook.Glow = _left = left;
+        _left = left;
+        // The air keeps a trace more than the streets, so roofs and corners stand out against it as shapes.
+        CityLook.Glow = Mathf.Lerp(1f, night.BlackoutLight * 7f, dark);
         if (Mathf.Abs(left - _dim) > .03f || left != _dim && (dark == 0f || dark == 1f)) { _dim = left; CityLook.Dim(night.Theme, left); }
         RenderSettings.reflectionIntensity = left;
         if (Time.unscaledTime >= _nextScan)
@@ -115,10 +117,17 @@ public sealed class BlackoutLook : MonoBehaviour
             _eyes.type = LightType.Point; _eyes.color = new Color(.56f, .68f, 1f); _eyes.range = SeenWithin * 1.25f; _eyes.shadows = LightShadows.None;
         }
         _eyes.enabled = true;
-        _eyes.intensity = 60f * night.BlackoutLight * dark;
+        // Snow throws back ten times what a dry road does; without this one is a glare and the other nothing at all.
+        Vector3 head = me.transform.position + Vector3.up * 1.2f;
+        bool indoors = Physics.Raycast(head, Vector3.up, 6f, ~0, QueryTriggerInteraction.Ignore);
+        float need = indoors ? 80f : Mathf.Lerp(230f, 50f, Mathf.Clamp01(Shader.GetGlobalVector("_Weather").y));
+        _need = _need <= 0f ? need : Mathf.MoveTowards(_need, need, 150f * Time.deltaTime);
+        _eyes.intensity = _need * night.BlackoutLight * dark;
         // Well above your head: from any closer, whatever stands next to you glares.
         _eyes.transform.position = me.transform.position + Vector3.up * 2.8f;
     }
+
+    float _need;
 
     /// <summary>How far off you can make out more than an outline (m).</summary>
     const float SeenWithin = 8f;

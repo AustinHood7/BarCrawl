@@ -86,6 +86,9 @@ public sealed class BlackoutReview : CityReviewBase
     {
         _part = SessionState.GetInt("BlackoutPart", 1);
         string pick = System.IO.File.Exists("Temp/Blackout.city") ? System.IO.File.ReadAllText("Temp/Blackout.city").Trim() : "Village";
+        // "Midtown dry": bare asphalt, the darkest ground there is.
+        bool dry = pick.EndsWith(" dry"); if (dry) pick = pick[..^4];
+        WeatherSystem.Force = dry ? WeatherSystem.Sky.Clear : null;
         int theme = ThemeOf(t => t.displayName.Contains(pick));
         yield return Go(theme, 1636127572);
         yield return Until(() => _night.HidesNow.Count > 0, 12f);
@@ -166,7 +169,7 @@ public sealed class BlackoutReview : CityReviewBase
 
         if (_part == 6) { yield return Cost(start); yield break; }
         if (_part == 7) { yield return Everywhere(); yield break; }
-        if (_part == 8) { yield return Dark(start, pick); yield break; }
+        if (_part == 8) { yield return Dark(start, dry ? pick + "_dry" : pick); WeatherSystem.Force = null; yield break; }
 
         yield return Loose();
         if (_part == 9) { yield return Prowl(start); yield break; }
