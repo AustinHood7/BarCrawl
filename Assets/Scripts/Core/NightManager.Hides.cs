@@ -102,7 +102,7 @@ public partial class NightManager
             {
                 Vector3 way = Quaternion.Euler(0f, (i % 8) * 45f, 0f) * Vector3.forward;
                 if (!CityNavMesh.Sample(new Vector3(at.x, ground, at.z) + way * (half + (i < 8 ? .75f : 1.7f)), .7f, out var stand)) continue;
-                if (Flat(stand - at).magnitude < half + .2f || CityNavMesh.Path(city.MeetingDoor.position, stand, path, corners, out _) == 0) continue;
+                if (!Fits(stand) || Flat(stand - at).magnitude < half + .2f || CityNavMesh.Path(city.MeetingDoor.position, stand, path, corners, out _) == 0) continue;
                 // Nobody orders a drink and climbs under a table with the same button.
                 if (kind == HideKind.Table && Counter(stand)) continue;
                 Vector3 floor = new(at.x, stand.y, at.z), off = Flat(stand - floor).normalized;
@@ -111,6 +111,14 @@ public partial class NightManager
             }
         }
         Debug.Log($"NightManager: {_hides.Count} hiding places from {found.Count} things");
+
+        // Walkable isn't enough: somebody standing there mustn't be inside a planter. People don't count, they walk on.
+        static bool Fits(Vector3 at)
+        {
+            foreach (var c in Physics.OverlapCapsule(at + Vector3.up * .55f, at + Vector3.up * 1.55f, .4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                if (!c.CompareTag("Player") && c.GetComponentInParent<PedestrianBody>() == null) return false;
+            return true;
+        }
 
         bool Counter(Vector3 at)
         {

@@ -326,6 +326,7 @@ public partial class NightManager
         var h = _hides[k.Spot];
         s.Mind = h.Position + Vector3.up * .6f;
         if (k.Nose <= 0f && Flat(h.Stand - m.Position).sqrMagnitude > .5f && m.Corner < m.Corners) { SkinWalk(m, k.Saw ? stalkRuns : stalkSniffs, .5f, true); if (Time.time - k.ModeAt < 9f) return false; }
+        if (k.Nose <= 0f && Time.time - k.ModeAt < 9f && StalkStraight(m, h.Stand, k.Saw ? stalkRuns : stalkSniffs, .7f)) return false;
         m.Speed = 0f;
         m.Yaw = Mathf.MoveTowardsAngle(m.Yaw, Facing(m.Position, h.Position, m.Yaw), 240f * Time.deltaTime);
         k.Nose += Time.deltaTime;
@@ -368,6 +369,20 @@ public partial class NightManager
         SkinWrite(_stalker, s, m, true);
     }
 
+    // There's no way to walk there, but nothing tall in between either: planters and bollards don't stop something with legs like that.
+    // Without this, anywhere off the walkable ground would be a safe place to stand and watch it.
+    bool StalkStraight(SkinSim m, Vector3 to, float speed, float stop)
+    {
+        Vector3 way = to - m.Position;
+        float far = Flat(way).magnitude;
+        if (m.Corners > 0 || far <= stop || !NetworkPlayer.Clear(m.Position + Vector3.up * 1.5f, to + Vector3.up * 1.4f)) return false;
+        float go = Mathf.Min(speed * Time.deltaTime, far - stop);
+        m.Position += way * (go / far);
+        m.Yaw = Mathf.MoveTowardsAngle(m.Yaw, Facing(Vector3.zero, way, m.Yaw), 300f * Time.deltaTime);
+        m.Speed = speed;
+        return true;
+    }
+
     bool StalkChase(int i, ref SkinState s, SkinSim m, StalkMind k)
     {
         var p = ServerPlayer(k.Prey - 1);
@@ -402,7 +417,7 @@ public partial class NightManager
             if (CityNavMesh.Sample(back, .4f, out back)) m.Position = back;
             m.Speed = skinCloseSpeed;
         }
-        else SkinWalk(m, runs ? far < 3.2f ? pace * .82f : pace : stalkCreeps, sees ? 1.1f : .3f, true);
+        else if (!sees || !StalkStraight(m, k.Known, runs ? pace * .82f : stalkCreeps, 1.1f)) SkinWalk(m, runs ? far < 3.2f ? pace * .82f : pace : stalkCreeps, sees ? 1.1f : .3f, true);
         if (sees && far < 7f) m.Yaw = Mathf.MoveTowardsAngle(m.Yaw, Facing(m.Position, k.Known, m.Yaw), 300f * dt);
         bool reach = sees && Flat(p.transform.position - m.Position).magnitude < SkinCatch && Mathf.Abs(p.transform.position.y - 1f - m.Position.y) < 1.6f;
         m.Grab = reach ? m.Grab + dt : Mathf.Max(0f, m.Grab - 2f * dt);
@@ -428,6 +443,14 @@ public partial class NightManager
             return;
         }
         SkinWrite(i, s, m);
+    }
+
+    /// <summary>Host, tests: what it makes of this player right now.</summary>
+    internal string StalkWhy(NetworkPlayer p)
+    {
+        if (_mind == null || _stalker < 0) return "nothing here";
+        var m = _skinSims[_stalker];
+        return $"{_skins[_stalker].Mode}, {Flat(p.transform.position - m.Position).magnitude:0.00} m, {p.transform.position.y - 1f - m.Position.y:0.0} up, fair {Fair(p)}, sees {Sees(m, p)}, line {NetworkPlayer.Clear(m.Position + Vector3.up * 1.5f, Chest(p, Lying(p)))}, grab {m.Grab:0.00}, corner {m.Corner}/{m.Corners}, speed {m.Speed:0.0}, stares {_mind.Stare - Time.time:0.0}";
     }
 
     /// <summary>Host, tests: it stands here now, nose down, knowing nothing.</summary>

@@ -247,6 +247,23 @@ public sealed class BlackoutReview : CityReviewBase
         if (_part != 3) yield break;
 
         // ── hiding ──
+        // Every one of them can be got into from where it says you stand.
+        int good = 0;
+        _night.StalkerPut(away, 0f);
+        for (int i = 0; i < kinds.Count; i++)
+        {
+            var h = kinds[i];
+            if (i % 8 == 0) _night.StalkerPut(Flat(away - h.Stand).magnitude > 25f ? away : a, 0f);
+            Stand(h.Stand, h.Position);
+            yield return Wait(.3f);
+            int near = _me.CanHide ? _night.NearbyHide(_me, out _) : -1;
+            if (near >= 0) { good++; continue; }
+            Vector3 off = _me.transform.position - Vector3.up * 1.05f - h.Stand;
+            Bad($"{h.Kind} {i} at {h.Position}: can hide {_me.CanHide}, stands {h.Stand}, I am {Flat(off).magnitude:0.0} m from there and {off.y:0.0} up, fallen {_pc.IsFallen}, blocked {_pc.InputBlocked}, help {(_me.HelpTarget ? "yes" : "no")}, home {_night.IsHome(_me.OwnerClientId)}, hidden {_me.Hidden}, out {_me.KnockedOut}, it is {Gap:0} m off, {It.Mode}");
+            if (good >= i - 3) Side($"blackout_7_bad_{i}", h.Stand, 5f);
+        }
+        Expect(good == kinds.Count, $"{good} of {kinds.Count} hiding places work");
+
         for (int kind = 0; kind < 5; kind++)
         {
             int one = -1;
@@ -276,6 +293,7 @@ public sealed class BlackoutReview : CityReviewBase
         {
             _me.SetSobrietyRpc(sober);
             _night.StalkerPut(away, 0f);
+            if (_me.Hidden) { yield return Press(); yield return Until(() => !_me.Hidden, 2f); yield return Wait(.4f); }
             Stand(spot.Stand, spot.Position);
             yield return Wait(.4f);
             yield return Press();
@@ -299,12 +317,21 @@ public sealed class BlackoutReview : CityReviewBase
         Shot("blackout_8_nose"); Side("blackout_8_nose_side", spot.Stand, 4f, 1.7f, .9f);
         yield return Until(() => It.Mode != SkinMode.Searching, 8f);
         Expect(!_me.KnockedOut && _me.Hidden && It.Mode != SkinMode.Searching, $"breath held: it moves on (breath left {_me.Breath:0.00})");
-        yield return Wait(2.5f);
+        yield return Until(() => Flat(It.Position - spot.Stand).magnitude > 3.5f, 5f);
         Expect(Flat(It.Position - spot.Stand).magnitude > 3.5f, $"{Flat(It.Position - spot.Stand).magnitude:0.0} m away after a moment");
         float air = _me.Breath;
         yield return Until(() => _me.Gasping, 12f);
         Expect(_me.Gasping && !_me.HoldsBreath, "nobody holds it for ever: a gasp");
         _in.HoldJumpOverride = false;
+
+        // Not hidden at all, standing next to the thing: it has to take me, whatever is in the way.
+        yield return Press(); yield return Until(() => !_me.Hidden, 2f); yield return Wait(.4f);
+        Stand(spot.Stand, spot.Position);
+        _night.StalkerPut(by, Quaternion.LookRotation(Flat(spot.Stand - by) + Vector3.forward * .001f).eulerAngles.y);
+        for (int i = 0; i < 24 && !_me.KnockedOut; i++) { yield return Wait(.4f); if (i % 2 == 1 || i > 14) Note($"      {_night.StalkWhy(_me)}"); }
+        Expect(_me.KnockedOut, "standing next to the skip in plain sight: caught");
+        yield return Until(() => It.Mode != SkinMode.Carrying, 30f);
+        yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 45f);
 
         // Breathing: found.
         yield return In(1f);

@@ -172,6 +172,8 @@ public partial class NightManager
         // From inside a bar: what stands outside its door.
         if (BarDoorOf(me) is Transform door) { eye = door.position + door.forward * 2f + Vector3.up * 1.6f; ahead = door.forward; me = eye; }
         float top = float.MinValue;
+        var path = new UnityEngine.AI.NavMeshPath();
+        var corners = new Vector3[64];
         var root = PedestrianSystem.Instance != null && PedestrianSystem.Instance.Layout != null ? PedestrianSystem.Instance.Layout.root : null;
         if (root != null)
             foreach (var l in root.GetComponentsInChildren<Light>(true))
@@ -182,7 +184,7 @@ public partial class NightManager
                 if (d > 60f || !Foot(at, out var foot)) continue;
                 bool clear = NetworkPlayer.Clear(eye, foot + Vector3.up * 1.5f);
                 float s = (clear ? 60f : 0f) + 14f * Vector3.Dot(way / Mathf.Max(.1f, d), ahead) - Mathf.Abs(d - 15f) * 1.5f - (d < 9f ? 40f : 0f);
-                if (s > top) { top = s; best = foot; }
+                if (s > top && CityNavMesh.Path(city.MeetingDoor.position, foot, path, corners, out _) > 0) { top = s; best = foot; }   // it has to be able to walk away from there
             }
         if (top > float.MinValue) return best;
         // Not a lamp for miles (a park, a square): it finds one of its own to stand under.
