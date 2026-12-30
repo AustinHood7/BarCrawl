@@ -3,14 +3,14 @@ using TMPro;
 using UnityEngine;
 
 /// <summary>
-/// The crew's house as a place: one living room and the garage next door, far from the city. Every machine builds its own
+/// The crew's house as a place: one big room with a kitchen, a dressing corner and a shop corner, and the garage next door, far from the city. Every machine builds its own
 /// when a night with a house begins and redraws it from the host's replicated state (<see cref="NightManager.HouseNow"/>), so there
 /// is nothing here to sync or to clean up when somebody leaves. The front door leads to the taxi, wherever that is tonight.
 /// </summary>
 public sealed class CrewHouse : MonoBehaviour
 {
     static readonly Vector3 Origin = new(900f, -60f, 0f);
-    const float W = 7f, D = 5f, H = 3.2f, G0 = 7.2f, G1 = 14.4f;   // half width / depth, ceiling, the garage's span along x
+    const float W = 8f, D = 5.8f, H = 3.4f, G0 = 8.2f, G1 = 15.4f;   // half width / depth, ceiling, the garage's span along x
 
     NightManager _night;
     CityLayout _layout;
@@ -33,7 +33,8 @@ public sealed class CrewHouse : MonoBehaviour
     TextMeshPro _title, _bars, _goal, _door;
     float _next;
     string _shown;
-    const float FridgeX = -4.15f;
+    const float FridgeX = -3.45f, BenchX = 11.8f;
+    const float HatA = 6.15f, HatB = 7.2f, ShopZ = 3.3f;
     Transform _fridge;
     int _hung = -1;
     readonly List<Object> _prints = new();
@@ -100,7 +101,7 @@ public sealed class CrewHouse : MonoBehaviour
         return m;
     }
 
-    void Block(string name, float x0, float x1, float y0, float y1, float z0, float z1, Material m, bool solid = true)
+    Renderer Block(string name, float x0, float x1, float y0, float y1, float z0, float z1, Material m, bool solid = true)
     {
         var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
         go.name = name;
@@ -109,6 +110,7 @@ public sealed class CrewHouse : MonoBehaviour
         go.transform.localScale = new Vector3(x1 - x0, y1 - y0, z1 - z0);
         go.GetComponent<Renderer>().sharedMaterial = m;
         if (!solid) DestroyImmediate(go.GetComponent<Collider>());
+        return go.GetComponent<Renderer>();
     }
 
     /// <summary>Furniture: a model and, unless it hangs or lies flat, a box around it.</summary>
@@ -186,7 +188,10 @@ public sealed class CrewHouse : MonoBehaviour
             concrete = Paint("concrete", new Color(.30f, .32f, .33f), .15f, .9f), slab = Paint("slab", new Color(.25f, .25f, .25f), .3f, .9f);
 
         // Shell.
-        Block("Floor", -W, G0, -.3f, 0f, -D, D, floor);
+        Block("Floor", -W, G0, -.3f, -.012f, -D, D, floor);
+        Put("Interior/Int_HBoards", 0f, 0f, 0f, 0f, false);
+        Block("FloorTop", -W, W, -.04f, 0f, -D, D, floor).enabled = false;   // the boards are only for the eye
+        Block("Sill", W, G0, -.04f, .004f, -1.5f, 1.5f, trim, false);
         Block("GarageFloor", G0, G1, -.3f, 0f, -D, D, slab);
         Block("Ceiling", -W - .3f, G1 + .3f, H, H + .3f, -D - .3f, D + .3f, ceiling);
         Block("WallW", -W - .3f, -W, 0f, H, -D, D, wall);
@@ -201,10 +206,39 @@ public sealed class CrewHouse : MonoBehaviour
         foreach (int s in new[] { -1, 1 }) Block("Jamb", W - .05f, G0 + .05f, 0f, top, s * open - .07f, s * open + .07f, trim, false);
         Block("Lintel", W - .05f, G0 + .05f, top - .07f, top + .07f, -open, open, trim, false);
         // Panelling round the living room.
-        Block("PanelW", -W, -W + .05f, 0f, 1f, -D, D, low, false); Block("PanelN", -W, W, 0f, 1f, D - .05f, D, low, false); Block("PanelS", -W, W, 0f, 1f, -D, -D + .05f, low, false);
-        Block("PanelE1", W - .05f, W, 0f, 1f, -D, -open, low, false); Block("PanelE2", W - .05f, W, 0f, 1f, open, D, low, false);
-        Block("RailW", -W, -W + .08f, 1f, 1.07f, -D, D, trim, false); Block("RailN", -W, W, 1f, 1.07f, D - .08f, D, trim, false); Block("RailS", -W, W, 1f, 1.07f, -D, -D + .08f, trim, false);
-        foreach (float x in new[] { -3.5f, 0f, 3.5f }) Block("Beam", x - .1f, x + .1f, H - .22f, H, -D, D, low, false);
+        void Panels(float x, float z, float yaw, float length)
+        {
+            int n = Mathf.Max(1, Mathf.RoundToInt(length));
+            var along = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
+            for (int i = 0; i < n; i++)
+            {
+                var at = new Vector3(x, 0f, z) + along * (length * ((i + .5f) / n - .5f));
+                Put("Interior/Int_HPanel", at.x, 0f, at.z, yaw, false).localScale = new Vector3(length / n, 1f, 1f);
+            }
+        }
+        Panels(-W, 0f, 90f, 2f * D); Panels(0f, D, 180f, 2f * W);
+        Panels((-W - .73f) * .5f, -D, 0f, W - .73f); Panels((W + .73f) * .5f, -D, 0f, W - .73f);
+        Panels(W, (-D - open - .07f) * .5f, -90f, D - open - .07f); Panels(W, (D + open + .07f) * .5f, -90f, D - open - .07f);
+        foreach (float x in new[] { -4f, 0f, 4f }) Block("Beam", x - .1f, x + .1f, H - .22f, H, -D, D, low, false);
+        Block("CrownW", -W, -W + .09f, H - .12f, H, -D, D, trim, false); Block("CrownE", W - .09f, W, H - .12f, H, -D, D, trim, false);
+        Block("CrownN", -W, W, H - .12f, H, D - .09f, D, trim, false); Block("CrownS", -W, W, H - .12f, H, -D, -D + .09f, trim, false);
+
+        // A corner of its own for what happens there: short walls and a change of floor, nothing you could get stuck behind.
+        void Divider(float x, float z0, float z1, bool south)
+        {
+            Block("Divider", x - .08f, x + .08f, 0f, H, z0, z1, wall);
+            float end = south ? z1 : z0;
+            Block("DividerPost", x - .12f, x + .12f, 0f, H, end - .10f, end + .10f, trim, false);
+            float length = z1 - z0 - .12f, middle = (z0 + z1) * .5f + (south ? -.05f : .05f);
+            Panels(x - .08f, middle, -90f, length); Panels(x + .08f, middle, 90f, length);
+        }
+        Divider(2.75f, -D, -3.9f, true);    // the dressing corner
+        Divider(4.35f, 4.4f, D, false);     // the machine's
+        Put("Interior/Int_HTiles", -W + 2.5f, 0f, D - 1.9f, 0f, false);
+        Block("KitchenBeam", -W, -2.92f, H - .42f, H - .02f, D - 3.88f, D - 3.70f, trim, false);
+        Block("KitchenPost", -3.08f, -2.90f, 0f, H, D - 3.88f, D - 3.70f, trim);
+        void Window(float x, float y, float z, float yaw) { Put("Interior/Int_HWindow", x, y, z, yaw, false); }
+        Window(1.76f, 2.02f, -D, 0f); Window(-W, 2.02f, 3.75f, 90f);
 
         // Front door.
         System.Func<string, Material> doorPaint = s => s is "Copper" or "Brass" ? Slot("brass", new Color(.74f, .54f, .29f), .6f) : s == "Black" ? Slot("black", new Color(.09f, .08f, .08f), .4f) : s == "Teal" ? Slot("teal", new Color(.10f, .34f, .32f), .35f) : Slot("walnut", new Color(.34f, .18f, .09f), .35f);
@@ -213,11 +247,15 @@ public sealed class CrewHouse : MonoBehaviour
         foreach (int s in new[] { -1, 1 }) Block("DoorJamb", s * .66f - .07f, s * .66f + .07f, 0f, 2.5f, -D, -D + .16f, trim, false);
         Block("DoorTop", -.73f, .73f, 2.44f, 2.58f, -D, -D + .16f, trim, false);
         _door = Text(Facing(0f, 2.8f, -D + .06f, 0f), Vector3.zero, new Vector2(4f, .4f), .24f, UIKit.Good, TextAlignmentOptions.Center);
-        Put("Interior/Int_PCoats", 1.75f, 1.8f, -D + .02f, 0f, false);
-        Put("Painted/TrashBags", -1.7f, 0f, -D + .75f, 30f, scale: .8f);
+        Put("Interior/Int_HMat", 0f, 0f, -D + .62f, 180f, false);
+        Put("Painted/TrashBags", G0 + .9f, 0f, D - .9f, 30f, scale: .9f);
         _spots.Add((HouseSpot.Door, new Vector3(0f, 0f, -D + .9f)));
-        Text(Facing(1.75f, 2.42f, -D + .06f, 0f), Vector3.zero, new Vector2(1.4f, .24f), .15f, UIKit.Amber, TextAlignmentOptions.Center).text = "WARDROBE";
-        _spots.Add((HouseSpot.Wardrobe, new Vector3(1.75f, 0f, -D + 1f)));
+        Text(Facing(4.35f, 2.86f, -D + .06f, 0f), Vector3.zero, new Vector2(1.8f, .3f), .22f, UIKit.Amber, TextAlignmentOptions.Center).text = "WARDROBE";
+        _spots.Add((HouseSpot.Wardrobe, new Vector3(4.35f, 0f, -D + 1.35f)));
+        Put("Interior/Int_HRail", 4.35f, 0f, -D + .04f, 0f);
+        Put("Interior/Int_HRunner", 5.1f, 0f, -D + 1.75f, 0f, false);
+        Put("Interior/Int_HMirror", W - .03f, 0f, -D + 2.05f, -90f);
+        Lamp(4.6f, 2.5f, -D + 1.7f, new Color(1f, .82f, .62f), 9f, 5f); Lamp(W - .9f, 1.6f, -D + 2.05f, new Color(1f, .85f, .62f), 3f, 2.6f);
 
         // The phone: friends in, or off to theirs.
         Material red = Paint("phone", new Color(.62f, .10f, .09f), .5f), dark = Slot("black", new Color(.09f, .08f, .08f), .4f), pale = Paint("dial", new Color(.80f, .74f, .60f), .4f);
@@ -238,24 +276,31 @@ public sealed class CrewHouse : MonoBehaviour
         empty.SetParent(_wanted.transform, true);
         Text(empty, Vector3.zero, new Vector2(2.4f, .7f), .17f, new Color(1f, .85f, .6f), TextAlignmentOptions.Center).text = "SOMETHING BIG\nGOES HERE";
         // The other two don't hang on walls.
-        _jukebox = Put("Interior/Int_HJukebox", 2.05f, 0f, D - .42f, 180f).gameObject;
+        _jukebox = Put("Interior/Int_HJukebox", 1.9f, 0f, D - .42f, 180f).gameObject;
         _music = JukeboxLife.Music(_jukebox.transform, .16f);
         _music.maxDistance = 14f;
         _goose = Put("Interior/Int_HGoose", -1.2f, 0f, -1f, 0f, false).gameObject;
-        _goose.AddComponent<HouseGoose>().Path = new[] { new Vector3(-1.2f, 0f, -1f), new Vector3(1.6f, 0f, -1.1f), new Vector3(2.4f, 0f, -3.1f), new Vector3(.2f, 0f, -3f), new Vector3(-3.6f, 0f, -2.2f), new Vector3(-4.6f, 0f, .4f), new Vector3(-3.4f, 0f, .9f) };
+        _goose.AddComponent<HouseGoose>().Path = new[] { new Vector3(-1.2f, 0f, -1f), new Vector3(1.6f, 0f, -1.1f), new Vector3(2.4f, 0f, -3.1f), new Vector3(.2f, 0f, -3f), new Vector3(-2.5f, 0f, -3.2f), new Vector3(-2.3f, 0f, -.4f), new Vector3(-2.2f, 0f, 1.2f) };
         _jukebox.SetActive(false); _goose.SetActive(false);
-        Put("Interior/Int_PTrophies", 2.05f, 1.9f, D - .02f, 180f, false);
-        Put("Interior/Int_PFramesB", -2.1f, 2f, D - .03f, 180f, false);
-        Put("Interior/Int_PRug", 0f, .012f, 2.35f, 0f, false, 1.15f);
-        Put("Interior/Int_PSofa", 0f, 0f, .55f, 0f);
-        Put("Interior/Int_PSofa", 2.55f, 0f, 2.4f, -90f);
-        Put("Interior/Int_PBarrelTable", -2.1f, 0f, 2.3f);
-        Put("Interior/Int_PPints", -2.1f, .955f, 2.3f, 40f, false);
+        Put("Interior/Int_PTrophies", -1.55f, 1.5f, D - .02f, 180f, false);
+        Put("Interior/Int_PFramesB", -1.75f, 2.25f, D - .03f, 180f, false);
+        Put("Interior/Int_PRug", 0f, .004f, 3f, 0f, false, 1.25f);
+        Put("Interior/Int_PSofa", 0f, 0f, 1.15f, 0f);
+        Put("Interior/Int_HArmchair", 2.35f, 0f, 3.15f, -100f);
+        Put("Interior/Int_HArmchair", -2.05f, 0f, 3.35f, 108f);
+        Put("Interior/Int_HCoffee", .1f, 0f, 2.75f, 6f);
+        Put("Interior/Int_HFloorLamp", 3.75f, 0f, 3.95f);
+        Lamp(3.6f, 1.75f, 3.75f, new Color(1f, .74f, .40f), 7f, 4.2f);
+        foreach (var at in new[] { new Vector2(-2f, .4f), new Vector2(2f, .4f), new Vector2(2f, -3.6f) })   // from beam to beam
+            Put("Interior/Int_HBulbs", at.x, H - .2f, at.y, 0f, false).localScale = new Vector3(3.84f / 3.6f, 1f, 1f);
 
         // Keg corner.
-        Put("Interior/Int_PKegs", -W + .75f, 0f, D - .5f, 150f);
-        Put("Interior/Int_PNeonMug", -W + .04f, 2.05f, 3.2f, 90f, false);
-        Put("Interior/Int_PCrates", -W + .4f, 0f, 2.55f, 90f);
+        Put("Interior/Int_PKegs", -W + .72f, 0f, D - .55f, 150f);
+        Put("Interior/Int_HKitchen", -5.33f, 0f, D, 180f);
+        Put("Interior/Int_HIsland", -5.15f, 0f, D - 2.55f, 180f);
+        foreach (float x in new[] { -5.6f, -4.7f }) Put("Interior/Int_Stool", x, 0f, D - 3.2f, 20f * x);
+        Put("Interior/Int_PNeonMug", -W + .72f, 2.15f, D - .04f, 180f, false);
+        Put("Interior/Int_PCrates", -W + .4f, 0f, 3.1f, 90f);
         _spots.Add((HouseSpot.Keg, new Vector3(-W + 1.35f, 0f, D - 1.2f)));
 
         // The map.
@@ -268,13 +313,14 @@ public sealed class CrewHouse : MonoBehaviour
 
         // A steel locker for what came home in one piece.
         Material steel = Paint("locker", new Color(.20f, .33f, .35f), .45f, .8f), seam = Slot("black", new Color(.09f, .08f, .08f), .4f);
-        Block("Locker", -W, -W + .52f, 0f, 1.95f, -3.25f, -2.3f, steel);
-        Block("LockerSeam", -W + .52f, -W + .525f, .08f, 1.87f, -2.785f, -2.765f, seam, false);
-        foreach (float z in new[] { -3.01f, -2.54f })
+        Block("Locker", -W, -W + .52f, 0f, 1.95f, -4.05f, -3.1f, steel);
+        Block("LockerSeam", -W + .52f, -W + .525f, .08f, 1.87f, -3.585f, -3.565f, seam, false);
+        foreach (float z in new[] { -3.81f, -3.34f })
             for (int k = 0; k < 3; k++) Block("LockerVent", -W + .52f, -W + .525f, 1.56f + .08f * k, 1.59f + .08f * k, z - .12f, z + .12f, seam, false);
-        foreach (float z in new[] { -2.86f, -2.69f }) Block("LockerHandle", -W + .52f, -W + .56f, .95f, 1.12f, z - .015f, z + .015f, Slot("brass", new Color(.74f, .54f, .29f), .6f), false);
-        Text(Facing(-W + .12f, 2.14f, -2.775f, 90f), Vector3.zero, new Vector2(1.2f, .24f), .17f, UIKit.Amber, TextAlignmentOptions.Center).text = "LOCKER";
-        _spots.Add((HouseSpot.Locker, new Vector3(-W + 1.4f, 0f, -2.775f)));
+        foreach (float z in new[] { -3.66f, -3.49f }) Block("LockerHandle", -W + .52f, -W + .56f, .95f, 1.12f, z - .015f, z + .015f, Slot("brass", new Color(.74f, .54f, .29f), .6f), false);
+        Text(Facing(-W + .12f, 2.14f, -3.575f, 90f), Vector3.zero, new Vector2(1.2f, .24f), .17f, UIKit.Amber, TextAlignmentOptions.Center).text = "LOCKER";
+        Put("Interior/Int_HBookcase", 3.3f, 0f, D - .02f, 180f);
+        _spots.Add((HouseSpot.Locker, new Vector3(-W + 1.4f, 0f, -3.575f)));
 
         // Where to go tonight: one card per city, the chosen one lit.
         for (int i = 0; i < 3; i++)
@@ -302,20 +348,20 @@ public sealed class CrewHouse : MonoBehaviour
             }
             _spots.Add((Tools[i], new Vector3(x, 0f, -D + 1f)));
         }
-        foreach (float x in new[] { 2.75f, 3.75f }) Put("Interior/Int_HHats", x, 0f, -D + .5f);
+        foreach (float x in new[] { HatA, HatB }) Put("Interior/Int_HHats", x, 0f, -D + .5f);
         int arm = 0;
         for (int i = 1; i < LootTable.Count; i++)
         {
             if (!LootTable.Get((Loot)i).Worn) continue;
             // The two whole heads on top, everything else on the arms.
             bool whole = (Loot)i is Loot.StatueHead or Loot.DogHead;
-            float a = Mathf.PI * (.25f + .5f * (arm / 2)), reach = whole ? 0f : .25f, x = whole ? (Loot)i == Loot.StatueHead ? 2.75f : 3.75f : arm % 2 == 0 ? 2.75f : 3.75f;
+            float a = Mathf.PI * (.25f + .5f * (arm / 2)), reach = whole ? 0f : .25f, x = whole ? (Loot)i == Loot.StatueHead ? HatA : HatB : arm % 2 == 0 ? HatA : HatB;
             var hat = Put(LootTable.Get((Loot)i).Model, x + reach * Mathf.Cos(a), whole ? 2.0f : 1.61f, -D + .5f + reach * Mathf.Sin(a), 0f, false);
             hat.gameObject.SetActive(false);
             _hats[(Loot)i] = hat;
             if (!whole) arm++;
         }
-        _spots.Add((HouseSpot.Hats, new Vector3(3.25f, 0f, -D + 1.35f)));
+        _spots.Add((HouseSpot.Hats, new Vector3((HatA + HatB) * .5f, 0f, -D + 1.35f)));
 
         // The fridge, with the best of every night on it.
         Put("Interior/Int_HFridge", FridgeX, 0f, D - .02f, 180f);
@@ -323,40 +369,45 @@ public sealed class CrewHouse : MonoBehaviour
         _spots.Add((HouseSpot.Fridge, new Vector3(FridgeX, 0f, D - 1.5f)));
 
         // What bottle caps are for.
-        Put("Interior/Int_HVending", W - .02f, 0f, 2.35f, -90f);
-        Lamp(W - 1.1f, 1.7f, 2.35f, new Color(1f, .45f, .75f), 5f, 3.5f);
-        _spots.Add((HouseSpot.Machine, new Vector3(W - 1.7f, 0f, 2.35f)));
+        Put("Interior/Int_HVending", W - .02f, 0f, ShopZ, -90f);
+        Lamp(W - 1.1f, 1.7f, ShopZ, new Color(1f, .45f, .75f), 5f, 3.8f);
+        _spots.Add((HouseSpot.Machine, new Vector3(W - 1.7f, 0f, ShopZ)));
+        Put("Interior/Int_HSign", W, 2.72f, ShopZ, -90f, false);
+        Text(Facing(W - .115f, 2.72f, ShopZ, -90f), Vector3.zero, new Vector2(1.7f, .4f), .30f, new Color(1f, .86f, .55f), TextAlignmentOptions.Center).text = "UPGRADES";
+        Put("Interior/Int_HRunner", W - 1.75f, 0f, ShopZ, 90f, false);
 
         // The rest of a house nobody cleans.
-        Put("Interior/Int_PPoolTable", 4.4f, 0f, -2.6f, 90f);
-        Put("Interior/Int_PJukebox", W - .4f, 0f, D - .8f, -90f);
-        Put("Interior/Int_PDartboard", 4.4f, 1.75f, -D + .02f, 0f, false);
+        Put("Interior/Int_PPoolTable", -4.6f, 0f, -1.55f, 90f);
+        Put("Interior/Int_PCueRack", 2.63f, 1.45f, -4.75f, -90f, false);
+        Put("Interior/Int_PJukebox", 5.4f, 0f, D - .42f, 180f);
+        Put("Interior/Int_PPinball", W - 1.0f, 0f, D - .85f, 180f);
+        Put("Interior/Int_PDartboard", -W + .02f, 1.75f, -4.62f, 90f, false);
         Put("Interior/Int_PArcadeA", -W + 1.1f, 0f, -D + .45f, 0f);
-        Put("Interior/Int_PNeonBolt", W - .06f, 2.3f, 3.45f, -90f, false);
-        Put("Interior/Int_PPennants", -3.5f, H - .25f, -2.6f, 0f, false); Put("Interior/Int_PPennants", 3.5f, H - .25f, .9f, 0f, false);
-        foreach (var p in new[] { new Vector2(-3.4f, 1.6f), new Vector2(4.4f, -2.6f) }) Put("Interior/Int_DivePendant", p.x, H, p.y, 0f, false, slot: LampPaint);
-        Lamp(-3.4f, 2.3f, 1.4f, warm, 15f, 10f); Lamp(4.2f, 2.3f, -2.2f, warm, 15f, 10f); Lamp(-4.6f, 2.5f, -1.6f, new Color(1f, .86f, .66f), 9f, 7f);
-        Lamp(-W + 1.5f, 2.4f, D - 1.6f, new Color(1f, .8f, .5f), 6f, 4.5f); Lamp(-.4f, 2.6f, -2.6f, new Color(1f, .8f, .58f), 9f, 7f);
+        Put("Interior/Int_PNeonBolt", 4.43f, 2.2f, 5.1f, 90f, false);
+        Put("Interior/Int_PPennants", -5.9f, H - .25f, -3.6f, 0f, false); Put("Interior/Int_PPennants", 6f, H - .25f, .3f, 0f, false);
+        foreach (var p in new[] { new Vector2(-5.15f, D - 2.5f), new Vector2(-4.6f, -1.55f), new Vector2(5.2f, -.6f) }) Put("Interior/Int_DivePendant", p.x, H, p.y, 0f, false, slot: LampPaint);
+        Lamp(-5.15f, 2.4f, D - 2.4f, new Color(1f, .84f, .60f), 11f, 7.5f); Lamp(5.2f, 2.4f, -.6f, warm, 12f, 8.5f); Lamp(-4.9f, 2.4f, -1.5f, new Color(1f, .82f, .58f), 14f, 9f);
+        Lamp(-.4f, 2.6f, -2.8f, new Color(1f, .8f, .58f), 9f, 7f);
         Lamp(0f, 1.1f, D - 1.2f, new Color(1f, .45f, .14f), 6f, 6.5f).gameObject.AddComponent<LightFlicker>();
         Lamp(0f, 2.4f, 2.9f, new Color(1f, .8f, .58f), 4f, 4f);
 
         // Garage.
         Material sheet = Slot("sheet", new Color(.42f, .44f, .45f), .4f);
         var shutter = Put("Painted/R_Shutter", G1 - .02f, 0f, -1.2f, -90f, false, slot: s => sheet);
-        shutter.localScale = new Vector3(4.6f, 1f, 1f);
-        _bench = Put("Interior/Int_HWorkbench", 10.8f, 0f, D - .02f, 180f).gameObject;
-        _wreck = Put("Interior/Int_HWreck", 10.8f, 0f, D - .05f, 180f).gameObject;
+        shutter.localScale = new Vector3(4.6f, 1.05f, 1f);
+        _bench = Put("Interior/Int_HWorkbench", BenchX, 0f, D - .02f, 180f).gameObject;
+        _wreck = Put("Interior/Int_HWreck", BenchX, 0f, D - .05f, 180f).gameObject;
         Put("Painted/A_TyreStack", G1 - 1f, 0f, D - .8f, 40f);
         Put("Painted/A_PalletStack", G0 + .9f, 0f, -D + .8f, 8f);
-        Put("Interior/Int_PMotorbike", 11.2f, 0f, -2.9f, 20f);
-        _goal = Text(Facing(10.8f, 2.68f, D - .04f, 180f), Vector3.zero, new Vector2(5.4f, .7f), .27f, UIKit.Amber, TextAlignmentOptions.Center);
-        _garage = Lamp(10.8f, 2.7f, 2.2f, new Color(.80f, .92f, 1f), 10f, 9f);
-        Lamp(11f, 2.5f, -2.4f, new Color(1f, .72f, .45f), 4f, 7f);
+        Put("Interior/Int_PMotorbike", 12.2f, 0f, -2.9f, 20f);
+        _goal = Text(Facing(BenchX, 2.68f, D - .04f, 180f), Vector3.zero, new Vector2(5.4f, .7f), .27f, UIKit.Amber, TextAlignmentOptions.Center);
+        _garage = Lamp(BenchX, 2.7f, 2.2f, new Color(.80f, .92f, 1f), 10f, 10f);
+        Lamp(BenchX + .2f, 2.5f, -2.4f, new Color(1f, .72f, .45f), 4f, 7f);
         _flicker = _garage.gameObject.AddComponent<LightFlicker>();
-        _spots.Add((HouseSpot.Bench, new Vector3(10.8f, 0f, D - 1.5f)));
+        _spots.Add((HouseSpot.Bench, new Vector3(BenchX, 0f, D - 1.5f)));
         for (int i = 0; i < 4; i++)
         {
-            var gun = Put("Interior/Int_HPlungerGun", 10.35f + .0f * i, 1.18f + .22f * i, D - .16f, 90f, false);
+            var gun = Put("Interior/Int_HPlungerGun", BenchX - .45f, 1.18f + .22f * i, D - .16f, 90f, false);
             gun.gameObject.SetActive(false);
             _rack.Add(gun.gameObject);
         }

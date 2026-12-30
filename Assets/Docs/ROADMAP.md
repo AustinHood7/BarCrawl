@@ -16,7 +16,7 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 |---|---|---|---|
 | **House** | Works | The game loads into it, solo, without a menu. Phone to invite or join (online by code, LAN), city board, wardrobe, weapon locker, keg, fridge with photos. Joining mid-run is allowed | Settings menu, a quit button, Steam invites. Furniture of your own |
 | **Briefing** | Works | Walk-in meeting bar by the taxi. Core Mode skips it and goes straight from the house into the run | Nothing that blocks the loop |
-| **Run: earn** | Works | Bars with their own menus, 24 drinks, traits and mixes, items, rising payouts, house nights. No target | Something to spend the money on in the full game |
+| **Run: earn** | Works | Bars with their own menus, 24 drinks, traits and mixes, items, rising payouts, house nights. No target | More to spend it on: upgrades and clothes are in, furniture isn't |
 | **Run: trouble** | Works | Street encounters, rival crews, chaos meter, brawls, muggings, weapons, traffic | Police |
 | **Run: get home** | Works | Last call at 12 minutes, sunrise at 15, unbanked money lost, friends help each other up or drag each other home. Whoever is in early waits in the house | Carrying a friend. More to do once you are home and others are not |
 | **The morning after** | Works | Everybody is back in the house with one card and a row for every player, on every machine | Awards, scars, the bedtime routine |
@@ -79,9 +79,9 @@ Grain Rot notes come from its press release, fan wikis and one review, not from 
 - **Loading (done).** The game starts a solo session in the house by itself. The city is still generated when the session starts and again whenever the host picks another one, not when the crew leaves: that keeps the map on the wall live, and a built game stands in the house about two seconds after it starts.
 - **Inviting (done).** Going online or joining restarts the session behind a short fade, so the game stays playable without internet. The crew's money, shelf and night come along.
 - **Phases (done).** `NightPhase.House` is new. Home lasts four seconds, then the next night begins by itself.
-- **Saving.** Looks, lockers, recipes and lifetime earnings are already saved in PlayerPrefs under separate keys. The house needs a proper save file for savings, furniture and upgrades.
+- **Saving.** Looks, lockers, recipes and lifetime earnings are already saved in PlayerPrefs under separate keys. **Done:** one save file with a checksum and a backup (`SaveFile`) holds savings, upgrades, clothes, looks, lockers, recipes and the host's house. Furniture you place yourself is still to come.
 - **Quota (done).** Bars in town and starting cash have their own lists per night now (`barsByNight`, `cashByNight`, `coreCashByNight`), with the numbers the quota used to give.
-- **Models.** The bars already have a painted sofa, TV, rug, booths and lamps that can furnish a first house. A bed and kitchen are missing.
+- **Models.** The bars already have a painted sofa, TV, rug, booths and lamps that can furnish a first house. The kitchen, dressing corner and shop corner are built (`home.py`). A bed is missing.
 - **Cities.** All three are New York neighbourhoods. Travel will not feel like travel until one looks and plays differently.
 
 ---

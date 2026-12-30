@@ -25,6 +25,11 @@ public sealed class HouseTour : ReviewStage
             ("map", new(-2.4f, 1.7f, -.6f), new(-7f, 1.6f, -1.2f)),
             ("machine", new(2.6f, 1.7f, .6f), new(7f, 1.1f, 2.6f)),
             ("garage", new(8f, 2.2f, -3.4f), new(11.3f, 1f, 3.5f)),
+            ("whole", new(7.4f, 3.0f, -1.4f), new(-4f, .6f, 1.6f)),
+            ("whole2", new(-7.4f, 3.0f, -3.4f), new(3f, .6f, 1.6f)),
+            ("kitchen2", new(-2.4f, 1.75f, 1.2f), new(-6.2f, 1.1f, 5.4f)),
+            ("wardrobe2", new(5.6f, 1.75f, -1.2f), new(5.4f, 1.1f, -5.8f)),
+            ("shop", new(3.4f, 1.75f, 1.9f), new(8f, 1.4f, 4.1f)),
         };
         foreach (var (name, from, at) in shots) View("tour_" + name, h + from, h + at, 74f);
         QualitySettings.vSyncCount = 0; Application.targetFrameRate = -1;

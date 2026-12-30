@@ -68,7 +68,7 @@ A switch for the host, in the house behind Tab (off by default). **Get as drunk 
 | After last call | Bars close | Bars close and the lamps go out street by street, the far side of town first, home last |
 | Dragged home knocked out | Plain pay, no powers kept | Full pay for how drunk you are, powers kept. The HUD shows what a friend on the ground is worth. |
 
-**The crew's house.** A living room and a garage. Both modes live here; the garage, the shelf, the hats and the machine only do something in Core Mode. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick one of three cities. The map lists every bar with its special, items and house night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
+**The crew's house.** A living room and a garage. Both modes live here; the garage, the shelf and the hats only do something in Core Mode. It is one big room with a place for each thing: a kitchen with the keg and the fridge, chairs round the fire, the city board and the pool table, a dressing corner, the machine's corner, and the front door with the phone. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick one of three cities. The map lists every bar with its special, items and house night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
 
 **What the house is for.** Money that gets home goes to your bank and to the crew's money. The crew's money pays for things in the garage. The first chain:
 
@@ -136,13 +136,29 @@ Any one of the three opens the garage repair. Each can only be won once.
 
 The first card of the very first night has no twist.
 
-**Two kinds of money.** Dollars belong to the night: you spend them at bars, muggers take them. Bottle caps belong to you: nothing ever takes them away. Every $10 that gets home is a cap, a dare is 20, and the first time the crew brings home a new trophy everybody gets 25. The starting wallet no longer grows with what you banked before.
+**Two kinds of money.** Dollars belong to the night: you spend them at bars, muggers take them. Bottle caps belong to you: nothing ever takes them away. Every $10 that gets home is a cap, a dare is 20, and the first time the crew brings home a new trophy everybody gets 25. The starting wallet no longer grows with what you banked before. Both modes pay caps.
 
 **Secret dares.** When the crawl starts everybody gets one dare only they can read, never the same one twice in a row: get hit by a car, fall over four times, put a friend on the floor, floor two strangers, try the special at one particular bar, drink at four bars, go through four bins, walk home in something you found, be the last one home, get home hammered, carry the trophy yourself, drag a friend home, or stand next to the statue once it's awake. It pays the moment it's done and the crew only then hears what it was. If a friend is acting strangely, that's probably why.
 
 **Last orders.** In the last minute before the bars close every new stop pays double. One more, or start walking?
 
-**The machine.** A vending machine in the living room takes caps. Try anything on before you pay. You wear one thing in each place. Gear changes how you play and always has a catch:
+**Upgrades (both modes).** The machine sells what stays for good. None of it makes you walk straighter. Personal upgrades cost your caps, belong to you and come along to other people's houses:
+
+| Upgrade | Caps per level | What it does |
+|---|---|---|
+| Deep Pockets | 25, 60, 120 | $10 more in your pocket every night |
+| Thick Skin | 35, 80, 150 | 15 more health |
+| Quick Riser | 25, 55, 100 | Back on your feet 13% faster |
+| First Round | 30, 75 | First drink at a bar each night half price, then free |
+| Strong Back | 30, 65 | Drag friends home faster |
+| Sock Money | 45 | Muggers only find half your cash |
+| Salts in the Lining | 110 | One dose of smelling salts every night |
+| Foghorn | 20 | Every drink ends in a burp the whole street hears |
+| Prize Fighter | 35 | Whoever you floor goes down in confetti |
+
+House upgrades are paid from the crew's money (saved with the host's house) by anybody at the machine, and work for everybody who is there that night: **Bigger Keg** ($150, 350: one more drink on the house), **House Kitty** ($200, 400, 700: everybody leaves with $5 more), **First-Aid Kit** ($250, 500: wake from a knockout with 15 more health).
+
+**Gear and clothes.** The machine also sells gear, the wardrobe everything that's only for show (*Special pieces*). Try anything on before you pay. You wear one thing in each place. Gear changes how you play and always has a catch:
 
 | Gear | Caps | Good | Bad |
 | --- | --- | --- | --- |
@@ -153,7 +169,7 @@ The first card of the very first night has no twist.
 | Rubber Duck | 70 | Hits hurt 40% less | They push you half again as hard |
 | Keg Pack | 150 | Jump again in the air to take off, every 5 seconds | The statue hears it |
 
-The rest is for show: seven hats (15 to 120), four faces (10 to 35), three colours for your own clothes (20, solid gold 150) and three ways to fall over (30 to 75). A hat you found on the street goes over one you bought. Everything in the wardrobe stays free. A good night is worth 30 to 50 caps, so there's something new every night or two and the big things take a few. The prices are first guesses.
+The rest is for show: nine hats (15 to 120), five faces (10 to 35), five colours for your own clothes (20, solid gold 150) and three ways to fall over (30 to 75). A hat you found on the street goes over one you bought. Everything in the wardrobe stays free. A good night is worth 30 to 50 caps, so there's something new every night or two and the big things take a few. The prices are first guesses. Your own clothes, hair and colours stay free.
 
 **Photos of the night.** A hidden camera follows everybody and keeps the best picture of each kind of moment: the theft, the escape, the statue right behind you, a car, a knockout, being dragged home, and one of the crew before it all started. Nobody is told. The morning after, the pictures come up one by one in the house with the time and a caption. Anyone can pick the one that goes on the fridge, otherwise the best one does. The fridge holds six, one per night, and stays between sessions on the host's machine.
 

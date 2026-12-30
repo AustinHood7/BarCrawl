@@ -122,7 +122,7 @@ public sealed class CityReview : CityReviewBase
         state.Value = full;
         yield return Wait(.6f);
         View("city_shelf", h + new Vector3(-3.6f, 1.75f, -2.6f), h + new Vector3(-3.6f, 1.5f, -5f), 62f);
-        View("city_hats", h + new Vector3(3.25f, 1.9f, -2.7f), h + new Vector3(3.25f, 1.55f, -4.6f), 50f);
+        View("city_hats", h + new Vector3(6.67f, 1.9f, -3.4f), h + new Vector3(6.67f, 1.55f, -5.4f), 50f);
         View("city_cards_found", h + new Vector3(-4.9f, 1.95f, 1.5f), h + new Vector3(-7f, 1.95f, 1.5f), 56f);
         yield return House(HouseSpot.Fingers, Vector3.back);
         Expect(_me.Kit.Hand == Loot.Finger && _night.HouseNow.Count(Loot.Finger) == 1 && _night.HouseNow.Count(Loot.Whistle) == 2, "one finger off the shelf");
