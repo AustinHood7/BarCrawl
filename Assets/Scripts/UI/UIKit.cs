@@ -257,7 +257,7 @@ public static class UIKit
         >= DrinkType.Volcano and <= DrinkType.MoonJuice => d.ToString(),   // house specials: the glass they come in
         DrinkType.Lager or DrinkType.IPA or DrinkType.Stout => "Beer",
         DrinkType.Water or DrinkType.EnergyDrink => "Water",
-        DrinkType.Margarita or DrinkType.EspressoMartini or DrinkType.LongIsland => "Cocktail",
+        DrinkType.Champagne or DrinkType.Margarita or DrinkType.EspressoMartini or DrinkType.LongIsland => "Cocktail",
         _ => "Shot"
     });
 
@@ -473,6 +473,7 @@ public static class UIKit
         Img(root, "Face", Kit("Key"), Color.white).rectTransform.Fill(-2f, -1f, -2f, -4f);
         var label = Label(root, "Text", key, Face.Display, height * 0.66f, PaperInk, TextAlignmentOptions.Center, Inked(Face.Display));
         label.rectTransform.Fill(0f, 0f, 0f, 3f);
+        label.font.TryAddCharacters(key);   // a dynamic font measures short until it has the glyphs
         float w = Mathf.Max(height, label.GetPreferredValues(key).x + height * 0.6f);
         root.sizeDelta = new Vector2(w, height);
         return root;

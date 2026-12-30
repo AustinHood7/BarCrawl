@@ -75,13 +75,13 @@ public class MenuView : MonoBehaviour
         // Backdrop: darken the scene, heavier at the bottom.
         var shade = UIKit.Img(_menu, "Shade", null, Color.white, true);
         shade.rectTransform.Fill();
-        shade.gameObject.AddComponent<UIGradient>().Set(new Color(0.08f, 0.04f, 0.07f, 0.66f), new Color(0.08f, 0.04f, 0.06f, 0.92f), true);
+        shade.gameObject.AddComponent<UIGradient>().Set(new Color(0.08f, 0.04f, 0.07f, 0.45f), new Color(0.08f, 0.04f, 0.06f, 0.82f), true);
 
         var logo = UIKit.Img(_menu, "Logo", UIKit.Art("UI/Logo"), Color.white);
-        logo.rectTransform.At(UIKit.Top, new Vector2(0f, 6f), new Vector2(480f, 300f));
+        logo.rectTransform.At(UIKit.TopLeft, new Vector2(150f, 6f), new Vector2(480f, 300f));
 
         const float w = 640f, h = 610f;
-        var card = UIKit.Panel(_menu, "Card", UIKit.Pink, 0.22f).At(UIKit.Top, new Vector2(0f, -300f), new Vector2(w, h));
+        var card = UIKit.Panel(_menu, "Card", UIKit.Pink, 0.22f).At(UIKit.TopLeft, new Vector2(70f, -300f), new Vector2(w, h));
         _formGroup = card.gameObject.AddComponent<CanvasGroup>();
         float x = 40f, cw = w - 80f, y = -30f;
 
@@ -144,10 +144,10 @@ public class MenuView : MonoBehaviour
 
     void BuildSession(RectTransform root)
     {
-        _session = UIKit.Panel(root, "Session", UIKit.Cyan, 0.14f).At(UIKit.TopRight, new Vector2(-28f, -24f), new Vector2(420f, 124f));
+        _session = UIKit.Panel(root, "Session", UIKit.Cyan, 0.14f).At(UIKit.TopRight, new Vector2(-28f, -24f), new Vector2(396f, 124f));
         _sessionGroup = _session.gameObject.AddComponent<CanvasGroup>();
 
-        _sessionCodeRow = UIKit.Node("Code Row", _session).At(UIKit.TopLeft, new Vector2(0f, 0f), new Vector2(420f, 58f));
+        _sessionCodeRow = UIKit.Node("Code Row", _session).At(UIKit.TopLeft, new Vector2(0f, 0f), new Vector2(396f, 58f));
         L(_sessionCodeRow, "Label", "JOIN CODE", UIKit.Face.Display, 20f, UIKit.Dim, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(22f, -20f), new Vector2(110f, 22f));
         _code = L(_sessionCodeRow, "Code", "", UIKit.Face.Display, 44f, UIKit.Text, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(122f, -8f), new Vector2(190f, 46f), UIKit.Painted(UIKit.Face.Display));
         _code.characterSpacing = 8f;
@@ -183,7 +183,7 @@ public class MenuView : MonoBehaviour
         _leave.root.gameObject.SetActive(canLeave);   // alone at home there's nowhere to leave to
         bool hasCode = !string.IsNullOrEmpty(code);
         _sessionCodeRow.gameObject.SetActive(hasCode);
-        _session.sizeDelta = new Vector2(420f, hasCode ? 124f : 70f);
+        _session.sizeDelta = new Vector2(396f, hasCode ? 124f : 70f);
         if (hasCode) _code.text = code;
         _copy.label.text = Time.unscaledTime - _copiedAt < 1.5f ? "COPIED" : "COPY";
         _role.text = $"{role.ToUpperInvariant()}  ·  {players}/{ConnectionMenu.MaxPlayers}";

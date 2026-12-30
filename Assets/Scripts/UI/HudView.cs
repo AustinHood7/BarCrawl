@@ -284,14 +284,15 @@ public class HudView : MonoBehaviour
         // Key hints under the card.
         var hints = UIKit.Node("Hints", _root).At(UIKit.Top, new Vector2(0f, -436f), new Vector2(900f, 40f));
         _hints = AddFade(hints, new Vector2(0f, 20f));
+        UIKit.Panel(hints, "Back", UIKit.Amber, 0f).At(UIKit.Center, Vector2.zero, new Vector2(760f, 48f));
         var tab = UIKit.KeyCap(hints, "TAB", 34f);
         tab.anchorMin = tab.anchorMax = tab.pivot = UIKit.Center;
-        tab.anchoredPosition = new Vector2(-300f, 0f);
-        _hintMouse = L(hints, "Mouse", "frees the mouse", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(-50f, 0f), new Vector2(380f, 34f));
+        tab.anchoredPosition = new Vector2(-326f, 0f);
+        _hintMouse = L(hints, "Mouse", "frees the mouse", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(-92f, 0f), new Vector2(380f, 34f));
         var v = UIKit.KeyCap(hints, "V", 34f);
         v.anchorMin = v.anchorMax = v.pivot = UIKit.Center;
-        v.anchoredPosition = new Vector2(190f, 0f);
-        L(hints, "View", "first / third person", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(330f, 0f), new Vector2(240f, 34f));
+        v.anchoredPosition = new Vector2(116f, 0f);
+        L(hints, "View", "first / third person", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(264f, 0f), new Vector2(240f, 34f));
     }
 
     // Core Mode, at home: tonight and what to go after next, in two lines out of the way.
@@ -453,9 +454,9 @@ public class HudView : MonoBehaviour
         // Drinks menu.
         _menuRoot = UIKit.Panel(_root, "Menu", UIKit.Amber, 0.25f, "Chalk").At(UIKit.Center, new Vector2(0f, 0f), new Vector2(680f, 640f));
         _menu = AddFade(_menuRoot, new Vector2(0f, -20f), 0.94f);
-        _menuKicker = L(_menuRoot, "Kicker", "TONIGHT'S MENU", UIKit.Face.Display, 24f, UIKit.Dim, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -22f), new Vector2(600f, 26f));
+        _menuKicker = L(_menuRoot, "Kicker", "TONIGHT'S MENU", UIKit.Face.Display, 24f, UIKit.Dim, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -30f), new Vector2(600f, 26f));
         _menuKicker.characterSpacing = 8f;
-        _menuVenue = L(_menuRoot, "Venue", "", UIKit.Face.Display, 66f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -42f), new Vector2(620f, 86f));
+        _menuVenue = L(_menuRoot, "Venue", "", UIKit.Face.Display, 66f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -46f), new Vector2(620f, 86f));
         _menuVenue.overflowMode = TextOverflowModes.Ellipsis; // needs the full line height, or Ellipsis hides everything
         _menuDivider = UIKit.Img(_menuRoot, "Divider", UIKit.Rounded(1), Color.white);
         _menuDivider.rectTransform.At(UIKit.Top, new Vector2(0f, -126f), new Vector2(560f, 3f));
@@ -464,9 +465,9 @@ public class HudView : MonoBehaviour
         _mixerButton.root.At(UIKit.Top,new Vector2(0f,-143f),new Vector2(612f,52f));
         _rewardText = L(_menuRoot,"Reward","",UIKit.Face.Bold,22f,UIKit.Good,TextAlignmentOptions.Center,UIKit.Top,new Vector2(0f,-201f),new Vector2(614f,34f));
         _mixHint = L(_menuRoot,"Mixer rule","",UIKit.Face.Body,20f,UIKit.Muted,TextAlignmentOptions.Center,UIKit.Top,new Vector2(0f,-232f),new Vector2(610f,30f));
-        _menuFooter = L(_menuRoot, "Footer", "", UIKit.Face.Body, 21f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.BottomLeft, new Vector2(34f, 22f), new Vector2(420f, 30f));
+        _menuFooter = L(_menuRoot, "Footer", "", UIKit.Face.Body, 21f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.BottomLeft, new Vector2(40f, 32f), new Vector2(420f, 30f));
 
-        _menuCash = L(_menuRoot, "Cash", "", UIKit.Face.Display, 32f, UIKit.Good, TextAlignmentOptions.Right, UIKit.BottomRight, new Vector2(-34f, 20f), new Vector2(200f, 34f));
+        _menuCash = L(_menuRoot, "Cash", "", UIKit.Face.Display, 32f, UIKit.Good, TextAlignmentOptions.Right, UIKit.BottomRight, new Vector2(-40f, 30f), new Vector2(200f, 34f));
     }
 
 
@@ -492,7 +493,7 @@ public class HudView : MonoBehaviour
             var price = L(b.root, "Price", "", UIKit.Face.Display, 54f, UIKit.Amber, TextAlignmentOptions.Right, UIKit.Right, new Vector2(-24f, 0f), new Vector2(120f, 56f), UIKit.Painted(UIKit.Face.Display));
             _menuRows.Add((b, g, icon, name, blurb, price));
         }
-        float h = 268f + count * 94f + 66f;
+        float h = 268f + count * 94f + 74f;
         _menuRoot.sizeDelta = new Vector2(680f, h);
     }
 
@@ -508,6 +509,7 @@ public class HudView : MonoBehaviour
         _rStatus = UIKit.Chip(_resultsRoot, "Status", "", UIKit.Good, 44f, 34f);
         _rStatus.root.At(UIKit.Top, new Vector2(0f, -170f), new Vector2(550f, 44f));
         _rHome = L(_resultsRoot, "Home", "", UIKit.Face.Body, 24f, UIKit.PaperMuted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -268f), new Vector2(720f, 108f), UIKit.Inked(UIKit.Face.Body));
+        _rHome.lineSpacing = 16f;
         for (int i = 0; i < ConnectionMenu.MaxPlayers; i++)
         {
             var row = UIKit.Img(_resultsRoot, "Row " + i, UIKit.Rounded(6), UIKit.A(UIKit.PaperInk, 0.07f)).rectTransform;
@@ -597,7 +599,7 @@ public class HudView : MonoBehaviour
         var tint=d.chaosLevel switch { 1 => UIKit.Cyan, 2 => UIKit.Amber, 3 => UIKit.Pink, _ => UIKit.Bad };
         _chaosText.transform.parent.gameObject.SetActive(!d.core);
         _chaosText.color=tint;
-        _chaosText.text=$"CHAOS {d.chaosLevel}   ·   {d.chaosName}";
+        _chaosText.text=string.IsNullOrEmpty(d.chaosName) ? $"CHAOS {d.chaosLevel}" : $"CHAOS {d.chaosLevel}   ·   {d.chaosName}";
         for (int i=0;i<_chaosBars.Length;i++)
         {
             var bar=_chaosBars[i];
@@ -768,6 +770,7 @@ public class HudView : MonoBehaviour
     public void SetMenu(bool open, string venue, Color accent, IReadOnlyList<MenuRow> rows, Mixer mixer = Mixer.Plain, int reward = 0, string kicker = null, bool core = false)
     {
         Show(_menu, open);
+        Show(_clock, _mode == HudMode.Run && !open);   // the board hangs where the clock is
         _menuKicker.text = kicker ?? "TONIGHT'S MENU";
         if (!open || rows == null) return;
         EnsureMenuRows(rows.Count);

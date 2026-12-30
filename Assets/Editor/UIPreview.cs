@@ -15,7 +15,7 @@ using UnityEngine.Rendering;
 [InitializeOnLoad]
 public static class UIPreview
 {
-    const string Version = "2";
+    const string Version = "3";
     const string Stamp = "Library/UIPreview.version";
     const int W = 1920, H = 1080;
 
@@ -121,7 +121,7 @@ public static class UIPreview
             hud.SetMode(HudMode.Run);
             hud.SetRun(new HudView.RunData
             {
-                night = 2, city = city, bars = 2, drinks = 3, crew = 325, carried = 225, drunk = .74f, clock = "11:48 PM", next = "LAST CALL AT 2:00 AM",
+                night = 2, city = city, bars = 2, drinks = 3, crew = 325, carried = 225, drunk = .74f, chaos = 47, chaosLevel = 3, chaosName = "PUBLIC MENACE", clock = "11:48 PM", next = "LAST CALL AT 2:00 AM",
                 progress = 0.3f, lastCallMark = 4f / 7f,
             });
             hud.SetFeed(new[]
@@ -146,7 +146,7 @@ public static class UIPreview
             {
                 var d = Drinks.Shelf[i];
                 var info = Drinks.Get(d);
-                rows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = info.MenuText, price = info.Price, reason = d == DrinkType.EspressoMartini ? "Not enough cash ($9)." : null });
+                rows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = info.MenuText, price = info.Price, reason = info.Price > 7 ? $"Not enough cash (${info.Price})." : null });
             }
             hud.SetCash(7);
             hud.SetMenu(true, bar0, c0, rows);
@@ -157,7 +157,7 @@ public static class UIPreview
             hud.SetMenu(false, null, Color.white, null);
             hud.SetRun(new HudView.RunData
             {
-                night = 2, city = city, bars = 4, drinks = 6, crew = 700, carried = 450, drunk = .95f, clock = "2:41 AM", next = "LAST CALL!  HOME BY 5:00 AM",
+                night = 2, city = city, bars = 4, drinks = 6, crew = 700, carried = 450, drunk = .95f, chaos = 93, chaosLevel = 5, chaosName = "CITY EMERGENCY", clock = "2:41 AM", next = "LAST CALL!  HOME BY 5:00 AM",
                 lastCallPassed = true, progress = 0.67f, lastCallMark = 4f / 7f,
             });
             hud.SetFeed(new HudView.FeedItem[0]);
