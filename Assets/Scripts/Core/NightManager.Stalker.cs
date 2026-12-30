@@ -269,6 +269,9 @@ public partial class NightManager
         }
         // The trail stops here. Is there something here to be inside of?
         if (Time.time - k.Lost < 2f && LookIn(ref s, m, k, k.Trail)) return;
+        // Somewhere it can't get to? Think again, but not every frame: a search for a way that isn't there goes through the whole city.
+        if (Time.time < k.Next) { m.Speed = 0f; return; }
+        k.Next = Time.time + .6f;
         // Nothing. Somewhere round where people are, it will find something: never right on top of them.
         k.Going = k.Roams = true; k.Goal = m.Position; k.Follow = 0f; k.Trail = 0; m.Repath = 0f;
         var p = Somebody();

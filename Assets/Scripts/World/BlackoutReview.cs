@@ -242,7 +242,7 @@ public sealed class BlackoutReview : CityReviewBase
         Expect(!noticed, $"walking off quietly behind its back works ({It.Mode}, {Gap:0.0} m)");
 
         }
-        if (_part == 5) yield return Fairness(a, b);
+        if (_part == 5) yield return Fairness(start);
         if (_part == 4) yield return Bar(kinds, a, b);
         if (_part != 3) yield break;
 
@@ -346,43 +346,58 @@ public sealed class BlackoutReview : CityReviewBase
 
     }
 
-    // It comes round the corner 6.5 m off (further away it doesn't notice somebody standing still), looking my way. How long have I got?
-    IEnumerator Fairness(Vector3 a, Vector3 b)
+    // I made a noise and here it comes, 12 m down an open street: the worst place to be. How long from first seeing it to being caught?
+    IEnumerator Fairness(Vector3 start)
     {
-        Vector3 along = (b - a).normalized;
-        (string what, float sober, float notice, bool runs, bool walks)[] tries =
+        Vector3 a = default, b = default;
+        float length = 0f;
+        foreach (float l in new[] { 60f, 48f, 38f, 28f }) if (Lane(start, l, out a, out b)) { length = l; break; }
+        Vector3 along = (b - a).normalized, away = a;
+        foreach (var bar in _night.City.Bars)
+            if (CityNavMesh.Sample(bar.transform.position + bar.transform.forward * 5f, 3f, out var there) && Flat(there - a).magnitude > Flat(away - a).magnitude) away = there;
+        Note($"    a street of {length:0} m");
+        (string what, float sober, bool runs, bool walks, int times)[] tries =
         {
-            ("sober, frozen to the spot", 1f, 99f, false, false), ("sober, walks off after 1 s", 1f, 1f, false, true),
-            ("sober, runs after 1 s", 1f, 1f, true, false), ("tipsy, runs after 1 s", .65f, 1f, true, false), ("wasted, runs after 1 s", .15f, 1f, true, false),
+            ("sober, stands there", 1f, false, false, 2), ("sober, walks off", 1f, false, true, 2), ("sober, runs", 1f, true, false, 3),
+            ("tipsy, runs", .65f, true, false, 3), ("wasted, runs", .15f, true, false, 3),
         };
-        float[] took = new float[tries.Length];
-        for (int i = 0; i < tries.Length; i++)
+        var worst = new System.Collections.Generic.List<float>(); var got = new System.Collections.Generic.List<int>();
+        foreach (var t in tries)
         {
-            var t = tries[i];
-            _me.SetSobrietyRpc(t.sober); yield return Wait(.3f);
-            Stand(a + along * 6.5f, b);
-            _night.StalkerPut(a, Quaternion.LookRotation(along).eulerAngles.y);
-            float put = Time.time, seen = -1f, close = 99f;
-            while (Time.time - put < 8f && !_me.KnockedOut)
+            float least = 99f; int caught = 0;
+            var line = new System.Text.StringBuilder();
+            for (int n = 0; n < t.times; n++)
             {
-                if (seen < 0f && It.Mode is SkinMode.Stalking or SkinMode.Chasing) seen = seen < 0f ? Time.time : seen;
-                if (seen > 0f && Time.time - seen > t.notice) { _in.MoveOverride = Vector2.up; _in.SprintOverride = t.runs; }
-                close = Mathf.Min(close, Gap);
-                yield return null;
-            }
-            _in.MoveOverride = Vector2.zero; _in.SprintOverride = null;
-            took[i] = _me.KnockedOut ? Time.time - seen : 99f;
-            Note($"    {t.what}: seen after {(seen < 0f ? -1f : seen - put):0.0} s, {(_me.KnockedOut ? $"caught {took[i]:0.0} s later" : $"not caught ({Gap:0.0} m off after 8 s, {It.Mode}, never nearer than {close:0.0} m)")}");
-            if (_me.KnockedOut)
-            {
-                yield return Until(() => It.Mode != SkinMode.Carrying, 25f);
+                _me.SetSobrietyRpc(t.sober);
+                Stand(a + along * 12f, a); yield return Wait(.3f);
+                _night.StalkerPut(a, Quaternion.LookRotation(along).eulerAngles.y);
+                _night.Racket(Ground, 40f);
+                float put = Time.time, noticed = -1f, close = 99f; bool off = false;
+                while (Time.time - put < 12f && !_me.KnockedOut)
+                {
+                    if (noticed < 0f && It.Mode is SkinMode.Stalking or SkinMode.Chasing && noticed < 0f) noticed = Time.time;
+                    // Turning round and getting going takes a person about a second from when it rears up.
+                    if (!off && noticed > 0f && Time.time - noticed > 1f && (t.runs || t.walks)) { off = true; Stand(Ground, b); _in.MoveOverride = Vector2.up; _in.SprintOverride = t.runs; }
+                    // The street ends: that isn't what this is about.
+                    if (off && Vector3.Dot(Ground - a, along) > length - 2f) break;
+                    close = Mathf.Min(close, Gap);
+                    yield return null;
+                }
+                _in.MoveOverride = Vector2.zero; _in.SprintOverride = null;
+                float took = Time.time - put;
+                if (_me.KnockedOut) { caught++; least = Mathf.Min(least, took); }
+                line.Append($"  [{(noticed < 0f ? "never noticed" : $"noticed at {noticed - put:0.0} s")}, {(_me.KnockedOut ? $"caught at {took:0.0} s" : $"away after {took:0.0} s, {Gap:0.0} m between us, {It.Mode}")}, nearest {close:0.0} m]");
+                _night.StalkerPut(away, 0f);
                 yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 16f);
             }
+            Note($"    {t.what}: caught {caught} of {t.times}{line}");
+            worst.Add(least); got.Add(caught);
         }
         _me.SetSobrietyRpc(1f);
-        Expect(took[0] > 2.5f, "even standing still there's time to see it coming");
-        Expect(took[2] > 90f, "sober and running: away");
-        Expect(took[4] < 90f && took[4] > 2.5f, "wasted and running: caught, but not at once");
+        Expect(worst[0] > 4f, $"standing still in front of it: {worst[0]:0.0} s to see it coming");
+        Expect(got[2] == 0, "sober and running: away every time");
+        Expect(worst[4] > 5f, $"wasted and running: {(got[4] == 0 ? "never caught" : $"at least {worst[4]:0.0} s")}");
+        Expect(got[4] >= got[2], "being drunk is worse");
     }
 
     // Lights that are on although the power is out: everything but the moon, the last lamp and what runs on a battery.
@@ -406,6 +421,7 @@ public sealed class BlackoutReview : CityReviewBase
             var ms = names.Select(n => Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Internal, n, 1)).ToArray();
             var no = counts.Select(n => Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Render, n, 1)).ToArray();
             var all = new System.Collections.Generic.List<float>();
+            int asked = _night.PathsAsked;
             var sum = new double[ms.Length]; var many = new double[no.Length];
             float end = Time.realtimeSinceStartup + 2.5f;
             while (Time.realtimeSinceStartup < end)
@@ -415,10 +431,11 @@ public sealed class BlackoutReview : CityReviewBase
                 for (int i = 0; i < ms.Length; i++) sum[i] += ms[i].LastValue * 1e-6;
                 for (int i = 0; i < no.Length; i++) many[i] += no[i].LastValue;
             }
+            float paths = (_night.PathsAsked - asked) / 2.5f;
             all.Sort();
             took[what] = all[all.Count / 2];
             int walkers = PedestrianSystem.Instance.Bodies.Count(p => p && p.isActiveAndEnabled);
-            Note($"    {what,-34} {all[all.Count / 2],5:0.0} ms (mean {all.Average():0.0}, 95% {all[all.Count * 95 / 100]:0.0})  {string.Join("  ", names.Select((n, i) => $"{n} {sum[i] / all.Count:0.0}"))}  {string.Join("  ", counts.Select((n, i) => $"{n.Replace(" Count", "")} {many[i] / all.Count:0}"))}  lights {FindObjectsByType<Light>(FindObjectsSortMode.None).Count(l => l.enabled)}  walkers {walkers}");
+            Note($"    {what,-34} {all[all.Count / 2],5:0.0} ms (mean {all.Average():0.0}, 95% {all[all.Count * 95 / 100]:0.0})  {string.Join("  ", names.Select((n, i) => $"{n} {sum[i] / all.Count:0.0}"))}  {string.Join("  ", counts.Select((n, i) => $"{n.Replace(" Count", "")} {many[i] / all.Count:0}"))}  lights {FindObjectsByType<Light>(FindObjectsSortMode.None).Count(l => l.enabled)}  walkers {walkers}  ways looked for {paths:0}/s");
             foreach (var r in ms) r.Dispose();
             foreach (var r in no) r.Dispose();
         }

@@ -470,8 +470,12 @@ public partial class NightManager
         SkinWrite(index, s, m, true);
     }
 
+    /// <summary>Host, tests: how often anything in a skin has looked for a way somewhere.</summary>
+    internal int PathsAsked { get; private set; }
+
     void SkinAim(SkinSim m, Vector3 goal)
     {
+        PathsAsked++;
         m.Nav ??= new NavMeshPath();
         m.Corners = CityNavMesh.Path(m.Position, goal, m.Nav, m.Path, out _);
         m.Corner = 1;
