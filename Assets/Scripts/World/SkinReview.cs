@@ -222,7 +222,7 @@ public sealed class SkinReview : CityReviewBase
         yield return Until(() => Skin(1).Mode == SkinMode.Carrying, 14f);
         Expect(Skin(1).Mode == SkinMode.Carrying && _me.KnockedOut, "and takes me off the floor");
         yield return Wait(1.5f);
-        _night.FlashSkins(_night.SkinBody(1).Position + Vector3.up * 1.8f - Vector3.forward * 3f, Vector3.forward);
+        _night.FlashSkins(_night.SkinBody(1).Position + Vector3.up * 1.8f - Vector3.forward * 3f, Vector3.forward, 0);
         yield return Wait(.2f);
         Expect(Skin(1).Mode == SkinMode.Cowed && !_night.Taken(_me), "a flash makes it drop me");
         yield return Until(() => !_me.KnockedOut && !_pc.IsFallen && !_pc.IsGettingUp, 14f);

@@ -377,14 +377,15 @@ public class PedestrianNet : MonoBehaviour
             if (reporter == null || (reporter.transform.position - body.transform.position).sqrMagnitude > maxReportDistance * maxReportDistance) return;
             guarded = kind == PedHitKind.Punch && incoming != GuardDirection.None &&
                 body.GuardSide != GuardDirection.None && body.Facing(reporter.transform.position);
-            if (guarded && body.GuardSide == incoming)
+            bool walled = kind == PedHitKind.Punch && body.Walled && body.Facing(reporter.transform.position);
+            if (walled || guarded && body.GuardSide == incoming)
             {
                 body.Combat?.Provoke(sender, 0f, Time.time);
                 Broadcast(new Event { id = id, reaction = PedReaction.Block, point = reporter.transform.position,
                     target = sender, time = NetworkManager.Singleton.ServerTime.Time });
                 if (body.Combat != null && body.Combat.Profile.pressesAfterBlock &&
                     body.Combat.Ready(Time.time) && body.CanRiposte(reporter))
-                    TryCounter(body, reporter, PedestrianBody.MirrorSide(incoming), true);
+                    TryCounter(body, reporter, PedestrianBody.MirrorSide(incoming == GuardDirection.None ? GuardDirection.Left : incoming), true);
                 return;
             }
         }
@@ -460,6 +461,7 @@ public class PedestrianNet : MonoBehaviour
         {
             if (body.Combat != null) Unnerve(body, sender);
             NightManager.Instance?.ServerRivalDown(body);
+            NightManager.Instance?.ServerFoeDown(body, sender);
             if (culprit != null) culprit.ServerFloored(at);
             Bystanders(at, knockdownRadius, sender, id);
         }
@@ -626,7 +628,25 @@ public class PedestrianNet : MonoBehaviour
         EndTurn(body.Id, hit ? .9f : .5f);
         if (trip) Trip(body, player.OwnerClientId, direction);
         else SendCombatAction(body, PedReaction.StopCombo, player.OwnerClientId, player.transform.position);
+        if (hit && body.Combat != null && body.Combat.Profile.mugs) Snatch(body, player);
         if (hit) Bystanders(player.transform.position, punchRadius, player.OwnerClientId, body.Id);
+    }
+
+    // He ran you down for your money, and that's all he came for.
+    void Snatch(PedestrianBody body, NetworkPlayer player)
+    {
+        var night = NightManager.Instance;
+        if (Calm || night == null || night.CurrentPhase != NightPhase.Run || body.Loot > 0 || body.Hurt || player.Cash < 1 && night.Carried(player.OwnerClientId) < 1 || player.Has(BarGood.MoneyBelt)) return;
+        body.Combat.Disengage();
+        Steal(body, player);
+    }
+
+    /// <summary>Host: this one isn't a person any more.</summary>
+    internal void Forget(PedestrianBody body)
+    {
+        EndTurn(body.Id, .5f);
+        body.Combat?.Disengage();
+        body.DropWeapon();
     }
 
     internal void Trip(PedestrianBody body, ulong target, Vector3 direction) =>
@@ -737,6 +757,7 @@ public class PedestrianNet : MonoBehaviour
             if ((b.transform.position - down.transform.position).sqrMagnitude > 144f) continue;
             if (Hash01(b.Id, ++_eventCount) >= b.Combat.Profile.panic * (1.4f - b.Combat.Health(Time.time))) continue;
             b.Combat.Break(Time.time);
+            NightManager.Instance?.ServerFoeDown(b, culprit);   // ran for it: that counts
             SendCombatAction(b, PedReaction.Retreat, culprit, down.transform.position);
             return;
         }

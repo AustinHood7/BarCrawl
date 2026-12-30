@@ -636,7 +636,7 @@ public class FourPlayerCheck : MonoBehaviour
             if (s >= 0)
             {
                 var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(night);
-                var n = night.Night; n.Seed = int.Parse(args[s + 1]); n.Theme = int.Parse(args[s + 2]); state.Value = n;
+                var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None; n.Seed = int.Parse(args[s + 1]); n.Theme = int.Parse(args[s + 2]); state.Value = n;
                 while (night.City.Seed != n.Seed) yield return null;
                 yield return new WaitForSecondsRealtime(1f);
             }
@@ -1256,7 +1256,7 @@ public class FourPlayerCheck : MonoBehaviour
             for (int i = 0; i < 3 && night.Night.Twist == Twist.None; i++) night.ServerNextCity();
             // A stormy Brooklyn, whichever card it was.
             var v = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(night);
-            var n = v.Value;
+            var n = v.Value; n.Kind = NightKind.None; n.Goal = NightGoal.None;
             for (int i = 0; i < night.City.ThemeCount; i++) if (night.City.GetTheme(i).displayName == "Brooklyn") n.Theme = i;
             n.Twist = Twist.Storm; n.Seed = 4711 + 7919;
             v.Value = n;
@@ -1371,7 +1371,7 @@ public class FourPlayerCheck : MonoBehaviour
         {
             night.SetCoreMode(true);
             yield return Wait(.5f);
-            var n = night.Night;
+            var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
             for (int i = 0; i < night.City.ThemeCount; i++) if (LootTable.IsVillage(night.City.GetTheme(i))) n.Theme = i;
             n.Seed++;
             Var<NightManager.NightInfo>("_night").Value = n;
@@ -1516,7 +1516,7 @@ public class FourPlayerCheck : MonoBehaviour
             night.SetCoreMode(true);
             yield return Wait(.5f);
             var v = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night", Hidden).GetValue(night);
-            var n = v.Value;
+            var n = v.Value; n.Kind = NightKind.None; n.Goal = NightGoal.None;
             for (int i = 0; i < night.City.ThemeCount; i++) if (LootTable.IsVillage(night.City.GetTheme(i))) n.Theme = i;
             n.Seed++;
             var args = System.Environment.GetCommandLineArgs(); int same = System.Array.IndexOf(args, "-seed");
@@ -1679,7 +1679,7 @@ public class FourPlayerCheck : MonoBehaviour
         {
             night.SetCoreMode(true);
             yield return Wait(.5f);
-            var n = night.Night;
+            var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
             for (int i = 0; i < night.City.ThemeCount; i++) if (LootTable.IsVillage(night.City.GetTheme(i))) n.Theme = i;
             n.Seed++;
             Var<NightManager.NightInfo>("_night").Value = n;
@@ -1817,6 +1817,11 @@ public class FourPlayerCheck : MonoBehaviour
             yield return CitiesCheck(host,nm);
             yield break;
         }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-nights")>=0)
+        {
+            yield return NightsCheck.Go(host,nm);
+            yield break;
+        }
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-skins")>=0)
         {
             yield return SkinsCheck(host,nm);
@@ -1917,7 +1922,7 @@ public class FourPlayerCheck : MonoBehaviour
             {
                 var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager)
                     .GetField("_night",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance).GetValue(night);
-                var n = night.Night;
+                var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
                 n.Seed = 12345 + round;
                 n.Theme = round;
                 state.Value = n;

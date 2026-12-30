@@ -93,10 +93,10 @@ public abstract class ReviewStage : MonoBehaviour
     }
 
     /// <summary>Tonight's city, whatever was dealt.</summary>
-    protected IEnumerator Go(int theme, int seed, Twist twist = Twist.None)
+    protected IEnumerator Go(int theme, int seed, Twist twist = Twist.None, NightKind kind = NightKind.None, NightGoal goal = NightGoal.None, Loot find = Loot.None)
     {
         var n = _night.Night;
-        n.Theme = theme; n.Seed = seed; n.Twist = twist;
+        n.Theme = theme; n.Seed = seed; n.Twist = twist; n.Kind = kind; n.Goal = goal; n.GoalItem = find;
         Var<NightManager.NightInfo>("_night").Value = n;
         yield return Until(() => _night.City.Seed == n.Seed && CityNavMesh.Ready && _night.Planned && _night.LootSpotsNow.Count > 0, 20f);
         yield return Wait(.6f);

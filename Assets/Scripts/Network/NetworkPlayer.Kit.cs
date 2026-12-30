@@ -165,7 +165,7 @@ public partial class NetworkPlayer
         FlashedRpc(aim);
         Vector3 from = ShotOrigin;
         var night = NightManager.Instance;
-        if (night != null) { night.FlashHunter(from, aim); night.FlashSkins(from, aim); }
+        if (night != null) { night.FlashHunter(from, aim); night.FlashSkins(from, aim, OwnerClientId); }
         foreach (var p in All)
             if (p != null && p != this && !p._pc.IsFallen && Lit(from, aim, p.transform.position + Vector3.up * .6f)) p.BlindedRpc(from);
         var crowd = PedestrianSystem.Instance;

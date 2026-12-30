@@ -70,7 +70,7 @@ public sealed class DiveReview : MonoBehaviour
         var state=(NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
         for (int theme=0;theme<3;theme++)
         {
-            var n=night.Night;
+            var n=night.Night; n.Kind = NightKind.None;
             n.Theme=theme;
             n.Seed=12345+theme;
             state.Value=n;
@@ -278,7 +278,7 @@ public sealed class DiveReview : MonoBehaviour
         input.GearTestInput = true;
         input.LookDegreesOverride = Vector2.zero;
         var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
-        var n = night.Night;
+        var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
         n.Seed = 12345;
         n.Theme = 0;
         state.Value = n;
@@ -559,7 +559,7 @@ public sealed class DiveReview : MonoBehaviour
         original = view.FirstPerson;
         restore = true;
         var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
-        var n = night.Night;
+        var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
         n.Seed = 7654;
         n.Theme = 0;
         state.Value = n;
@@ -730,7 +730,7 @@ public sealed class DiveReview : MonoBehaviour
         ScreenCapture.CaptureScreenshot("Logs/dive-spawn.png");
         yield return new WaitForSecondsRealtime(.4f);
         var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
-        var n = night.Night;
+        var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
         n.Seed = 12345; n.Theme = 0;
         state.Value = n;
         yield return new WaitForSecondsRealtime(3);

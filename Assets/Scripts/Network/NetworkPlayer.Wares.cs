@@ -27,6 +27,10 @@ public partial class NetworkPlayer
     [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
     void CapsRpc(int caps, CapsFor why) => Purse.Earn(caps, why);
 
+    internal void ServerMet(Foe foe, bool beaten) { if (IsServer) MetRpc(foe, beaten); }
+    [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
+    void MetRpc(Foe foe, bool beaten) => Purse.Met(foe, beaten);
+
     // ── who did this to you ──
 
     ulong? _blame;

@@ -71,7 +71,7 @@ public sealed class CrowdLife : MonoBehaviour
     }
     void Start() => _patron = _body ? _body.GetComponent<DivePatron>() : null;
 
-    bool Free => _anim.enabled && (_body == null || !_body.Busy);
+    bool Free => _anim.enabled && (_body == null || !_body.Busy && !_body.Scrapping);
 
     void Update()
     {

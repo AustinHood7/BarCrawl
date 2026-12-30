@@ -101,7 +101,7 @@ public static class WareTable
 }
 
 /// <summary>Why somebody got bottle caps. Wire values: append only.</summary>
-public enum CapsFor : byte { Haul, Dare, Trophy }
+public enum CapsFor : byte { Haul, Dare, Trophy, Goal, Case, First }
 
 /// <summary>
 /// This player's savings (bottle caps, both modes) and what they bought with them: gear, clothes and upgrades, on this machine only (<see cref="SaveFile"/>). Never lost, whatever happens to the crawl.
@@ -110,7 +110,7 @@ public enum CapsFor : byte { Haul, Dare, Trophy }
 /// </summary>
 public static class Purse
 {
-    [Serializable] class Save { public int caps; public long owned; public int[] worn; public long perks; }
+    [Serializable] class Save { public int caps; public long owned; public int[] worn; public long perks; public int met, beaten; }
     const string Key = "BarCrawl.Purse.v1";
     /// <summary>Money that gets home, per cap.</summary>
     public const int DollarsPerCap = 10;
@@ -120,16 +120,19 @@ public static class Purse
     static long _owned;
     public static Outfit Worn { get; private set; }
     public static PerkSet Perks { get; private set; }
-    static readonly int[] _tonight = new int[3];
+    static readonly int[] _tonight = new int[6];
     public static int Tonight(CapsFor why) => _tonight[(int)why];
-    public static int TonightAll => _tonight[0] + _tonight[1] + _tonight[2];
+    public static int TonightAll { get { int n = 0; foreach (int caps in _tonight) n += caps; return n; } }
+    static int _met, _beaten;   // one bit per Foe
+    /// <summary>The first time ever: what it was, whether you beat it, what it was worth.</summary>
+    public static event Action<Foe, bool, int> FirstTime;
 
     // Tests never touch what the person at this machine has saved up.
     static bool Pretend => NightManager.ThrowawayHouse;
 
     public static void Open()
     {
-        Caps = 0; _owned = 0; Worn = default; Perks = default;
+        Caps = 0; _owned = 0; Worn = default; Perks = default; _met = _beaten = 0;
         NewNight();
         if (!Pretend) Unpack(SaveFile.GetString(Key, "{}"));
     }
@@ -139,7 +142,7 @@ public static class Purse
         var save = JsonUtility.FromJson<Save>(text);
         if (save == null) return;
         Worn = default;
-        Caps = Mathf.Max(0, save.caps); _owned = save.owned; Perks = new PerkSet { Bits = save.perks };
+        Caps = Mathf.Max(0, save.caps); _owned = save.owned; Perks = new PerkSet { Bits = save.perks }; _met = save.met; _beaten = save.beaten;
         for (int i = 0; save.worn != null && i < save.worn.Length && i < 6; i++)
             if (save.worn[i] < WareTable.Count && Owns((Ware)save.worn[i])) Worn = Worn.With((WareSlot)i, (Ware)save.worn[i]);
     }
@@ -154,7 +157,7 @@ public static class Purse
     {
         var worn = new int[6];
         for (int i = 0; i < worn.Length; i++) worn[i] = (int)Worn[(WareSlot)i];
-        return JsonUtility.ToJson(new Save { caps = Caps, owned = _owned, worn = worn, perks = Perks.Bits });
+        return JsonUtility.ToJson(new Save { caps = Caps, owned = _owned, worn = worn, perks = Perks.Bits, met = _met, beaten = _beaten });
     }
 
     public static void NewNight() => Array.Clear(_tonight, 0, _tonight.Length);
@@ -165,6 +168,20 @@ public static class Purse
         Caps += caps;
         _tonight[(int)why] += caps;
         Write();
+    }
+
+    public static bool HasMet(Foe f) => (_met & (1 << (int)f)) != 0;
+    public static bool HasBeaten(Foe f) => (_beaten & (1 << (int)f)) != 0;
+
+    /// <summary>You ran into one of these, or got the better of it. Pays the first time only, and for good.</summary>
+    public static void Met(Foe f, bool beaten)
+    {
+        int bit = 1 << (int)f, caps = 0;
+        if ((_met & bit) == 0) { _met |= bit; caps += NightPlan.MeetCaps; }
+        if (beaten && (_beaten & bit) == 0) { _beaten |= bit; caps += NightPlan.BeatCaps; }
+        if (caps == 0) return;
+        Earn(caps, CapsFor.First);
+        FirstTime?.Invoke(f, beaten, caps);
     }
 
     public static bool Owns(Ware w) => w != Ware.None && (_owned & (1L << (int)w)) != 0;

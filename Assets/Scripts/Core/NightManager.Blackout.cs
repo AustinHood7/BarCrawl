@@ -21,7 +21,8 @@ public partial class NightManager
         public double Start, End;        // server time: the first omen, the first block to get its power back
         public Vector3 Centre, Lamp;     // what the dark closes in on; foot of the last lamp
         public Vector3 RoofA, RoofB;     // where something walks along a roof edge (zero = nowhere)
-        public bool Equals(BlackoutState o) => Seed == o.Seed && Start == o.Start && End == o.End && Centre == o.Centre && Lamp == o.Lamp && RoofA == o.RoofA && RoofB == o.RoofB;
+        public float Lost;               // seconds the trains stood still in an earlier one tonight
+        public bool Equals(BlackoutState o) => Seed == o.Seed && Start == o.Start && End == o.End && Centre == o.Centre && Lamp == o.Lamp && RoofA == o.RoofA && RoofB == o.RoofB && Lost == o.Lost;
     }
 
     /// <summary>Seconds after the first omen: the power starts to go, the last block goes, the last lamp comes back, its skin splits, it hunts.</summary>
@@ -81,6 +82,8 @@ public partial class NightManager
         {
             if (BlackoutAge >= 0f) return BlackoutOver >= 0f ? 2f : 1f;
             var b = _blackout.Value;
+            // Nothing is coming on a turf night: it's just a town with something wrong in it.
+            if (b.Start == 0.0 && Kind == NightKind.Turf) return Mathf.Clamp01(RunSeconds / 330f) * .35f;
             return Mathf.Clamp01(RunSeconds / (b.Start == 0.0 ? 330f : Mathf.Max(60f, (float)(b.Start - _runStart.Value))));
         }
     }
@@ -96,16 +99,17 @@ public partial class NightManager
         {
             const float Rolls = 4f, Pulls = 5f;
             float t = BlackoutAge - (CutAt + 2f), back = BlackoutOver - 2f;
-            if (t <= 0f) return 0f;
+            float before = _blackout.Value.Lost;
+            if (t <= 0f) return before;
             float x = back > 0f ? t - back : t, lost = x < Rolls ? x * x / (2f * Rolls) : x - Rolls * .5f;
-            return back <= 0f ? lost : lost + (back < Pulls ? back - back * back / (2f * Pulls) : Pulls * .5f);
+            return before + (back <= 0f ? lost : lost + (back < Pulls ? back - back * back / (2f * Pulls) : Pulls * .5f));
         }
     }
 
     void ClearBlackout()
     {
         _blackoutSet = false;
-        _blackoutStep = 0;
+        _blackoutStep = _blackoutsHad = 0;
         ClearStalker();
         ClearHides();
         if (IsSpawned && IsServer) _blackout.Value = default;
@@ -142,6 +146,7 @@ public partial class NightManager
         if (!_blackoutSet)
         {
             _blackoutSet = true;
+            if (Kind != NightKind.None && PlanBlackouts()) return;
             float all = HuntAt + blackoutHunt + ReturnTakes + 6f, latest = CrawlSeconds - all;
             if (latest < 60f) return;   // no room for it before last call
             float from = Mathf.Min(blackoutBetween.x, latest), to = Mathf.Min(blackoutBetween.y, latest);
@@ -150,7 +155,7 @@ public partial class NightManager
             Debug.Log($"NightManager: the power goes {start - _runStart.Value:0} s into the run");
         }
         float t = BlackoutAge;
-        if (t < 0f) return;
+        if (t < 0f || NextBlackout()) return;
         var b = _blackout.Value;
         ServerSenses(t);
         if (_blackoutStep == 0) { _blackoutStep = 1; if (FindRoof(out b.RoofA, out b.RoofB)) _blackout.Value = b; }

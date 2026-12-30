@@ -190,12 +190,19 @@ public class GrabbableProp : NetworkBehaviour
     internal bool TryEquip(PedestrianBody fighter)
     {
         if (!IsSpawned || !IsServer || IsHeld || Broken || !fighter.CanReachWeapon(this)) return false;
+        return GiveTo(fighter.Id);
+    }
+
+    /// <summary>Host: into the hand of this person in the crowd.</summary>
+    internal bool GiveTo(int person)
+    {
+        if (!IsSpawned || !IsServer || IsHeld || Broken) return false;
         if (!IsOwner) NetworkObject.RemoveOwnership();
         _lastHeldTime = -99f;
         _lastHolder = NoHolder;
         Body.collisionDetectionMode = CollisionDetectionMode.Discrete;
         Body.isKinematic = true;
-        _npcHolder.Value = fighter.Id;
+        _npcHolder.Value = person;
         return true;
     }
 

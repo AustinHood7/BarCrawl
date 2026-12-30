@@ -39,7 +39,10 @@ public partial class NightManager
     {
         public int Theme, Seed;
         public Twist Twist;
-        public bool Equals(CityOffer o) => Theme == o.Theme && Seed == o.Seed && Twist == o.Twist;
+        public NightKind Kind;
+        public NightGoal Goal;
+        public Loot GoalItem;
+        public bool Equals(CityOffer o) => Kind == o.Kind && Goal == o.Goal && GoalItem == o.GoalItem && Theme == o.Theme && Seed == o.Seed && Twist == o.Twist;
     }
     public struct CityOffers : INetworkSerializeByMemcpy, IEquatable<CityOffers>
     {
@@ -114,8 +117,10 @@ public partial class NightManager
             // The very first night is plain, unless you go looking for trouble.
             offers[i] = new CityOffer { Theme = theme, Seed = i == 0 ? n.Seed : DealSeed(theme, n.Bars, n.Core), Twist = !n.Core || i == 0 && n.Number == 1 ? Twist.None : twists[i] };
         }
+        if (n.Core) DealNights(ref offers, n.Number);
         _offers.Value = offers;
         n.Twist = offers[0].Twist;
+        n.Kind = offers[0].Kind; n.Goal = offers[0].Goal; n.GoalItem = offers[0].GoalItem;
         return n;
     }
 
@@ -126,6 +131,7 @@ public partial class NightManager
         var pick = o[(Chosen + 1) % o.Count];
         var n = _night.Value;
         n.Theme = pick.Theme; n.Seed = pick.Seed; n.Twist = pick.Twist;
+        n.Kind = pick.Kind; n.Goal = pick.Goal; n.GoalItem = pick.GoalItem;
         _night.Value = n;
     }
 }

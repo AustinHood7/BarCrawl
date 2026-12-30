@@ -31,7 +31,7 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 | Generated cities, special areas, weather, traffic, pedestrians | Built for three New York themes |
 | Characters and wardrobe | Built: the Jock is everybody's body for now, two more new bodies walk the streets, four older painted bodies share clothes |
 | Multiplayer | Built. Scripted checks exist for up to four copies on one PC. The docs have no record of a full night played by people on separate machines |
-| Core Mode | Built: house with garage, stealing, tools and hats, dares, photos, bottle caps, three cities with twists, a hunting statue. Skin suits, and once a night a blackout in which one of them hunts you (hiding places, small hints beforehand) |
+| Core Mode | Built: house with garage, stealing, tools and hats, dares, photos, bottle caps, three cities with twists, a hunting statue. Skin suits, and once a night a blackout in which one of them hunts you (hiding places, small hints beforehand). Stalker and turf nights, danger 1 to 5, a goal each night and a case of ten clues per city. Next: hot nights with small aliens, then the nest at the end of a case |
 | Sound | Generated in code for combat and weather. No audio files, no music |
 | Police, scars, bedtime routine, carrying, Steam | Not started |
 

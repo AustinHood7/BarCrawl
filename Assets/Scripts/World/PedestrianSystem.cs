@@ -91,12 +91,12 @@ public class PedestrianSystem : MonoBehaviour
     public PedestrianBody Find(int id) => _bodies.TryGetValue(id, out var b) ? b : null;
     /// <summary>Every pedestrian body (tests, debugging).</summary>
     internal CityLayout Layout => _pendingLayout == null ? _layout : null;
-    internal void AddEncounterPerson(int id,int group,Vector3 world,Vector3 forward,bool rival,bool enforcer=false,bool solid=false)
+    internal void AddEncounterPerson(int id,int group,Vector3 world,Vector3 forward,bool rival,bool enforcer=false,bool solid=false,NpcCombatProfile profile=null)
     {
         // Already a world position: the stands are placed on the real street.
         int seed = _seed ^ (id*7919);
         var (t,anim,body) = Spawn(id,rival ? "Rival" : "Street vendor",seed,_root,
-            _root.InverseTransformPoint(world),forward,.15f,rival||solid,rival:rival,enforcer:enforcer);
+            _root.InverseTransformPoint(world),forward,.15f,rival||solid,rival:rival,enforcer:enforcer,profile:profile);
         _idlers.Add(new Idler { life=Life(anim), t=t,anim=anim,head=Head(anim),group=group,phase=Hash01(seed,2)*10f,body=body });
         _streetPeople.Add(t);
     }
@@ -170,7 +170,7 @@ public class PedestrianSystem : MonoBehaviour
     }
 
     /// <summary>One person, dressed from <paramref name="seed"/>. Root-local position, facing <paramref name="facing"/>.</summary>
-    (Transform t, Animator anim, PedestrianBody body) Spawn(int id, string name, int seed, Transform parent, Vector3 pos, Vector3 facing, float drunk, bool solid, GameObject nativeOutfit = null, bool rival = false, bool enforcer = false, bool indoors = false)
+    (Transform t, Animator anim, PedestrianBody body) Spawn(int id, string name, int seed, Transform parent, Vector3 pos, Vector3 facing, float drunk, bool solid, GameObject nativeOutfit = null, bool rival = false, bool enforcer = false, bool indoors = false, NpcCombatProfile profile = null)
     {
         if (!rival && !indoors && Twists.Now == Twist.DrunkTown) drunk = Mathf.Max(drunk, .55f + .4f * Hash01(seed, 57));
         var tpl = _cast[Mathf.Min(_cast.Length - 1, (int)(Hash01(seed, 23) * _cast.Length))];
@@ -207,7 +207,7 @@ public class PedestrianSystem : MonoBehaviour
             body = go.AddComponent<PedestrianBody>();
             var personality = rival ? PedPersonality.Grumpy : PickPersonality(seed, drunk);
             body.Init(id, drunk, personality, anim,
-                rival ? NpcCombatProfile.Rival(enforcer) : personality == PedPersonality.Grumpy ? angryPedestrian : null);
+                rival ? profile ?? NpcCombatProfile.Rival(enforcer) : personality == PedPersonality.Grumpy ? angryPedestrian : null);
             _bodies[id] = body;
         }
         if (anim != null && anim.isHuman) anim.gameObject.AddComponent<CrowdLife>().Init(seed, drunk, body);

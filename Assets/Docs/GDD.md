@@ -117,7 +117,7 @@ You carry one thing in your hands (Q / LB uses it) and one in your pocket (3 / d
 
 Pranks never cost a friend health. A slap can still send somebody into real traffic, and that does hurt. Tools last as long as the host's session: the house has a shelf to leave them on. Hats belong to the crew for good once they're home and hang on the two hat stands.
 
-**Three cities.** Every night the map in the house shows three cards, one city each. The host picks at the map, everybody sees the same cards and going back and forth brings back the same streets. A card shows the city, tonight's twist, what there is to steal and what turns up only there. Finds the crew has never had are black outlines.
+**Three cities.** Every night the map in the house shows three cards, one city each. The host picks at the map, everybody sees the same cards and going back and forth brings back the same streets. A card shows the city, the kind of night, how dangerous it is, who is out there, tonight's goal, what it pays, the twist and what turns up only there. Finds the crew has never had are black outlines.
 
 | City | The big thing to steal | Getting it home | Once it's home |
 |---|---|---|---|
@@ -135,6 +135,43 @@ Any one of the three opens the garage repair. Each can only be won once.
 | Bin day | More places that make noise when you search them | Twice as many places to search |
 
 The first card of the very first night has no twist.
+
+**Kinds of night.** One threat leads, the others only visit. The three cards always hold both kinds, any city can have either, and no two cards ask for the same thing.
+
+| | Stalker night | Turf night |
+|---|---|---|
+| Leads | The massive alien and its [blackout](#the-blackout) | Rival crews and muggers |
+| Visits | A crew or two, a skin suit or more | From level 3 one skin suit |
+| Lights | Go out once, twice at danger 5 | Stay on. From level 2 one night in eight goes dark after all, and the card doesn't say so |
+| Pay | The level's | A quarter more |
+
+The statue still belongs to The Village. On a turf night he only climbs down at last call. The Power cut twist is never on a turf night. *Hot night* (many small aliens) and *Nest night* have a place in the code and nothing else yet.
+
+**Danger 1 to 5.** The host sets it at the plate next to the cards. Getting somebody home with money on the highest open level opens the next one for good (saved with the host's house). Going back down is always allowed. Each level pays half as much again as the one below: x1, 1.5, 2.25, 3.4, 5.1. Enemies get different, not just tougher:
+
+| Level | On turf nights | On stalker nights |
+|---|---|---|
+| 1 | Two pairs of loose brawlers, one mugger | One mugger, one skin suit, the blackout |
+| 2 | Crews carry bottles and pipes | One such crew visits |
+| 3 | A **bouncer** in two crews: no punch from the front gets through. Shove, kick, throw something, get behind him or hit him right after he swings, and he's open for 2.6 seconds. Muggers in pairs | A bouncer's crew, two skin suits. The big one goes and looks in the kinds of places people have hidden in before |
+| 4 | **Two crews at war** on one pavement. Get close and both turn on you | The war visits |
+| 5 | A crew whose **boss isn't a person**: floor two of his or hurt him badly and he splits | Three skin suits, and it goes dark twice |
+
+A **mugger** has no sign over his head. He runs at you, one hit and he's off with your cash, and flooring him gets it back. In a war the two in front trade blows for show until you come near: nobody goes down before that.
+
+**The city case.** Every city has a case of ten clues, on a pin board in the living room that fills with the crew's own photos of that town, and with notes where there are none.
+
+| What | Clues |
+|---|---|
+| Tonight's goal | 3 |
+| Somebody got home with money | 2 |
+| Any night you see through, also a disaster | 1 |
+
+Goals: steal the city's big thing, bring home a certain find, sit out a blackout in the streets and get home, catch the big one with the flash camera, beat a whole crew, get a sum home between you ($200 a head times tonight's pay). A run the host breaks off, or one where nobody had a drink before going home, is worth nothing. A full case pays once: 150 caps each and $300 for the crew. After that the goal pays 30 caps each. The nest a full case should lead to isn't built, and the game says so.
+
+Guests take the clues home into their own case too. Danger levels stay with the house where they were opened.
+
+**First times.** The first time ever you meet a kind of enemy is 5 caps, the first time you beat it 15, for good, even if nobody gets home. The results card says what the night was worth for the case, which level it opened and what comes next.
 
 **Two kinds of money.** Dollars belong to the night: you spend them at bars, muggers take them. Bottle caps belong to you: nothing ever takes them away. Every $10 that gets home is a cap, a dare is 20, and the first time the crew brings home a new trophy everybody gets 25. The starting wallet no longer grows with what you banked before. Both modes pay caps.
 
@@ -173,7 +210,7 @@ The rest is for show: nine hats (15 to 120), five faces (10 to 35), five colours
 
 **Photos of the night.** A hidden camera follows everybody and keeps the best picture of each kind of moment: the theft, the escape, the statue right behind you, a car, a knockout, being dragged home, and one of the crew before it all started. Nobody is told. The morning after, the pictures come up one by one in the house with the time and a caption. Anyone can pick the one that goes on the fridge, otherwise the best one does. The fridge holds six, one per night, and stays between sessions on the host's machine.
 
-Planned, not built: a street parade as a twist, a finale on night 5, voice chat that fades with distance, combining two of the same tool in the garage, a buddy rope, upgrades for each tool, more rooms and trophies. The bigger change of direction, with the monsters and the trolley, is the next section.
+Planned, not built: hot nights with small aliens, the nest at the end of a case, a copycat, spitters, a street parade as a twist, a finale on night 5, voice chat that fades with distance, combining two of the same tool in the garage, a buddy rope, upgrades for each tool, more rooms and trophies. The bigger change of direction, with the monsters and the trolley, is the next section.
 
 Shops still sell knuckles, jackets, shoes, salts, money belts and sandwiches. The locker keeps its contents but stays shut. The numbers are first guesses and need playtests.
 

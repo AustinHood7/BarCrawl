@@ -39,6 +39,19 @@ public class PropSpawner : MonoBehaviour
         Spawn(layout);
     }
 
+    /// <summary>Host: something to hit people with, for somebody who shows up with it. Gone with the city, like everything else.</summary>
+    internal GrabbableProp SpawnWeapon(PropKind kind, Vector3 at)
+    {
+        var prefab = Prefab();
+        if (prefab == null) return null;
+        var prop = Instantiate(prefab, at, Quaternion.identity).GetComponent<GrabbableProp>();
+        prop.Setup(kind);
+        var no = prop.GetComponent<NetworkObject>();
+        no.Spawn(true);
+        _spawned.Add(no);
+        return prop;
+    }
+
     void Clear()
     {
         foreach (var no in _spawned) if (no != null && no.IsSpawned) no.Despawn(true);

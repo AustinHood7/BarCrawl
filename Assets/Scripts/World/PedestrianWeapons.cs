@@ -17,6 +17,7 @@ public partial class PedestrianBody
     internal GuardDirection NextWeaponSide() =>
         (_swingIndex++ & 1) == 0 ? GuardDirection.High : GuardDirection.Left;
 
+    internal void DropWeapon() => ReleaseWeapon();
     void ReleaseWeapon()
     {
         if (Armed && Host) _weapon.DropFromNpc();
@@ -24,16 +25,21 @@ public partial class PedestrianBody
         _seekUntil = _bend = 0f;
     }
 
+    /// <summary>Host: he came with it.</summary>
+    internal void Hand(GrabbableProp prop) { if (prop != null && prop.GiveTo(Id)) _weapon = prop; }
+
     void UpdateEquipment()
     {
         if (Combat == null) return;
         if (!Fighting && _weapon == null && _candidate == null && _bend <= 0f) return;
-        if (Host && (!Combat.Engaged || Current == State.Down || Current == State.GettingUp))
+        bool holding = Combat.Profile.carries && Current == State.Scenery;
+        if (Host && (!Combat.Engaged && !holding || Current == State.Down || Current == State.GettingUp))
         {
             if (Armed || _candidate != null) ReleaseWeapon();
             return;
         }
         if (_weapon != null && !Armed) _weapon = null;
+        if (holding) return;
         if (Current != State.Confront || Armed)
         {
             _candidate = null;

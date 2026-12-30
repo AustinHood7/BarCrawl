@@ -14,16 +14,18 @@ public partial class NightManager
         public Mixer Offer;
         public bool Used;
         public byte Roll, Tier;
+        public CrewRole Role;   // Core Mode: who these are (Old = by chaos)
+        public byte Size, Side; // how many; a war's two crews stand next to each other in the list: 1 = first, 2 = second
         public int Jackpot => Tier>=5 ? 28 : Tier>=2 ? 20 : 14;
-        public int CrewSize => Tier>=5 ? 4 : Tier>=3 ? 3 : 2;
-        public float AggroRange => Tier>=5 ? 9f : Tier>=3 ? 7.5f : 5.5f;
+        public int CrewSize => Role!=CrewRole.Old ? Size : Tier>=5 ? 4 : Tier>=3 ? 3 : 2;
+        public float AggroRange => Role!=CrewRole.Old ? Role switch { CrewRole.Mugger => 8f, CrewRole.War => 7.5f, CrewRole.Boss => 7f, _ => 6f } : Tier>=5 ? 9f : Tier>=3 ? 7.5f : 5.5f;
         public double PlayedAt;
         public int Cost => Kind==StreetKind.Dice ? 5 : Kind==StreetKind.Vending ? 4 : 0;
         public int Payout => Roll==6 ? Jackpot : Roll>=4 ? 8 : 0;
         public string Result => Kind==StreetKind.Dice ? $"ROLL {Roll}   {((Payout==0) ? "BUST" : "$"+Payout)}" :
             Roll<=2 ? "BAD CAN!" : Roll<=4 ? "PINBALL" : "ROMAN CANDLE";
         public bool Equals(StreetStop s) => Seed==s.Seed && Kind==s.Kind && Position.Equals(s.Position) &&
-            Facing.Equals(s.Facing) && Offer==s.Offer && Tier==s.Tier && Used==s.Used && Roll==s.Roll && PlayedAt==s.PlayedAt;
+            Facing.Equals(s.Facing) && Offer==s.Offer && Role==s.Role && Size==s.Size && Side==s.Side && Tier==s.Tier && Used==s.Used && Roll==s.Roll && PlayedAt==s.PlayedAt;
         public Color Tint => Kind switch {
             StreetKind.Dice => new Color(1,.7f,.12f),
             StreetKind.Vending => new Color(.1f,.94f,1),
@@ -32,10 +34,19 @@ public partial class NightManager
             _ => new Color(1,.25f,.13f) };
         public string Name => Kind switch {
             StreetKind.Dice => "HIGH ROLLER", StreetKind.Vending => "MYSTERY FIZZ",
-            StreetKind.Food => "NIGHT BITES", StreetKind.Dealer => "SIDE DEAL", _ => "RIVAL CREW" };
+            StreetKind.Food => "NIGHT BITES", StreetKind.Dealer => "SIDE DEAL", _ => Role switch {
+                CrewRole.Loose => "TROUBLE", CrewRole.Mugger => "MUGGER", CrewRole.Bouncer => "THE BOUNCER", CrewRole.Boss => "THE BOSS",
+                CrewRole.War => Side==1 ? "EAST SIDE" : "WEST SIDE", _ => "RIVAL CREW" } };
         public string Prompt(NetworkPlayer p)
         {
             if (Kind==StreetKind.Food) return "Free slice   +20% sobriety   ·   steady your feet";
+            if (Kind==StreetKind.Rivals && Role!=CrewRole.Old) return Role switch {
+                CrewRole.Mugger => CrewSize>1 ? "Muggers   ·   They want your money" : "Mugger   ·   He wants your money",
+                CrewRole.Armed => $"{CrewSize} rivals with bottles and pipes   ·   Keep your distance",
+                CrewRole.Bouncer => "A bouncer and his friends   ·   Keep your distance",
+                CrewRole.War => "Two crews at war   ·   Don't get in between",
+                CrewRole.Boss => "The boss and his crew   ·   Something about him is off",
+                _ => $"{CrewSize} brawlers   ·   Keep your distance" };
             if (Kind==StreetKind.Rivals) return $"{CrewSize} rivals   ·   Keep your distance";
             if (Cost>p.Cash) return $"{Name}   ·   Need ${Cost}";
             if (Kind==StreetKind.Dice) return $"Bet $5   ·   1–3 lose   /   4–5 pay $8   /   6 pays ${Jackpot}";
@@ -109,6 +120,7 @@ public partial class NightManager
         if (IsServer && !_planned && CityNavMesh.Ready && city.MeetingDoor)
         {
             _planned=true;
+            if (Kind!=NightKind.None) { PlanCrews(crowd.Layout); return; }
             var sites=EncounterRoutes.Plan(city,crowd.Layout,Core ? 3 : Night.Bars - 3,out RouteCount,out RoutesCovered,out RouteStops,_reserves);
             for (int i=0;i<sites.Count;i++)
             {
@@ -124,7 +136,7 @@ public partial class NightManager
             foreach (var stand in _stands) stand.Hide();
             return;
         }
-        if (IsServer) DeployRivals();
+        if (IsServer && Kind==NightKind.None) DeployRivals();
         for (int i=0;i<_encounters.Count;i++)
         {
             var s=_encounters[i];
@@ -146,19 +158,23 @@ public partial class NightManager
                 _rivalsSpawned.TryGetValue(i,out int count);
                 for (int k=count;k<s.CrewSize;k++)
                 {
-                    var side=Vector3.Cross(Vector3.up,s.Facing)*(k%2==0 ? -.72f : .72f);
+                    var side=Vector3.Cross(Vector3.up,s.Facing)*(s.Role==CrewRole.War && k==2 ? 0f : k%2==0 ? -.72f : .72f);
                     var position=s.Position+side+(k>=2 ? s.Facing*.98f : Vector3.zero);
-                    crowd.AddEncounterPerson(id+k,id,position,s.Facing,true,enforcer:k==3);
+                    crowd.AddEncounterPerson(id+k,id,position,s.Facing,true,enforcer:k==3,profile:NightPlan.Fighter(s.Role,k));
+                    if (IsServer && s.Role==CrewRole.Armed) ArmRival(crowd.Find(id+k),k);
                     _rivalsSpawned[i]=k+1;
                 }
             }
             _stands[i].Draw(s,NetworkManager.ServerTime.Time);
+            if (s.Role==CrewRole.War) ShowWar(i,s,crowd);
+            if (IsServer && s.Role==CrewRole.Boss && s.Used) TickBoss(i,s,crowd);
             if (!IsServer || s.Used || s.Kind!=StreetKind.Rivals || !PedestrianNet.Instance) continue;
             foreach (var p in NetworkPlayer.All)
             {
                 // A dog nobody minds, a taxi sign everybody sees.
                 var hat=p.Kit.Hat;
-                if (hat==Loot.DogHead || !CanReachStop(p,s,s.AggroRange*(hat==Loot.TaxiSign ? 1.8f : 1f)*(p.Wears(Ware.Slippers) ? WareTable.SlipperNotice : 1f))) continue;
+                float notice=s.AggroRange*(hat==Loot.TaxiSign ? 1.8f : 1f)*(p.Wears(Ware.Slippers) ? WareTable.SlipperNotice : 1f);
+                if (hat==Loot.DogHead || !CanReachStop(p,s,notice) && !OneOfThemSees(p,id,s,notice)) continue;
                 bool started=false;
                 for (int k=0;k<s.CrewSize;k++)
                 {
@@ -180,6 +196,20 @@ public partial class NightManager
         if (!p || !p.IsSpawned || p.Controller.IsFallen || p.Controller.IsGettingUp || IsHome(p.OwnerClientId)) return false;
         Vector3 from=p.transform.position, delta=s.Position+Vector3.up-from;
         return delta.sqrMagnitude<=range*range && ClearReach(from,delta,delta.magnitude);
+    }
+
+    // The middle of where they stand may be behind a parking meter. They aren't.
+    bool OneOfThemSees(NetworkPlayer p,int id,StreetStop s,float range)
+    {
+        if (s.Role==CrewRole.Old || p.Controller.IsFallen || p.Controller.IsGettingUp || IsHome(p.OwnerClientId)) return false;
+        for (int k=0;k<s.CrewSize;k++)
+        {
+            var one=PedestrianSystem.Instance.Find(id+k);
+            if (!one || one.Hurt) continue;
+            Vector3 delta=one.transform.position+Vector3.up*1.4f-p.transform.position;
+            if (delta.sqrMagnitude<=range*range && ClearReach(p.transform.position,delta,delta.magnitude)) return true;
+        }
+        return false;
     }
 
     internal int NearbyStop(NetworkPlayer p,out StreetStop stop)
@@ -246,13 +276,14 @@ public partial class NightManager
     {
         s.Used=true;
         _encounters[index]=s;
-        StreetResultRpc(id,s.Kind,s.Offer,s.Roll,s.Tier);
+        StreetResultRpc(id,s.Kind,s.Offer,s.Roll,s.Tier,s.Role);
+        if (s.Kind==StreetKind.Rivals && s.Role!=CrewRole.Old) ServerMet(id,NightPlan.FoeOf(s.Role),false);
         if (s.Cost>0 || s.Kind==StreetKind.Rivals) ReportTrouble(id,3);
     }
 
     public event Action<string,Color> StreetResult;
     [Rpc(SendTo.Everyone,InvokePermission=RpcInvokePermission.Server)]
-    void StreetResultRpc(ulong id,StreetKind kind,Mixer offer,byte roll,byte tier)
+    void StreetResultRpc(ulong id,StreetKind kind,Mixer offer,byte roll,byte tier,CrewRole role)
     {
         if (NetworkManager.LocalClientId!=id) return;
         var stop=new StreetStop {Kind=kind,Roll=roll,Tier=tier};
@@ -263,7 +294,13 @@ public partial class NightManager
                 roll<=4 ? "Pinball   ·   Hold jump to bounce" : "Roman Candle   ·   F / B to cast",
             StreetKind.Food => "Free slice   ·   Balance restored",
             StreetKind.Dealer => Drinks.MixName(offer)+" added to your drink",
-            _ => "Rival crew   ·   Run or fight!" };
+            _ => role switch {
+                CrewRole.Mugger => "Mugger!   ·   Stay on your feet or he has your money",
+                CrewRole.Armed => "They have bottles and pipes   ·   Run or fight!",
+                CrewRole.Bouncer => "One of them blocks punches   ·   Shove him, then hit him",
+                CrewRole.War => "Both crews turn on you   ·   Run or fight!",
+                CrewRole.Boss => "The boss's crew   ·   Run or fight!",
+                _ => "Rival crew   ·   Run or fight!" } };
         StreetResult?.Invoke(text,stop.Tint);
     }
 }

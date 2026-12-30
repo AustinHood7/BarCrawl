@@ -480,6 +480,8 @@ public class CrawlHUD : MonoBehaviour
     bool _calling;
     // How the night went. It stays up in the living room until you put it away.
     HudView.ResultsData? _card;
+    /// <summary>The morning's results card is up.</summary>
+    public bool ShowingResults => _night != null && _night.IsSpawned && !PhotosOpen && (_card.HasValue || _night.CurrentPhase is NightPhase.Home or NightPhase.Score);
     void CloseCard() { _card = null; _photosUntil = Time.time + 15f; }
 
     HudView.ResultRow[] Rows()

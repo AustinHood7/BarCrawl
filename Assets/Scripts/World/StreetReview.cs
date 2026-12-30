@@ -64,7 +64,7 @@ public sealed class StreetReview : MonoBehaviour
         var failures = new HashSet<string>();
         for (int theme=0; theme<3; theme++)
         {
-            var n = night.Night;
+            var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
             n.Seed = 12345+theme;
             n.Theme = theme;
             state.Value = n;
