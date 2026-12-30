@@ -63,6 +63,16 @@ public partial class NightManager
     }
     /// <summary>Host, tests: how many bits of trail are lying about, and the last thing it heard.</summary>
     internal int Scents => _scents.Count;
+    internal string StalkThinks
+    {
+        get
+        {
+            if (_mind == null || _stalker < 0) return "nothing";
+            var m = _skinSims[_stalker]; var k = _mind; float now = Time.time;
+            bool on = CityNavMesh.Sample(m.Position, 1.5f, out var at);
+            return $"{_skins[_stalker].Mode} for {now - k.ModeAt:0.0} s at {m.Position:0.0}, ground {(on ? (at - m.Position).magnitude.ToString("0.00") : "none")}, going {k.Going} roams {k.Roams} to {k.Goal:0.0}, corner {m.Corner}/{m.Corners}, bored in {k.Bored - now:0.0}, pause in {k.Pause - now:0.0}, next in {k.Next - now:0.0}, trail {k.Trail}, spot {k.Spot}, side {k.Round}";
+        }
+    }
     internal Vector3 StalkHeard => _mind != null ? _mind.Heard : default;
 
     void ClearStalker()
@@ -274,7 +284,7 @@ public partial class NightManager
             if (Time.time >= m.Repath) { m.Repath = Time.time + .8f; SkinAim(m, k.Goal); }
             s.Mind = k.Goal;
             float step = SkinWalk(m, k.Roams ? stalkSniffs * 1.25f : stalkLooks, .4f, true);
-            bool there = Flat(k.Goal - m.Position).sqrMagnitude < 1.2f || m.Corner >= m.Corners && step < .001f;
+            bool there = Flat(k.Goal - m.Position).sqrMagnitude < 1.2f || m.Corner >= m.Corners - 1 && step < .001f;   // a way may end up to a metre short of it: as near as it gets is there
             if (!there && !(k.Roams && Time.time > k.Bored && Trail(m, k, out _))) return;
             k.Going = false;
             if (there && !k.Roams) { k.Lost = Time.time; if (LookIn(ref s, m, k, 0)) return; }
@@ -290,8 +300,8 @@ public partial class NightManager
             k.Goal = next.At; k.Trail = next.Who + 1; k.Lost = Time.time;
             if (Time.time >= m.Repath) { m.Repath = Time.time + .3f; SkinAim(m, next.At); }
             s.Mind = next.At;
-            SkinWalk(m, stalkSniffs, .1f, true);
-            if (Flat(next.At - m.Position).sqrMagnitude < 1f || m.Corner >= m.Corners) { k.Follow = next.Time; m.Repath = 0f; }
+            float step = SkinWalk(m, stalkSniffs, .1f, true);
+            if (Flat(next.At - m.Position).sqrMagnitude < 1f || m.Corner >= m.Corners || m.Corner == m.Corners - 1 && step < .001f) { k.Follow = next.Time; m.Repath = 0f; }
             return;
         }
         // The trail stops here. Is there something here to be inside of?
@@ -306,12 +316,32 @@ public partial class NightManager
         // On round them, in and out of what they can make out: that's what you hear going about in the dark.
         Vector3 from = Flat(m.Position - round);
         if (from.sqrMagnitude < 1f) from = Vector3.forward;
+        // Only where it can walk to: half of what lies behind the houses is yards nobody gets into, and it would stand there wanting to.
+        // While it still takes its time it goes wide: a way that cuts past somebody would have it on them in the first seconds.
+        bool early = Time.time < k.Bored;
+        int asked = 0;   // a way that isn't there costs a search of the whole city
+        bool Walks(Vector3 to)
+        {
+            if (asked >= 4) return false;
+            asked++;
+            SkinAim(m, to);
+            if (m.Corners == 0) return false;
+            float keep = Mathf.Min(stalkSees * .8f, Flat(m.Position - round).magnitude - .5f);
+            for (int c = 1; early && c < m.Corners; c++)
+            {
+                Vector3 way = Flat(m.Path[c] - m.Path[c - 1]), off = Flat(round - m.Path[c - 1]);
+                float along = Mathf.Clamp01(Vector3.Dot(off, way) / Mathf.Max(way.sqrMagnitude, .01f));
+                if ((off - way * along).magnitude < keep) return false;
+            }
+            return true;
+        }
         for (int n = 0; n < 6 && k.Goal == m.Position; n++)
-            if (CityNavMesh.Sample(round + Quaternion.Euler(0f, k.Round * Pick(40f, 95f), 0f) * from.normalized * Pick(8f, 15f), 2.5f, out var on) && Flat(on - m.Position).magnitude is > 5f and < 45f) k.Goal = on;
-        if (_stalkDice.Next(4) == 0) k.Round = -k.Round;
+            if (CityNavMesh.Sample(round + Quaternion.Euler(0f, k.Round * Pick(40f, 95f), 0f) * from.normalized * Pick(early ? 11f : 8f, 15f), 2.5f, out var on) && Flat(on - m.Position).magnitude is > 5f and < 45f && Walks(on)) k.Goal = on;
+        if (k.Goal == m.Position || _stalkDice.Next(4) == 0) k.Round = -k.Round;   // shut on this side: the other way round
+        asked = Mathf.Min(asked, 2);
         for (int n = 0; n < 10 && k.Goal == m.Position; n++)
-            if (CityNavMesh.Sample(round + Quaternion.Euler(0f, Pick(0f, 360f), 0f) * Vector3.forward * Pick(9f, 17f), 2.5f, out var spot) && Flat(spot - m.Position).magnitude is > 6f and < 45f) { k.Goal = spot; break; }
-        if (k.Goal == m.Position) { k.Going = false; k.Pause = 0f; }
+            if (CityNavMesh.Sample(round + Quaternion.Euler(0f, Pick(0f, 360f), 0f) * Vector3.forward * Pick(9f, 17f), 2.5f, out var spot) && Flat(spot - m.Position).magnitude is > 6f and < 45f && Walks(spot)) k.Goal = spot;
+        if (k.Goal == m.Position) { k.Going = false; k.Pause = 0f; m.Corners = 0; }
     }
 
     // The freshest bit of a trail in reach of its nose that is newer than where it has already been.

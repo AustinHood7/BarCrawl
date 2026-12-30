@@ -601,27 +601,30 @@ public sealed class BlackoutReview : CityReviewBase
         var spots = _night.HidesNow;
         var nav = new UnityEngine.AI.NavMeshPath(); var way = new Vector3[64];
         var walk = new System.Collections.Generic.List<float>();
-        var dice = new System.Random(5);
+        var dice = new System.Random(5); int shut = 0;
+        CityNavMesh.Sample(near, 3f, out var street);
         for (int i = 0; i < 400 && walk.Count < 60; i++)
         {
             Vector3 from = near + new Vector3((float)dice.NextDouble() * 120f - 60f, 0f, (float)dice.NextDouble() * 120f - 60f);
             if (!CityNavMesh.Sample(from, 1f, out from)) continue;
+            if (CityNavMesh.Path(street, from, nav, way, out _) <= 0) { shut++; continue; }   // a yard nobody can walk into
             float least = 999f;
             for (int h = 0; h < spots.Count; h++) if (Flat(spots[h].Stand - from).magnitude < least && CityNavMesh.Path(from, spots[h].Stand, nav, way, out float far) > 0) least = Mathf.Min(least, far);
             walk.Add(least);
         }
         walk.Sort();
-        Note($"    from {walk.Count} places in the streets to the nearest one to hide in: half within {walk[walk.Count / 2]:0} m, nine in ten within {walk[walk.Count * 9 / 10]:0} m, at a run {walk[walk.Count / 2] / 6f:0.0} and {walk[walk.Count * 9 / 10] / 6f:0.0} s");
-        for (int run = 0; run < 3; run++)
+        Note($"    from {walk.Count} places in the streets ({shut} more can't be walked to) to the nearest one to hide in: half within {walk[walk.Count / 2]:0} m, nine in ten within {walk[walk.Count * 9 / 10]:0} m, at a run {walk[walk.Count / 2] / 6f:0.0} and {walk[walk.Count * 9 / 10] / 6f:0.0} s");
+        for (int run = 0; run < 4; run++)
         {
             if (run > 0) { _night.BlackoutEnd(); yield return Until(() => _night.Blackout == BlackoutPhase.None && _night.Stalker < 0, 24f); Stand(a, b); yield return Loose(); }
             Stand(a, b);
-            float t0 = Time.time, moving = 0f, all = 0f, least = 99f, most = 0f, turn = 0f, noticed = -1f, caught = -1f; int sounds = 0;
+            float t0 = Time.time, moving = 0f, all = 0f, least = 99f, most = 0f, turn = 0f, noticed = -1f, caught = -1f, still = 0f;
             Vector3 was = It.Position;
             while (Time.time < t0 + 28f)
             {
                 yield return null;
-                all += Time.deltaTime; if (It.Speed > .3f) moving += Time.deltaTime;
+                all += Time.deltaTime; if (It.Speed > .3f) { moving += Time.deltaTime; still = 0f; }
+                else if ((still += Time.deltaTime) > 2.5f) { still = 0f; Note($"        stands: {_night.StalkThinks}"); }
                 least = Mathf.Min(least, Gap); most = Mathf.Max(most, Gap);
                 turn += Mathf.Abs(Vector3.SignedAngle(Flat(was - _me.transform.position), Flat(It.Position - _me.transform.position), Vector3.up)); was = It.Position;
                 if (noticed < 0f && It.Mode is SkinMode.Stalking or SkinMode.Chasing) noticed = Time.time - t0;
