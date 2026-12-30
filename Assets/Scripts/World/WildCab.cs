@@ -97,6 +97,7 @@ public sealed class WildCab : MonoBehaviour
             l.transform.localPosition = new Vector3(.6f * s, .75f, 2.3f);
             l.transform.localRotation = Quaternion.Euler(6f, 4f * s, 0f);
             l.type = LightType.Spot; l.color = new Color(1f, .93f, .8f); l.intensity = 60f; l.range = 26f; l.spotAngle = 60f; l.shadows = LightShadows.None;
+            _lamps.Add(l);
         }
         _body.gameObject.SetActive(false);
         Count++;
@@ -111,12 +112,14 @@ public sealed class WildCab : MonoBehaviour
     }
 
     bool _honked;
+    readonly List<Light> _lamps = new();
 
     void Update()
     {
         var net = NetworkManager.Singleton;
         if (net == null || !net.IsListening || _layout.root == null) { Destroy(gameObject); return; }
         float t = (float)(net.ServerTime.Time - _drive.Start), way = Mathf.Sign(_drive.To - _drive.From), along = _drive.From + way * Speed * t;
+        foreach (var l in _lamps) l.intensity = 60f * CityPower.Battery;
         if (t < 0f) return;
         if (way * (along - _drive.To) > 0f) { Destroy(gameObject); return; }
         if (!_honked) { _honked = true; _body.gameObject.SetActive(true); }

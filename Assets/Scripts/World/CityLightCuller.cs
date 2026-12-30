@@ -29,7 +29,7 @@ public class CityLightCuller : MonoBehaviour
     public static int Count => _instance != null ? _instance._entries.Count : 0;
     public static int Active { get; private set; }
 
-    /// <param name="mains">On the town's electricity (<see cref="CityPower"/>). Car lights and things that shine by themselves aren't.</param>
+    /// <param name="mains">On the town's electricity (<see cref="CityPower"/>). Car lights and things that shine by themselves aren't: they follow <see cref="CityPower.Battery"/>.</param>
     public static void Register(Light l, bool mains = true)
     {
         if (l == null || !Application.isPlaying) return;
@@ -81,6 +81,7 @@ public class CityLightCuller : MonoBehaviour
                 float power = CityPower.At(e.light.transform.position);
                 if (power != e.power) { e.power = power; e.dirty = true; }
             }
+            else if (!e.mains && e.power != CityPower.Battery) { e.power = CityPower.Battery; e.dirty = true; }
             if (Mathf.Approximately(e.weight, target) && !e.dirty) continue;
             e.dirty = false;
             e.weight = Mathf.MoveTowards(e.weight, target, step);

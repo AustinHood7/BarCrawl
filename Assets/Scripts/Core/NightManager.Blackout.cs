@@ -39,6 +39,12 @@ public partial class NightManager
     [Tooltip("Seconds it hunts before the power comes back.")]
     [SerializeField] private float blackoutHunt = 90f;
 
+    [Tooltip("HOW DARK IT GETS. What's left of an ordinary night's light: sky, moon, fog and the few metres you can make out around you. 0 = black, 1 = as if the power were on.")]
+    [SerializeField, Range(0f, 1f)] private float blackoutLight = .07f;
+
+    /// <summary>What's left of the light in the dark: the one number for how dark it gets.</summary>
+    public float BlackoutLight { get => blackoutLight; internal set => blackoutLight = value; }
+
     readonly NetworkVariable<BlackoutState> _blackout = new();
     bool _blackoutSet;
     int _blackoutStep;
@@ -80,6 +86,21 @@ public partial class NightManager
     }
     /// <summary>The lights are out and it's about.</summary>
     public bool Hunted => Blackout is BlackoutPhase.Arrival or BlackoutPhase.Hunt;
+
+    /// <summary>Cars go about as usual. From the first omen they make for the kerb or for somewhere else, and they come back with the light.</summary>
+    public bool CarsOut => Blackout is BlackoutPhase.None or BlackoutPhase.Returning && BlackoutOver > 2f;
+    /// <summary>Seconds of running the trains have lost to the blackout so far: they roll to a stop as the power goes and pull away when it's back.</summary>
+    public float StoodStill
+    {
+        get
+        {
+            const float Rolls = 4f, Pulls = 5f;
+            float t = BlackoutAge - (CutAt + 2f), back = BlackoutOver - 2f;
+            if (t <= 0f) return 0f;
+            float x = back > 0f ? t - back : t, lost = x < Rolls ? x * x / (2f * Rolls) : x - Rolls * .5f;
+            return back <= 0f ? lost : lost + (back < Pulls ? back - back * back / (2f * Pulls) : Pulls * .5f);
+        }
+    }
 
     void ClearBlackout()
     {

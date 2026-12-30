@@ -796,7 +796,7 @@ public class CrawlHUD : MonoBehaviour
             else _view.SetPrompt(venue == NightManager.MeetingVenue ? "Order from the bartender" : $"Order at {VenueName(venue)}", VenueColor(venue));
         }
 
-        if (inside) _view.SetCompass(false, 0f, null, 0f, false);
+        if (inside || local != null && CityPower.Grid(local.transform.position) <= 0f) _view.SetCompass(false, 0f, null, 0f, false);
         else if (phase == NightPhase.Briefing) CompassTo(_night.City != null ? _night.City.MeetingOrderPoint : null, VenueName(NightManager.MeetingVenue), 4f, false);
         else Compass(_night.BarsOpen && !_trackHome && !(_night.Core && CarriesTrophy(local)), me);
     }

@@ -220,7 +220,7 @@ Shader "BarCrawl/PaintedWorld"
                     #if defined(_VERTEX_PAINT)
                         s.emission *= SRGBToLinear(i.color.rgb);
                     #endif
-                    s.emission *= _Battery > 0.5 ? 1 : CityPower(i.positionWS);   // cars run on their own battery
+                    s.emission *= _Battery > 0.5 ? 1 - _Dark : CityPower(i.positionWS);   // cars run on their own battery
                 #endif
                 half4 c = UniversalFragmentPBR(d, s);
                 c.rgb = MixFog(c.rgb, i.fog);

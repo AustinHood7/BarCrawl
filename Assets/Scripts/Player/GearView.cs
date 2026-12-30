@@ -76,6 +76,7 @@ public sealed class GearView : MonoBehaviour
 
     void LateUpdate()
     {
+        if (_disco != null) { _disco.intensity = 5f * CityPower.Battery; if (CityPower.Dark >= 1f) _disco.intensity = 0f; }
         _spin += (90f + 240f * Vector3.ProjectOnPlane(_net.SyncedVelocity, Vector3.up).magnitude) * Time.deltaTime;
         Pose();
     }

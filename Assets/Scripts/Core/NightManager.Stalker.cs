@@ -22,6 +22,8 @@ public partial class NightManager
     [SerializeField] private float stalkSmells = 6f, stalkTrail = 25f;
     [Tooltip("Seconds it rears up and stares at whoever it has just seen before it runs (half that after creeping up): your head start.")]
     [SerializeField] private float stalkWarns = 1.2f;
+    [Tooltip("Seconds it prowls round you when the hunt begins before it bothers with a trail. Seeing or hearing you ends that.")]
+    [SerializeField] private float stalkProwls = 10f;
     [Tooltip("How much faster (m/s) it chases somebody blind drunk: sober you can just about outrun it.")]
     [SerializeField] private float stalkThirst = 2.6f;
     [Tooltip("Sniffing about / going to look at a noise / creeping up on you / running (m/s). A sober sprint is 6.")]
@@ -38,7 +40,7 @@ public partial class NightManager
         public float KnownAt = -99f, See, HeardAt = -99f, Answered = -99f, ModeAt, Pause, Follow, Lost = -99f, Bored = -99f, Nose, Breath, Next, Stare = -99f;
         public bool Going, Saw, Roams;
         public ulong Prey, Trail;
-        public int Spot = -1;
+        public int Spot = -1, Round;
         public readonly Dictionary<int, float> Checked = new();
     }
 
@@ -188,6 +190,7 @@ public partial class NightManager
             m.Speed = 0f;
             if (Time.time < m.Until - (skinRests - 5f)) { SkinWrite(i, s, m); return true; }
             k.Going = k.Roams = false; k.Spot = -1; k.See = 0f; k.KnownAt = -99f; k.Pause = Time.time + 5f; k.Follow = 0f; k.Trail = 0;
+            if (k.Round == 0) { k.Round = _stalkDice.Next(2) * 2 - 1; k.Bored = Time.time + stalkProwls; }   // it takes its time: round you first, then it picks a trail up
             Mood(ref s, SkinMode.Sniffing, m.Position);
         }
 
@@ -300,7 +303,13 @@ public partial class NightManager
         k.Going = k.Roams = true; k.Goal = m.Position; k.Follow = 0f; k.Trail = 0; m.Repath = 0f;
         var p = Somebody();
         Vector3 round = p != null ? p.transform.position - Vector3.up : k.From;
-        for (int n = 0; n < 10; n++)
+        // On round them, in and out of what they can make out: that's what you hear going about in the dark.
+        Vector3 from = Flat(m.Position - round);
+        if (from.sqrMagnitude < 1f) from = Vector3.forward;
+        for (int n = 0; n < 6 && k.Goal == m.Position; n++)
+            if (CityNavMesh.Sample(round + Quaternion.Euler(0f, k.Round * Pick(40f, 95f), 0f) * from.normalized * Pick(8f, 15f), 2.5f, out var on) && Flat(on - m.Position).magnitude is > 5f and < 45f) k.Goal = on;
+        if (_stalkDice.Next(4) == 0) k.Round = -k.Round;
+        for (int n = 0; n < 10 && k.Goal == m.Position; n++)
             if (CityNavMesh.Sample(round + Quaternion.Euler(0f, Pick(0f, 360f), 0f) * Vector3.forward * Pick(9f, 17f), 2.5f, out var spot) && Flat(spot - m.Position).magnitude is > 6f and < 45f) { k.Goal = spot; break; }
         if (k.Goal == m.Position) { k.Going = false; k.Pause = 0f; }
     }

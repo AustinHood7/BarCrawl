@@ -48,6 +48,7 @@ Shader "BarCrawl/PaintedCloth"
             TEXTURE2D(_Regions); SAMPLER(sampler_Regions);
             TEXTURE2D(_FaceMap); SAMPLER(sampler_FaceMap);
             half4 _Groom, _Whiskers;
+            float _Dark;    // CityPower.Dark
             float Grain(float2 p)
             {
                 float3 a=frac(float3(p.xyx)*float3(.1031,.1030,.0973));
@@ -137,7 +138,7 @@ Shader "BarCrawl/PaintedCloth"
                     s.albedo = lerp(s.albedo,half3(0.98h,0.50h,0.07h)*(0.22h+luma*1.9h),gold*0.9h);
                     s.smoothness = lerp(s.smoothness,0.72h,gold);
                     s.metallic = lerp(s.metallic,0.45h,gold);
-                    s.emission += gold*half3(0.16h,0.085h,0.012h);
+                    s.emission += gold*half3(0.16h,0.085h,0.012h)*(1-_Dark);
                 #else
                     if (uv.x < -0.05)
                     {
@@ -172,7 +173,7 @@ Shader "BarCrawl/PaintedCloth"
                     s.albedo = lerp(s.albedo,half3(0.98h,0.50h,0.07h)*(0.22h+luma*1.9h),gold*0.9h);
                     s.smoothness = lerp(s.smoothness,0.72h,gold);
                     s.metallic = lerp(s.metallic,0.45h,gold);
-                    s.emission += gold*half3(0.16h,0.085h,0.012h);
+                    s.emission += gold*half3(0.16h,0.085h,0.012h)*(1-_Dark);
                     // Restrict eye colour to the dark iris. Preserve the whites and the pupil.
                     half iris = smoothstep(0.002h,0.027h,luma) * (1-smoothstep(0.049h,0.19h,luma));
                     s.albedo = lerp(s.albedo,_EyeTint.rgb * (0.29h+luma*2),weights.a*iris);

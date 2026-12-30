@@ -13,9 +13,6 @@ public sealed class BlackoutLook : MonoBehaviour
     /// <summary>How far the light still reaches after each step of the cut (m).</summary>
     static readonly float[] Rings = { 150f, 112f, 84f, 64f, 47f, 32f, 18f, 0f };
 
-    /// <summary>What's left of the light when there's only the moon.</summary>
-    const float Moon = .64f;
-
     /// <summary>Everybody in the street stands still and looks at this (null = they don't).</summary>
     public static Vector3? Stare { get; private set; }
     public float Radius { get; private set; } = -1f;
@@ -29,7 +26,10 @@ public sealed class BlackoutLook : MonoBehaviour
     BlackoutPhase _was;
     CityLayout _layout;
     int _ring = -1;
-    float _nextScan, _nextSpark, _dim = 1f;
+    float _nextScan, _nextSpark, _dim = 1f, _left = 1f;
+    readonly Dictionary<Light, float> _others = new();   // the moon, and the glow every player has round them
+    readonly Dictionary<ReflectionProbe, float> _probes = new();
+    Light _eyes;
     bool _dirty;
 
     void OnEnable() => CityLayout.Built += OnCity;
@@ -73,9 +73,10 @@ public sealed class BlackoutLook : MonoBehaviour
         ShowLamp(b.Lamp, Mathf.Max(0f, lamp), t);
 
         // ── air ──
-        float dim = phase == BlackoutPhase.Omens ? 1f : phase == BlackoutPhase.Cut ? Mathf.Lerp(1f, Moon, (t - NightManager.CutAt) / 8f) : phase == BlackoutPhase.Returning ? Mathf.Lerp(Moon, 1f, over / NightManager.ReturnTakes) : Moon;
-        if (Mathf.Abs(dim - _dim) > .02f) { _dim = dim; CityLook.Dim(night.Theme, dim); }
-        CityLook.Glow = Mathf.InverseLerp(Moon, 1f, dim);
+        float dark = phase == BlackoutPhase.Omens ? 0f : phase == BlackoutPhase.Cut ? (t - NightManager.CutAt) / (NightManager.DarkAt - NightManager.CutAt) : phase == BlackoutPhase.Returning ? 1f - over / NightManager.ReturnTakes : 1f;
+        var cam = Camera.main;
+        if (cam != null && cam.transform.position.y < -25f) dark = 0f;   // at home there's light
+        Air(night, Mathf.Clamp01(dark), cam);
 
         // ── everybody looks the same way ──
         bool hush = phase == BlackoutPhase.Omens && t > 6f || phase is BlackoutPhase.Cut or BlackoutPhase.Dark;
@@ -85,6 +86,41 @@ public sealed class BlackoutLook : MonoBehaviour
         if (Time.unscaledTime >= _nextScan) { _nextScan = Time.unscaledTime + .25f; Signs(); if (phase != BlackoutPhase.Hunt) Tunes(); }
         Sag(phase, t, over);
     }
+
+    // Sky, moon, fog, what the wet street mirrors, headlights and screens: all of it goes, down to one number. What stays is what
+    // you'd see of a street at night a few steps ahead.
+    void Air(NightManager night, float dark, Camera cam)
+    {
+        float left = Mathf.Lerp(1f, night.BlackoutLight, dark);
+        CityPower.Dark = dark;
+        CityLook.Glow = _left = left;
+        if (Mathf.Abs(left - _dim) > .03f || left != _dim && (dark == 0f || dark == 1f)) { _dim = left; CityLook.Dim(night.Theme, left); }
+        RenderSettings.reflectionIntensity = left;
+        if (Time.unscaledTime >= _nextScan)
+        {
+            foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None))
+                if (!_others.ContainsKey(l) && (l.name == "PlayerFillLight" || l.type == LightType.Directional && l.name != "Lightning")) _others[l] = l.intensity;
+            foreach (var p in FindObjectsByType<ReflectionProbe>(FindObjectsSortMode.None)) if (!_probes.ContainsKey(p)) _probes[p] = p.intensity;
+        }
+        foreach (var (l, full) in _others) if (l != null) l.intensity = full * (l.type == LightType.Directional ? left : 1f - dark);
+        foreach (var (p, full) in _probes) if (p != null) p.intensity = full * left;
+
+        // The few metres you can make out: whoever this screen belongs to, nobody else.
+        var me = NetworkPlayer.Local;
+        if (me == null || dark <= 0f) { if (_eyes != null) _eyes.enabled = false; return; }
+        if (_eyes == null)
+        {
+            _eyes = new GameObject("Night eyes").AddComponent<Light>();
+            _eyes.transform.SetParent(transform, false);
+            _eyes.type = LightType.Point; _eyes.color = new Color(.56f, .68f, 1f); _eyes.range = SeenWithin; _eyes.shadows = LightShadows.None;
+        }
+        _eyes.enabled = true;
+        _eyes.intensity = 30f * night.BlackoutLight * dark;
+        _eyes.transform.position = me.transform.position + Vector3.up * 1.3f;
+    }
+
+    /// <summary>How far off you can make out more than an outline (m).</summary>
+    const float SeenWithin = 8f;
 
     void Restore()
     {
@@ -97,9 +133,14 @@ public sealed class BlackoutLook : MonoBehaviour
         _signs.Clear();
         if (OnRoof != null) Destroy(OnRoof.gameObject);
         if (LastLamp != null) Destroy(LastLamp.gameObject);
+        if (_eyes != null) Destroy(_eyes.gameObject);
+        foreach (var (l, full) in _others) if (l != null) l.intensity = full;
+        foreach (var (p, full) in _probes) if (p != null) p.intensity = full;
+        _others.Clear(); _probes.Clear();
         if (!_dirty) return;
         _dirty = false;
-        _dim = 1f; CityLook.Glow = 1f;
+        RenderSettings.reflectionIntensity = 1f;
+        _dim = _left = 1f; CityLook.Glow = 1f;
         if (NightManager.Instance != null && NightManager.Instance.Theme != null) CityLook.Dim(NightManager.Instance.Theme, 1f);
     }
 
@@ -153,8 +194,8 @@ public sealed class BlackoutLook : MonoBehaviour
         OnRoof.transform.SetPositionAndRotation(at, Quaternion.Euler(0f, yaw, 0f));
         OnRoof.Tall = .7f;
         // It stops being shy halfway.
-        var cam = Camera.main;
-        OnRoof.Look = cam != null && u > .32f ? cam.transform.position : null;
+        var eye = Camera.main;
+        OnRoof.Look = eye != null && u > .32f ? eye.transform.position : null;
     }
 
     // Lit lettering has its own material (TextMeshPro): it goes out with its block.
@@ -162,7 +203,8 @@ public sealed class BlackoutLook : MonoBehaviour
     {
         if (_layout == null || _layout.root == null) return;
         if (_signs.Count == 0) foreach (var text in _layout.root.GetComponentsInChildren<TMPro.TextMeshPro>(true)) if (text.TryGetComponent<Renderer>(out var r)) _signs.Add(r);
-        if (_off == null) { _off = new MaterialPropertyBlock(); _off.SetColor("_FaceColor", new Color(.10f, .10f, .13f, 1f)); }
+        _off ??= new MaterialPropertyBlock();
+        _off.SetColor("_FaceColor", new Color(.10f * _left, .10f * _left, .13f * _left, 1f));
         foreach (var r in _signs) if (r != null) r.SetPropertyBlock(CityPower.At(r.transform.position) < .05f ? _off : null);
     }
 

@@ -25,6 +25,7 @@ internal sealed class StreetStand
             var m=new Material(Shader.Find("Universal Render Pipeline/Lit")) {color=color};
             m.EnableKeyword("_EMISSION");
             m.SetColor("_EmissionColor",color.linear*glow);
+            CityPower.Follow(m);
             finishes.Add(m);
             return m;
         }

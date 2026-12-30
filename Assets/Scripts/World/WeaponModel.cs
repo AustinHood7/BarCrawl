@@ -18,6 +18,7 @@ internal sealed class WeaponModel
         mat.SetFloat("_Smoothness",.46f);
         mat.EnableKeyword("_EMISSION");
         mat.SetColor("_EmissionColor",color.linear*(.24f+glow));
+        CityPower.Follow(mat);
         materials.Add(hex,mat);
         return mat;
     }

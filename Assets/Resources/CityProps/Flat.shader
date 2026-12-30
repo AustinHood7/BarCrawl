@@ -24,6 +24,7 @@ Shader "BarCrawl/Flat"
             half4 _BaseColor;
             float _SrcBlend, _DstBlend, _ZWrite, _VertexColor;
         CBUFFER_END
+        float _Dark;    // see Power.hlsl: a print or a phone screen doesn't shine in a blackout
         ENDHLSL
 
         Pass
@@ -57,7 +58,7 @@ Shader "BarCrawl/Flat"
             {
                 half4 c = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv) * _BaseColor * i.color;
                 if (_DstBlend < 1.5) c.rgb *= _DstBlend > .5 ? c.a : 1;   // adding light: fade by alpha
-                if (_DstBlend < .5 || _DstBlend > 1.5) c.rgb = MixFog(c.rgb, i.fog);
+                if (_DstBlend < .5 || _DstBlend > 1.5) c.rgb = MixFog(c.rgb * (1 - 0.98 * _Dark), i.fog);
                 return c;
             }
             ENDHLSL

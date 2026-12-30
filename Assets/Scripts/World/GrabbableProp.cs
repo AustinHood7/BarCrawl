@@ -325,7 +325,7 @@ public class GrabbableProp : NetworkBehaviour
         m.SetColor("_BaseColor", c);
         m.SetFloat("_Smoothness", smooth);
         m.SetFloat("_Metallic", metallic);
-        if (emission.HasValue) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", emission.Value); }
+        if (emission.HasValue) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", emission.Value); CityPower.Follow(m); }
         return _mats[name] = m;
     }
 

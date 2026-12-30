@@ -206,12 +206,12 @@ public sealed class SkinSuitView : MonoBehaviour
         Vector3 ear = cam != null ? cam.transform.position : _at;
         if (s.Mode is SkinMode.Sniffing or SkinMode.Searching)
         {
-            if ((_sniff -= dt) < 0f) { _sniff = s.Mode == SkinMode.Searching ? 1.25f : Random.Range(1.5f, 2.6f); if ((ear - _at).sqrMagnitude < 24f * 24f) CombatFX.Sniff(Body.Eyes, Random.Range(.8f, 1f)); }
+            if ((_sniff -= dt) < 0f) { _sniff = s.Mode == SkinMode.Searching ? 1.25f : Random.Range(1.5f, 2.6f); if ((ear - _at).sqrMagnitude < 32f * 32f) CombatFX.Sniff(Body.Eyes, Random.Range(.8f, 1f)); }
         }
         else if ((_chitter -= dt) < 0f && s.Mode is not (SkinMode.Turning or SkinMode.Listening))
         {
             _chitter = s.Mode is SkinMode.Hunting or SkinMode.Chasing ? Random.Range(1.6f, 3.6f) : Random.Range(4f, 9f);
-            if ((ear - _at).sqrMagnitude < 26f * 26f) CombatFX.Chitter(Body.Eyes, s.Mode == SkinMode.Cowed ? 1.5f : Random.Range(.85f, 1.2f));
+            if ((ear - _at).sqrMagnitude < 32f * 32f) CombatFX.Chitter(Body.Eyes, s.Mode == SkinMode.Cowed ? 1.5f : Random.Range(.85f, 1.2f));
         }
         // Your heart: when it's after you, and when it's close by in the dark and hasn't got you yet.
         bool mineNow = s.Mode is SkinMode.Hunting or SkinMode.Chasing or SkinMode.Stalking && prey == me || s.Mode is SkinMode.Sniffing or SkinMode.Listening or SkinMode.Searching;
