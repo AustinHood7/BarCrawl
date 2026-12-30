@@ -65,6 +65,7 @@ public partial class NetworkPlayer
     /// <summary>Host: the lights go out. False if an extra life took it instead.</summary>
     internal bool ServerGoDown()
     {
+        ServerUnhide();
         _health.Value = 0f;
         _grit.Value = 0f;
         if (Mix.Can(DrinkMove.ExtraLife))
@@ -95,6 +96,7 @@ public partial class NetworkPlayer
     [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
     void KnockOutRpc(float seconds)
     {
+        Tuck(-1);
         KnockoutLength = seconds;
         _outSince = Time.time;
         _pc.HeldDown = true;      // until the host says otherwise (TickDrag follows KnockedOut)

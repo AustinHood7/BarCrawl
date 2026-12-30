@@ -118,6 +118,8 @@ public class ThirdPersonCamera : MonoBehaviour
     // ── Public read-outs ──
     /// <summary>Camera heading in degrees: movement input is relative to this.</summary>
     public float Yaw => _yaw;
+    /// <summary>Eye height above the target's origin.</summary>
+    public float Eyes => eyeHeight;
     /// <summary>
     /// Wardrobe view: third person, swung round to face the character from the front with it on the left of
     /// the screen (the UI is on the right); look input ignored. Restores the previous view when cleared.
@@ -334,7 +336,7 @@ public class ThirdPersonCamera : MonoBehaviour
         if (_input != null && _input.ToggleViewPressed) FirstPerson = !firstPerson;
         // Back behind your eyes for the last push up off your knees, so you rise with the view instead of cutting to it.
         bool nearlyUp = _player != null && _player.GetUpProgress > 0.68f;
-        bool fp = firstPerson && !_showcase && (!fallen || nearlyUp);
+        bool fp = (firstPerson || _player != null && _player.Hidden) && !_showcase && (!fallen || nearlyUp);
         if (fp != _fpActive)
         {
             _fpActive = fp;

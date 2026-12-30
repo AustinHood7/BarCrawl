@@ -463,6 +463,7 @@ public class GrabbableProp : NetworkBehaviour
         if (_health.Value > 0f) return;
         Broken = true;
         BreakRpc(transform.position, Body.linearVelocity);
+        if (NightManager.Instance != null) NightManager.Instance.Racket(transform.position, 30f);
         StartCoroutine(DespawnSoon());
     }
 

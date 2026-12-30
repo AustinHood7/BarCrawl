@@ -135,6 +135,7 @@ public sealed class JukeboxLife : MonoBehaviour
         double clock = Unity.Netcode.NetworkManager.Singleton.ServerTime.Time;
         _glow.color = Color.HSVToRGB(Mathf.Repeat((float)(clock * .13), 1f), .55f, 1f);
         _glow.intensity = _prop.Taken ? 3f + 1.2f * Mathf.Sin((float)(clock * Mathf.PI * 4.0)) : 2f;
+        _glow.intensity *= CityPower.At(transform.position);
         if (!_prop.Taken) return;
         if (!_music.isPlaying)
         {

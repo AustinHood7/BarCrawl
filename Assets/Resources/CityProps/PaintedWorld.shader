@@ -22,17 +22,19 @@ Shader "BarCrawl/PaintedWorld"
         [NoScaleOffset] _GlossMap("Road: smoothness in alpha", 2D) = "white" {}
         _Road("Road surface", Float) = 0
         _Local("Paint sticks to the object (moving things)", Float) = 0
+        _Battery("Glows without the town's electricity", Float) = 0
     }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" }
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "Power.hlsl"
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor, _EmissionColor, _WearColor;
             half _BumpScale, _Smoothness, _Metallic, _Patch, _Wear, _Grime, _MapGain;
-            float _PatchScale, _Local, _Road;
+            float _PatchScale, _Local, _Road, _Battery;
         CBUFFER_END
         // Tonight's weather (WeatherSystem). All zero without one.
         float4 _Weather;        // x wet 0..1, y snow lying 0..1, z rain falling 0..1, w clock
@@ -218,6 +220,7 @@ Shader "BarCrawl/PaintedWorld"
                     #if defined(_VERTEX_PAINT)
                         s.emission *= SRGBToLinear(i.color.rgb);
                     #endif
+                    s.emission *= _Battery > 0.5 ? 1 : CityPower(i.positionWS);   // cars run on their own battery
                 #endif
                 half4 c = UniversalFragmentPBR(d, s);
                 c.rgb = MixFog(c.rgb, i.fog);

@@ -428,7 +428,7 @@ public class TrafficSystem : MonoBehaviour
         l.spotAngle = 75f;
         l.innerSpotAngle = 40f;
         l.shadows = LightShadows.None;
-        CityLightCuller.Register(l);
+        CityLightCuller.Register(l, mains: false);
 
         // Solid to players (a kinematic body pushes them; the knock-down comes from CheckHits).
         if (carModel == null || !carModel.OwnsCollision)
@@ -448,7 +448,9 @@ public class TrafficSystem : MonoBehaviour
     Material SharedMat(string key, Color c, float smooth, Color? emission = null, bool vertexPaint = false)
     {
         if (_mats.TryGetValue(key, out var m) && m != null) return m;
-        return _mats[key] = PaintedLook.Make(key, c, smooth, emission, .4f, moving: true, vertexPaint: vertexPaint);
+        m = _mats[key] = PaintedLook.Make(key, c, smooth, emission, .4f, moving: true, vertexPaint: vertexPaint);
+        if (m.HasProperty("_Battery")) m.SetFloat("_Battery", 1f);   // headlights don't care about a power cut
+        return m;
     }
 
     void ClearCars()

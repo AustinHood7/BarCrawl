@@ -130,6 +130,7 @@ public partial class CityGenerator : MonoBehaviour
     // For CityLayout (street dressing): blocks and extra props to keep clear of. Export only: the
     // generator never reads these, so they can't change its RNG order.
     readonly List<CityLayout.Block> _layoutBlocks = new();
+    readonly List<(Transform space, Vector3 at, bool pool)> _tables = new();
     readonly List<Vector3> _layoutOccupied = new();      // world space
     void Occupy(Transform space, Vector3 local) => _layoutOccupied.Add(space.TransformPoint(local));
     readonly Dictionary<string, Material> _mats = new();
@@ -420,7 +421,7 @@ public partial class CityGenerator : MonoBehaviour
         MeetingBarName = "";
         PintMaterial = null;
         _meetingLot = null;
-        _glass.Clear();
+        _glass.Clear(); _tables.Clear();
         _roomLamps.Clear(); _roomCount = 0;
         _subCache.Clear();
         _layoutBlocks.Clear();
@@ -991,6 +992,7 @@ public partial class CityGenerator : MonoBehaviour
             spawnCenter = spawnCenter, inward = inward,
             staticObjects = _static, warp = Warp, closed = new HashSet<(int, int, int)>(_closed), areas = new List<CityLayout.Area>(_areas),
         };
+        foreach (var t in _tables) if (t.space != null) layout.tables.Add((t.space.TransformPoint(t.at), t.pool));
         foreach (var lot in _lots)
         {
             int bar = barLots.IndexOf(lot);
@@ -1829,6 +1831,7 @@ public partial class CityGenerator : MonoBehaviour
         var k = Kit(name);
         if (k == null) return false;
         AddKit(space, k, Matrix4x4.TRS(pos, rot, scale), slot);
+        if (name is "Int_PBarrelTable" or "Int_PPoolTable") _tables.Add((space, pos, name == "Int_PPoolTable"));
         return k.prop.OwnsCollision;
     }
 

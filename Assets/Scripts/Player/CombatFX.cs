@@ -223,6 +223,32 @@ public static class CombatFX
         (n * Mathf.Pow(Mathf.PerlinNoise(t * 46f, 9f), 2.2f) * 1.6f + low * 1.8f * Mathf.Abs(Mathf.Sin(t * 38f))) * Mathf.Clamp01(t * 14f) * Mathf.Clamp01((1.1f - t) * 3f)
         + Tone(70f + 30f * t, t) * .35f * Mathf.Exp(-t * 3f));
 
+    /// <summary>A block losing its power, or getting it back: a breaker the size of a car.</summary>
+    public static void PowerDown(Vector3 at, bool back) => PlayNamed(back ? "PowerUp" : "PowerDown", 1.5f, back ? 96 : 95, at, 1f, 1f, (t, n, low) =>
+    {
+        float hz = back ? 38f + 62f * Mathf.Clamp01(t / .9f) : 100f * Mathf.Exp(-t * 1.9f) + 24f;
+        return Tone(46f, t) * Mathf.Exp(-t * 7f) * 1.3f + n * .55f * Mathf.Exp(-t * 85f) + low * 1.5f * Mathf.Exp(-t * 9f)
+            + (Buzz(hz, t) * .16f + Tone(hz * 2f, t) * .2f) * Mathf.Exp(-t * (back ? 1.1f : 2.2f)) * Mathf.Clamp01((1.5f - t) * 3f);
+    });
+    /// <summary>A lamp that shouldn't be on.</summary>
+    public static void LampSpark(Vector3 at)
+    {
+        PlayNamed("LampSpark", .5f, 97, at, .55f, 1f, (t, n, low) =>
+            n * (Mathf.Exp(-t * 60f) + .7f * Gate(t, .09f, .13f, .01f) + .4f * Gate(t, .2f, .22f, .006f)) + Buzz(100f, t) * .18f * Mathf.Exp(-t * 6f));
+        if (_sparks == null) return;
+        _sparks.transform.position = at;
+        _sparks.Emit(9);
+    }
+    /// <summary>It has got its nose to the ground: two short pulls and a long one.</summary>
+    public static void Sniff(Vector3 at, float pitch = 1f) => PlayNamed("Sniff", 1.15f, 98, at, .75f, pitch, (t, n, low) =>
+        (n * .7f - low * 1.2f) * (Gate(t, 0f, .16f, .05f) * .7f + Gate(t, .24f, .4f, .05f) * .8f + Gate(t, .52f, 1.1f, .16f)) * (.75f + .25f * Mathf.Sin(t * 190f)));
+    /// <summary>All the air you had, at once.</summary>
+    public static void Gasp(Vector3 at) => PlayNamed("Gasp", .7f, 99, at, .8f, 1f, (t, n, low) =>
+        (n * .5f - low * .6f) * Gate(t, 0f, .5f, .09f) * (1f + .8f * t) + Tone(420f + 260f * t, t) * .12f * Gate(t, .03f, .42f, .08f));
+    /// <summary>The one thing you can't hold in.</summary>
+    public static void Hiccup(Vector3 at) => PlayNamed("Hiccup", .3f, 100, at, .85f, 1f, (t, n, low) =>
+        (Tone(330f + 900f * t, t) * .7f + Tone(690f + 1500f * t, t) * .25f + n * .12f) * Gate(t, 0f, .13f, .012f) + Tone(120f, t) * .5f * Mathf.Exp(-t * 45f));
+
     /// <summary>A goose, objecting.</summary>
     public static void Honk(Vector3 at) => PlayNamed("Honk", .42f, 81, at, .8f, 1f, (t, n, low) =>
     {

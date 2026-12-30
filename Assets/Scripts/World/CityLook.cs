@@ -25,17 +25,20 @@ public static class CityLook
     /// <summary>How well you can see between the lamps.</summary>
     const float Moonlight = 1.75f;
 
+    /// <summary>1 = the town lights up the air over it, 0 = it doesn't (a blackout).</summary>
+    public static float Glow = 1f;
+
     /// <summary>Weather on top of the theme's air: haze (extra fog density), overcast 0..1 hides the stars, flash = lightning.</summary>
     public static void Weather(CityTheme t, float haze, float overcast, Color hazeTint, float flash)
     {
         if (t == null || !t.overrideAtmosphere) return;
-        Color fog = Color.Lerp(t.fogColor + t.skyGlow * 0.35f, hazeTint, overcast * 0.45f) + new Color(.10f, .12f, .18f) * flash;
+        Color fog = Color.Lerp(t.fogColor + t.skyGlow * 0.35f, hazeTint, overcast * 0.45f) * Mathf.Lerp(.42f, 1f, Glow) + new Color(.10f, .12f, .18f) * flash;
         RenderSettings.fog = t.fogDensity + haze > 0f;
         RenderSettings.fogDensity = t.fogDensity + haze;
         RenderSettings.fogColor = fog;
         if (_sky == null) return;
         _sky.SetFloat("_Stars", t.stars * (1f - overcast));
-        _sky.SetColor("_Horizon", Color.Lerp(t.fogColor, fog, overcast));
+        _sky.SetColor("_Horizon", Color.Lerp(t.fogColor * Mathf.Lerp(.42f, 1f, Glow), fog, overcast));
         _sky.SetColor("_Zenith", Color.Lerp(t.skyZenith, fog * .55f, overcast) + new Color(.16f, .19f, .28f) * flash);
     }
 

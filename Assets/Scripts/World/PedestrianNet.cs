@@ -190,6 +190,7 @@ public class PedestrianNet : MonoBehaviour
     /// <summary>Host: the nearest idle people around <paramref name="point"/> react by personality.</summary>
     void Bystanders(Vector3 point, float radius, ulong culprit, int exclude)
     {
+        if (NightManager.Instance != null) NightManager.Instance.Racket(point, radius);
         if (_peds == null) return;
         _near.Clear();
         float r2 = radius * radius;

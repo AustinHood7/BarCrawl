@@ -280,6 +280,12 @@ public class CrawlHUD : MonoBehaviour
         var city = _night.City;
         var local = NetworkPlayer.Local;
         if (city == null || local == null) return;
+        if (Undertones.Overheard() is string odd)
+        {
+            _feed.Add(new FeedLine { text = $"<b>Barkeep:</b> {odd}", color = UIKit.Text, time = Time.time + 7f });
+            if (_feed.Count > 6) _feed.RemoveAt(0);
+            return;
+        }
         BarVenue near = null;
         float best = float.MaxValue;
         foreach (var bar in city.Bars)

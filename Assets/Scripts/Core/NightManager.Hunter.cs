@@ -67,6 +67,7 @@ public partial class NightManager
     /// <summary>Host: something rattled. It hears that, and too much of it wakes it early.</summary>
     internal void HearNoise(Vector3 at)
     {
+        Racket(at, 24f);
         if (!IsServer || !Core || _phase.Value != NightPhase.Run || _night.Value.Twist == Twist.Storm) return;   // nothing carries in this weather
         _noiseAt = at;
         _noiseUntil = Time.time + 9f;
@@ -200,7 +201,7 @@ public partial class NightManager
     }
 
     /// <summary>The door of the bar this place is inside of (null = out in the street).</summary>
-    Transform BarDoorOf(Vector3 at)
+    internal Transform BarDoorOf(Vector3 at)
     {
         static bool In(Transform door, Transform order, Vector3 at)
         {

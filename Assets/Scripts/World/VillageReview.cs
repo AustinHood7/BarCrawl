@@ -436,7 +436,7 @@ public sealed class VillageReview : MonoBehaviour
         _night.CompleteHome(); yield return Wait(.3f); _night.StartNextNight();
         yield return Until(() => _night.CurrentPhase == NightPhase.Briefing && _night.City.Seed == _night.Night.Seed, 15f);
         yield return Wait(1f);
-        Expect(_me.Kit.Hand == Loot.None && _me.Kit.Hat == Loot.Pigeon && _night.HouseNow.HasFound(Loot.Camera), "crawl lost: hands empty, hat and finds kept");
+        Expect(_me.Kit.Hand == Loot.None && _me.Kit.Hat == Loot.Pigeon && _night.HouseNow.HasFound(Loot.Camera), $"crawl lost: hands empty, hat and finds kept ({_me.Kit.Hand}, {_me.Kit.Hat}, {_night.HouseNow.HasFound(Loot.Camera)})");
         _me.ServerTake(Loot.Camera); _me.ServerTake(Loot.Leash);
         yield return House(HouseSpot.Cameras, Vector3.back);
         yield return House(HouseSpot.Leashes, Vector3.back);

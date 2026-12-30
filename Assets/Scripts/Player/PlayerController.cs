@@ -330,6 +330,7 @@ public class PlayerController : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (Hidden && !_isFallen) return;
         CheckGrounded();
         if (_isFallen)
         {
@@ -1267,7 +1268,10 @@ public class PlayerController : MonoBehaviour
     public event System.Action<bool> OnJumped;
 
     /// <summary>True while a menu has the controls (ordering a drink): no moving or jumping. Balance still runs.</summary>
-    public bool InputBlocked { get; set; }
+    public bool InputBlocked { get => _inputBlocked || Hidden; set => _inputBlocked = value; }
+    bool _inputBlocked;
+    /// <summary>Inside something (NetworkPlayer.Hide.cs): the body rests where it was put until this clears.</summary>
+    public bool Hidden { get; set; }
     internal Vector3? OrderPointingAt { get; set; }
     internal bool OrderClickConsumed { get; set; }
 
