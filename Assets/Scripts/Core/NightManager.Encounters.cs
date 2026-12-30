@@ -173,7 +173,8 @@ public partial class NightManager
             {
                 // A dog nobody minds, a taxi sign everybody sees.
                 var hat=p.Kit.Hat;
-                if (hat==Loot.DogHead || !CanReachStop(p,s,s.AggroRange*(hat==Loot.TaxiSign ? 1.8f : 1f)*(p.Wears(Ware.Slippers) ? WareTable.SlipperNotice : 1f))) continue;
+                float notice=s.AggroRange*(hat==Loot.TaxiSign ? 1.8f : 1f)*(p.Wears(Ware.Slippers) ? WareTable.SlipperNotice : 1f);
+                if (hat==Loot.DogHead || !CanReachStop(p,s,notice) && !OneOfThemSees(p,id,s,notice)) continue;
                 bool started=false;
                 for (int k=0;k<s.CrewSize;k++)
                 {
@@ -195,6 +196,20 @@ public partial class NightManager
         if (!p || !p.IsSpawned || p.Controller.IsFallen || p.Controller.IsGettingUp || IsHome(p.OwnerClientId)) return false;
         Vector3 from=p.transform.position, delta=s.Position+Vector3.up-from;
         return delta.sqrMagnitude<=range*range && ClearReach(from,delta,delta.magnitude);
+    }
+
+    // The middle of where they stand may be behind a parking meter. They aren't.
+    bool OneOfThemSees(NetworkPlayer p,int id,StreetStop s,float range)
+    {
+        if (s.Role==CrewRole.Old || p.Controller.IsFallen || p.Controller.IsGettingUp || IsHome(p.OwnerClientId)) return false;
+        for (int k=0;k<s.CrewSize;k++)
+        {
+            var one=PedestrianSystem.Instance.Find(id+k);
+            if (!one || one.Hurt) continue;
+            Vector3 delta=one.transform.position+Vector3.up*1.4f-p.transform.position;
+            if (delta.sqrMagnitude<=range*range && ClearReach(p.transform.position,delta,delta.magnitude)) return true;
+        }
+        return false;
     }
 
     internal int NearbyStop(NetworkPlayer p,out StreetStop stop)

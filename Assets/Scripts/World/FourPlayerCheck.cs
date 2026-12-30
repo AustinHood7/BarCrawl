@@ -1817,6 +1817,11 @@ public class FourPlayerCheck : MonoBehaviour
             yield return CitiesCheck(host,nm);
             yield break;
         }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-nights")>=0)
+        {
+            yield return NightsCheck.Go(host,nm);
+            yield break;
+        }
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-skins")>=0)
         {
             yield return SkinsCheck(host,nm);

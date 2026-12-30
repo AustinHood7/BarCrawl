@@ -194,7 +194,7 @@ public sealed partial class CrewHouse
                 last = hole;
             }
             if (clues >= NightPlan.CaseSize)
-                Text(b, new Vector3(x, -.60f, -.008f), new Vector2(.60f, .08f), .034f, UIKit.Good, TextAlignmentOptions.Center, Small).text = c.HasPaid(i) ? "Paid out. Where they sleep: soon" : "Pays after your next night out";
+                Text(b, new Vector3(x, -.60f, -.008f), new Vector2(.60f, .08f), .034f, UIKit.Good, TextAlignmentOptions.Center, Small).text = c.HasPaid(i) ? "Paid. Their nest isn't in the game yet" : "Pays after your next night out";
         }
     }
 

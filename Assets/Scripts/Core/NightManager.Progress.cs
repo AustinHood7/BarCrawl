@@ -97,7 +97,7 @@ public partial class NightManager
         if (!host) return $"Danger {Danger}   ·   the host sets it";
         if (c.Open <= 1) return "Danger 1   ·   get somebody home and level 2 opens";
         int next = c.Danger >= c.Open ? 1 : c.Danger + 1;
-        return $"Set danger {next}   ·   pays x{NightPlan.Pay(NightKind.Stalker, next):0.#}" + (c.Danger >= c.Open && c.Open < NightPlan.MaxDanger ? $"   ·   get home on {c.Open} to open {c.Open + 1}" : "");
+        return $"Set danger {next}   ·   pays x{NightPlan.Pay(NightKind.Stalker, next):0.##}" + (c.Danger >= c.Open && c.Open < NightPlan.MaxDanger ? $"   ·   get home on {c.Open} to open {c.Open + 1}" : "");
     }
 
     // ── host: the plate ──
@@ -122,7 +122,7 @@ public partial class NightManager
         ClearStops();
         _encounters.Clear();
         ClearSkins();
-        HouseNewsRpc($"DANGER {level}   ·   PAYS x{NightPay:0.#}");
+        HouseNewsRpc($"DANGER {level}   ·   PAYS x{NightPlan.Pay(NightKind.Stalker, level):0.##}");
     }
 
     // ── host: tonight's goal ──
@@ -277,7 +277,14 @@ public partial class NightManager
         if (IsServer) _case.Value = UnpackCase(SaveFile.GetString(CaseKey, ""));
     }
 
-    void SaveCase() { if (IsServer) SaveFile.SetString(CaseKey, PackCase(_case.Value)); }
+    int _lent;   // tests: what was really open before all levels were lent for a try
+    void SaveCase()
+    {
+        if (!IsServer) return;
+        var c = _case.Value;
+        if (_lent > 0) { c.Open = (byte)_lent; c.Danger = (byte)Mathf.Min(c.Danger, _lent); }
+        SaveFile.SetString(CaseKey, PackCase(c));
+    }
 
     // By name: the cities may change places one day.
     internal string PackCase(CaseState c)
@@ -315,5 +322,7 @@ public partial class NightManager
     internal void SetOpen(int level) { var c = _case.Value; c.Open = (byte)level; _case.Value = c; }
     internal void SetClues(int theme, int clues) { var c = _case.Value; c.Set(theme, clues); _case.Value = c; SaveCase(); }
     internal void ReloadCase() => LoadCase();
+    /// <summary>All five levels to try, until you stop playing. What is really open stays as it is in the save.</summary>
+    internal void LendDanger() { if (_lent == 0) _lent = _case.Value.Open; SetOpen(NightPlan.MaxDanger); }
 #endif
 }
