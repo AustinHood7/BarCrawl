@@ -27,7 +27,7 @@ public sealed partial class CrewHouse
     void MakeCase()
     {
         // Danger: a plate on the wall next to the cards.
-        _plate = Facing(-W + .05f, 1.74f, PlateZ, 90f);   // low enough to read under the board at the top of the screen
+        _plate = Facing(-W + .05f, 1.36f, PlateZ, 90f);   // low enough to read under the board at the top of the screen
         _plate.name = "Danger";
         _spots.Add((HouseSpot.Danger, new Vector3(-W + 1.3f, 0f, PlateZ)));
 
@@ -73,7 +73,7 @@ public sealed partial class CrewHouse
         int clues = c.Of(offer.Theme);
         Color quiet = new(.88f, .80f, .68f);
         Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.52f, .35f, .21f)));
-        Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.40f, .23f, .14f) : new Color(.27f, .16f, .11f)));
+        Print(card, Vector3.zero, new Vector2(1.01f, .565f), Board(on));
         Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.82f, .72f, .60f), TextAlignmentOptions.Left, Letters).text = theme.displayName.ToUpperInvariant();
         Text(card, new Vector3(.26f, .225f, -.004f), new Vector2(.40f, .10f), .055f, clues >= NightPlan.CaseSize ? UIKit.Good : quiet, TextAlignmentOptions.Right, Letters).text = clues >= NightPlan.CaseSize ? "CASE FULL" : $"CASE {clues}/{NightPlan.CaseSize}";
         Text(card, new Vector3(-.10f, .135f, -.004f), new Vector2(.76f, .09f), .086f, NightPlan.Tint(offer.Kind), TextAlignmentOptions.Left, Letters).text = NightPlan.Name(offer.Kind);
@@ -81,26 +81,34 @@ public sealed partial class CrewHouse
         Fitted(card, new Vector3(-.02f, .055f, -.004f), new Vector2(.94f, .100f), .034f, .046f, quiet).text = NightPlan.Threats(offer.Kind, _night.Danger);
         string goal = _night.GoalText(offer.Goal, offer.GoalItem, offer.Theme, offer.Kind).ToUpperInvariant();
         var line = Text(card, new Vector3(-.02f, -.028f, -.004f), new Vector2(.94f, .06f), .056f, UIKit.Amber, TextAlignmentOptions.Left, Letters);
-        line.textWrappingMode = TextWrappingModes.NoWrap; line.enableAutoSizing = true; line.fontSizeMin = .3f; line.fontSizeMax = .56f;
-        line.text = goal;
+        OneLine(line, goal);
         if (offer.Twist != Twist.None)
         {
-            var twist = Text(card, new Vector3(-.02f, -.128f, -.004f), new Vector2(.94f, .05f), .042f, quiet, TextAlignmentOptions.Left, Small);
-            twist.textWrappingMode = TextWrappingModes.NoWrap; twist.enableAutoSizing = true; twist.fontSizeMin = .26f; twist.fontSizeMax = .42f;
-            twist.text = $"<color=#FFC45C>{Twists.Name(offer.Twist)}</color>: {Twists.Does(offer.Twist)}";
+            var twist = Text(card, new Vector3(-.02f, -.125f, -.004f), new Vector2(.94f, .05f), .042f, quiet, TextAlignmentOptions.Left, Small);
+            OneLine(twist, $"<color=#FFC45C>{Twists.Name(offer.Twist)}</color>: {Twists.Does(offer.Twist)}");
         }
         Text(card, new Vector3(-.02f, -.080f, -.004f), new Vector2(.94f, .05f), .044f, quiet, TextAlignmentOptions.Left, Small).text =
             $"<color=#A8D661>{(clues >= NightPlan.CaseSize ? $"+{NightPlan.LateGoalCaps} CAPS" : $"+{NightPlan.GoalClues} CLUES")}   ·   BARS PAY x{NightPlan.Pay(offer.Kind, _night.Danger):0.##}</color>";
         var finds = LootTable.Of(theme);
         for (int k = 0; k < finds.Length; k++)
         {
-            var at = new Vector3(-.425f + .125f * k, -.215f, 0f);
-            Print(card, at + Vector3.back * .002f, new Vector2(.112f, .112f), Card(k == finds.Length - 1 ? "rare" : "slot", k == finds.Length - 1 ? new Color(.78f, .55f, .16f) : new Color(.58f, .42f, .27f)));
+            var at = new Vector3(-.425f + .125f * k, -.221f, 0f);
+            Print(card, at + Vector3.back * .002f, new Vector2(.106f, .106f), Card(k == finds.Length - 1 ? "rare" : "slot", k == finds.Length - 1 ? new Color(.78f, .55f, .16f) : new Color(.58f, .42f, .27f)));
             var item = Model(LootTable.Get(finds[k]).Model, card);
             if (!_night.HouseNow.HasFound(finds[k])) Hide(item);
             item.localRotation = Quaternion.Euler(0f, 180f, 0f) * Quaternion.Euler(finds[k] is Loot.Finger ? -80f : 12f, finds[k] is Loot.Finger ? 0f : 24f, 0f);
             Fit(item, card.TransformPoint(at + Vector3.back * .05f), .09f);
         }
+    }
+
+    // One line, as large as its width allows. TextMeshPro's own auto size takes steps too coarse for letters this small.
+    static void OneLine(TextMeshPro t, string text)
+    {
+        t.textWrappingMode = TextWrappingModes.NoWrap;
+        t.text = text;
+        t.ForceMeshUpdate();
+        float wide = t.preferredWidth, room = t.rectTransform.sizeDelta.x;
+        if (wide > room) t.fontSize *= room / wide * .99f;
     }
 
     // Small print as large as it fits.
@@ -135,14 +143,15 @@ public sealed partial class CrewHouse
         var c = _night.CaseNow;
         int d = _night.Danger;
         var p = Sheet(_plate, "Plate");
-        Print(p, new Vector3(0f, 0f, .004f), new Vector2(.66f, 1.22f), Card("edge", new Color(.52f, .35f, .21f)));
-        Print(p, Vector3.zero, new Vector2(.62f, 1.18f), Card("paper", new Color(.27f, .16f, .11f)));
-        Text(p, new Vector3(0f, .50f, -.004f), new Vector2(.6f, .12f), .12f, new Color(1f, .42f, .28f), TextAlignmentOptions.Center, Letters).text = "DANGER";
-        Text(p, new Vector3(0f, .285f, -.004f), new Vector2(.6f, .34f), .36f, UIKit.Text, TextAlignmentOptions.Center, Letters).text = d.ToString();
-        Pips(p, new Vector3(-.20f, .085f, -.004f), .10f, .07f, d, c.Open);
-        Text(p, new Vector3(0f, -.02f, -.004f), new Vector2(.58f, .09f), .072f, UIKit.Good, TextAlignmentOptions.Center, Letters).text = $"PAYS x{NightPlan.Pay(NightKind.Stalker, d):0.##}";
-        Text(p, new Vector3(0f, -.19f, -.004f), new Vector2(.56f, .22f), .042f, new Color(.93f, .86f, .74f), TextAlignmentOptions.Center, Small).text = NightPlan.WhatsNew(d);
-        Text(p, new Vector3(0f, -.45f, -.004f), new Vector2(.56f, .20f), .042f, UIKit.Amber, TextAlignmentOptions.Center, Small).text =
+        // Low and compact: it has to fit between the board at the top of the screen and the prompts.
+        Print(p, new Vector3(0f, 0f, .004f), new Vector2(.66f, .92f), Card("edge", new Color(.52f, .35f, .21f)));
+        Print(p, Vector3.zero, new Vector2(.62f, .88f), Board(false));
+        Text(p, new Vector3(-.075f, .325f, -.004f), new Vector2(.42f, .14f), .13f, new Color(1f, .42f, .28f), TextAlignmentOptions.Left, Letters).text = "DANGER";
+        Text(p, new Vector3(.205f, .325f, -.004f), new Vector2(.18f, .22f), .22f, UIKit.Text, TextAlignmentOptions.Center, Letters).text = d.ToString();
+        Pips(p, new Vector3(-.20f, .185f, -.004f), .10f, .07f, d, c.Open);
+        Text(p, new Vector3(0f, .095f, -.004f), new Vector2(.58f, .09f), .072f, UIKit.Good, TextAlignmentOptions.Center, Letters).text = $"PAYS x{NightPlan.Pay(NightKind.Stalker, d):0.##}";
+        Text(p, new Vector3(0f, -.07f, -.004f), new Vector2(.56f, .22f), .042f, new Color(.93f, .86f, .74f), TextAlignmentOptions.Center, Small).text = NightPlan.WhatsNew(d);
+        Text(p, new Vector3(0f, -.31f, -.004f), new Vector2(.56f, .20f), .042f, UIKit.Amber, TextAlignmentOptions.Center, Small).text =
             c.Open >= NightPlan.MaxDanger ? "It doesn't get worse than 5" : $"Get somebody home on {c.Open} to open {c.Open + 1}";
     }
 

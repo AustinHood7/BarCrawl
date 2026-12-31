@@ -497,6 +497,12 @@ public sealed partial class CrewHouse : MonoBehaviour
     }
 
     Material Card(string name, Color color) => Slot("card " + name, color, .15f);
+    // What the city cards and the danger plate are written on. The room is dim over there, so it brings a little light of its own.
+    Material Board(bool lit)
+    {
+        var wood = lit ? new Color(.40f, .23f, .14f) : new Color(.27f, .16f, .11f);
+        return Slot(lit ? "card paper lit" : "card paper", wood, .15f, wood * .12f);
+    }
 
     // City, twist, what there is to steal and what turns up in the streets. Nobody has seen it: just the shape of it.
     void DealCards(CityGenerator city)
@@ -517,7 +523,7 @@ public sealed partial class CrewHouse : MonoBehaviour
             _dealt.Add(card.gameObject);
             if (_night.Core && offer.Kind != NightKind.None) { FillCard(card, offer, theme, on); continue; }
             Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.52f, .35f, .21f)));
-            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.40f, .23f, .14f) : new Color(.27f, .16f, .11f)));
+            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Board(on));
             Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.82f, .72f, .60f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
             if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.SignBody).text = theme.tagline; continue; }
             Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);

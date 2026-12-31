@@ -482,6 +482,8 @@ public class CrawlHUD : MonoBehaviour
     HudView.ResultsData? _card;
     /// <summary>The morning's results card is up.</summary>
     public bool ShowingResults => _night != null && _night.IsSpawned && !PhotosOpen && (_card.HasValue || _night.CurrentPhase is NightPhase.Home or NightPhase.Score);
+    /// <summary>Where the notes on the left end, measured down from the top.</summary>
+    public float NotesEnd => _view != null ? _view.NotesEnd : 404f;
     void CloseCard() { _card = null; _photosUntil = Time.time + 15f; }
 
     HudView.ResultRow[] Rows()

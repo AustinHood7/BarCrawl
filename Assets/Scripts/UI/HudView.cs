@@ -637,6 +637,8 @@ public class HudView : MonoBehaviour
         _route.button.interactable = !d.home && !d.lastCallPassed;
     }
 
+    /// <summary>Where the notes on the left end, measured down from the top.</summary>
+    public float NotesEnd => _dare.gameObject.activeSelf ? 304f + _dare.sizeDelta.y : 294f;
     RectTransform _sloshed, _dare;
     TextMeshProUGUI _dareHead, _dareText;
     Fade _sloshedFade;

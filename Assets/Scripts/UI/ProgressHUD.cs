@@ -78,6 +78,7 @@ public sealed class ProgressHUD : MonoBehaviour
             _goalHead.color = _goalText.color = night.GoalDone ? UIKit.Good : UIKit.Text;
             _goalText.text = goal;
             UIKit.FitNote(_goal, _goalText);
+            if (_hud != null) _goal.anchoredPosition = new Vector2(28f, -10f - _hud.NotesEnd);
         }
 
         if (Time.time >= _newsUntil && _news.Count > 0) { _firstText.text = _news.Dequeue(); _newsUntil = Time.time + 4f; }
