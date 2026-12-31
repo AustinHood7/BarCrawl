@@ -403,8 +403,8 @@ public class HudView : MonoBehaviour
 
         // Your secret for tonight, right under it.
         _dare = UIKit.Panel(_sloshed, "Dare", UIKit.Pink, 0.14f).At(UIKit.TopLeft, new Vector2(0f, -94f), new Vector2(380f, 92f));
-        _dareHead = L(_dare, "Head", "", UIKit.Face.Display, 20f, UIKit.Pink, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -8f), new Vector2(344f, 24f));
-        _dareText = L(_dare, "What", "", UIKit.Face.Bold, 20f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.TopLeft, new Vector2(18f, -36f), new Vector2(344f, 48f));
+        _dareHead = L(_dare, "Head", "", UIKit.Face.Display, 20f, UIKit.Pink, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -12f), new Vector2(344f, 24f));
+        _dareText = L(_dare, "What", "", UIKit.Face.Body, 21f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.TopLeft, new Vector2(18f, -37f), new Vector2(344f, 50f));
         _dareText.textWrappingMode = TextWrappingModes.Normal;
 
         _perkText = L(_root, "Mix", "", UIKit.Face.Bold, 23f, UIKit.Text, TextAlignmentOptions.BottomRight,
@@ -627,6 +627,7 @@ public class HudView : MonoBehaviour
             _dareHead.text = d.dareDone ? $"DARE DONE   ·   +{Purse.ForDare} CAPS" : $"YOUR SECRET DARE   ·   {Purse.ForDare} CAPS";
             _dareHead.color = d.dareDone ? UIKit.Good : UIKit.Pink;
             _dareText.text = d.dare;
+            UIKit.FitNote(_dare, _dareText);
             _dareText.color = d.dareDone ? UIKit.Muted : UIKit.Text;
         }
         int worth = Sloshed.Pay(d.carried, Sloshed.Tier(d.drunk));

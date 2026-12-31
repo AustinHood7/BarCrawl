@@ -34,9 +34,9 @@ public sealed class ProgressHUD : MonoBehaviour
         DontDestroyOnLoad(_canvas.gameObject);
         var root = _canvas.transform;
 
-        _goal = UIKit.Panel(root, "Goal", UIKit.Amber).At(UIKit.TopLeft, new Vector2(28f, -406f), new Vector2(380f, 92f));
-        _goalHead = Line(_goal, "Head", 20f, UIKit.Amber, UIKit.Face.Display, new Vector2(18f, -8f), new Vector2(344f, 24f));
-        _goalText = Line(_goal, "What", 20f, UIKit.Text, UIKit.Face.Bold, new Vector2(18f, -36f), new Vector2(344f, 48f));
+        _goal = UIKit.Panel(root, "Goal", UIKit.Amber).At(UIKit.TopLeft, new Vector2(28f, -414f), new Vector2(380f, 74f));
+        _goalHead = Line(_goal, "Head", 20f, UIKit.Amber, UIKit.Face.Display, new Vector2(18f, -12f), new Vector2(344f, 24f));
+        _goalText = Line(_goal, "What", 21f, UIKit.Text, UIKit.Face.Body, new Vector2(18f, -37f), new Vector2(344f, 50f));
 
         _first = UIKit.Panel(root, "First", UIKit.Good).At(UIKit.Top, new Vector2(0f, -168f), new Vector2(900f, 58f));
         _firstText = UIKit.Label(_first, "Text", "", UIKit.Face.Display, 28f, UIKit.Good, TextAlignmentOptions.Center);
@@ -77,6 +77,7 @@ public sealed class ProgressHUD : MonoBehaviour
             _goalHead.text = night.GoalDone ? "GOAL DONE" : $"{NightPlan.Name(night.Kind)}   ·   {(full ? $"+{NightPlan.LateGoalCaps} CAPS" : $"+{NightPlan.GoalClues} CLUES")}";
             _goalHead.color = _goalText.color = night.GoalDone ? UIKit.Good : UIKit.Text;
             _goalText.text = goal;
+            UIKit.FitNote(_goal, _goalText);
         }
 
         if (Time.time >= _newsUntil && _news.Count > 0) { _firstText.text = _news.Dequeue(); _newsUntil = Time.time + 4f; }

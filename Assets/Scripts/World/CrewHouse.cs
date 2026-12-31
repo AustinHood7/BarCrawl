@@ -516,8 +516,8 @@ public sealed partial class CrewHouse : MonoBehaviour
             card.localRotation = Quaternion.Euler(0f, 0f, on ? 0f : i % 2 == 0 ? -1.2f : 1.4f);
             _dealt.Add(card.gameObject);
             if (_night.Core && offer.Kind != NightKind.None) { FillCard(card, offer, theme, on); continue; }
-            Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.30f, .20f, .13f)));
-            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.24f, .14f, .12f) : new Color(.12f, .08f, .08f)));
+            Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.52f, .35f, .21f)));
+            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.40f, .23f, .14f) : new Color(.27f, .16f, .11f)));
             Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.82f, .72f, .60f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
             if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.SignBody).text = theme.tagline; continue; }
             Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);

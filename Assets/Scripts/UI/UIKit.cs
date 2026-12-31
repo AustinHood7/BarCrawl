@@ -37,7 +37,7 @@ public static class UIKit
 
     // Ink on paper.
     public static readonly Color PaperInk = new(0.20f, 0.10f, 0.08f);
-    public static readonly Color PaperMuted = new(0.42f, 0.27f, 0.18f);
+    public static readonly Color PaperMuted = new(0.33f, 0.20f, 0.13f);
     public static readonly Color PaperRed = new(0.62f, 0.13f, 0.10f);
 
     /// <summary>A colour as it would be printed on paper: dark enough to read there.</summary>
@@ -68,7 +68,9 @@ public static class UIKit
 
     public static TMP_FontAsset Font(Face face)
     {
-        if (_fonts.TryGetValue(face, out var f) && f != null) return f;
+        bool had = _fonts.TryGetValue(face, out var f);
+        if (Whole(f)) return f;
+        if (had) _materials.Clear();   // they draw from the lost letters
         f = face switch
         {
             Face.Display => Load("LondrinaSolid-Black"),
@@ -79,6 +81,14 @@ public static class UIKit
         };
         _fonts[face] = f;
         return f;
+    }
+
+    // In the editor the end of Play mode takes a runtime font's material and letters away and leaves the font itself.
+    static bool Whole(TMP_FontAsset f)
+    {
+        if (f == null || f.material == null || f.atlasTextures == null) return false;
+        foreach (var t in f.atlasTextures) if (t == null) return false;
+        return true;
     }
 
     static TMP_FontAsset Fallback()
@@ -511,6 +521,13 @@ public static class UIKit
         if (!Application.isPlaying || EventSystem.current != null || UnityEngine.Object.FindAnyObjectByType<EventSystem>() != null) return;
         var go = new GameObject("EventSystem", typeof(EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));
         UnityEngine.Object.DontDestroyOnLoad(go);
+    }
+
+    /// <summary>A small note (heading, one or two lines under it) as high as its text.</summary>
+    public static void FitNote(RectTransform note, TMP_Text text)
+    {
+        float high = text.GetPreferredValues(text.text, text.rectTransform.sizeDelta.x, 0f).y > text.fontSize * 1.6f ? 98f : 74f;
+        if (note.sizeDelta.y != high) note.sizeDelta = new Vector2(note.sizeDelta.x, high);
     }
 
     /// <summary>Exponential approach, frame-rate independent.</summary>
