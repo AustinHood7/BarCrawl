@@ -668,6 +668,9 @@ public sealed partial class CrewHouse : MonoBehaviour
         void Pin(Vector3 world, string label, Color color, float size)
         {
             var p = On(world);
+            // Words stay inside the map and off its outermost streets.
+            float half = label.Length * size * .2f, rim = label.Length > 2 ? .07f : .09f;
+            p.x = Mathf.Clamp(p.x, half + .02f - hx, hx - half - .02f); p.y = Mathf.Clamp(p.y, rim - hz, hz - rim);
             Text(_pins, new Vector3(p.x, p.y, -.01f), new Vector2(.6f, .16f), size, color, TextAlignmentOptions.Center).text = label;
         }
         for (int i = 0; i < city.Bars.Count; i++) if (!_night.Core || _night.BarFound(i)) Pin(city.Bars[i].transform.position, (i + 1).ToString(), i == _night.TrophyBar ? new Color(1f, .48f, .36f) : Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f), .17f);

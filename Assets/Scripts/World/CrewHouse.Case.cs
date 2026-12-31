@@ -78,9 +78,9 @@ public sealed partial class CrewHouse
         Text(card, new Vector3(.26f, .230f, -.004f), new Vector2(.40f, .10f), .055f, clues >= NightPlan.CaseSize ? UIKit.Good : quiet, TextAlignmentOptions.Right, Letters).text = clues >= NightPlan.CaseSize ? "CASE FULL" : $"CASE {clues}/{NightPlan.CaseSize}";
         Text(card, new Vector3(-.10f, .150f, -.004f), new Vector2(.76f, .09f), .080f, NightPlan.Tint(offer.Kind), TextAlignmentOptions.Left, Letters).text = NightPlan.Name(offer.Kind);
         Pips(card, new Vector3(.215f, .150f, -.004f), .058f, .042f, _night.Danger, c.Open);
-        Fitted(card, new Vector3(-.02f, .079f, -.004f), new Vector2(.94f, .094f), .032f, .044f, quiet).text = NightPlan.Threats(offer.Kind, _night.Danger);
+        Fitted(card, new Vector3(-.02f, .083f, -.004f), new Vector2(.94f, .090f), .032f, .041f, quiet).text = NightPlan.Threats(offer.Kind, _night.Danger);
         string goal = _night.GoalText(offer.Goal, offer.GoalItem, offer.Theme, offer.Kind).ToUpperInvariant();
-        var line = Text(card, new Vector3(-.02f, .009f, -.004f), new Vector2(.94f, .06f), .054f, UIKit.Amber, TextAlignmentOptions.Left, Letters);
+        var line = Text(card, new Vector3(-.02f, .006f, -.004f), new Vector2(.94f, .06f), .053f, UIKit.Amber, TextAlignmentOptions.Left, Letters);
         OneLine(line, goal);
         if (offer.Twist != Twist.None)
         {
@@ -153,8 +153,8 @@ public sealed partial class CrewHouse
         Text(p, new Vector3(.205f, .325f, -.004f), new Vector2(.18f, .22f), .22f, UIKit.Text, TextAlignmentOptions.Center, Letters).text = d.ToString();
         Pips(p, new Vector3(-.20f, .185f, -.004f), .10f, .07f, d, c.Open);
         Text(p, new Vector3(0f, .095f, -.004f), new Vector2(.58f, .09f), .072f, UIKit.Good, TextAlignmentOptions.Center, Letters).text = $"PAYS x{NightPlan.Pay(NightKind.Stalker, d):0.##}";
-        Text(p, new Vector3(0f, -.07f, -.004f), new Vector2(.56f, .22f), .042f, new Color(.93f, .86f, .74f), TextAlignmentOptions.Center, Small).text = NightPlan.WhatsNew(d);
-        Text(p, new Vector3(0f, -.31f, -.004f), new Vector2(.56f, .20f), .042f, UIKit.Amber, TextAlignmentOptions.Center, Small).text =
+        Text(p, new Vector3(0f, -.045f, -.004f), new Vector2(.56f, .17f), .042f, new Color(.93f, .86f, .74f), TextAlignmentOptions.Center, Small).text = NightPlan.WhatsNew(d);
+        Text(p, new Vector3(0f, -.205f, -.004f), new Vector2(.56f, .13f), .042f, UIKit.Amber, TextAlignmentOptions.Center, Small).text =
             c.Open >= NightPlan.MaxDanger ? "It doesn't get worse than 5" : $"Get somebody home on {c.Open} to open {c.Open + 1}";
     }
 
