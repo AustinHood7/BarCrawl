@@ -46,17 +46,18 @@ internal sealed class StreetStand
         sign.SetParent(root,false);
         sign.localPosition=Vector3.up*(rivals ? 2.42f : 2.56f);
         if (stop.Role==CrewRole.Mugger) sign.gameObject.SetActive(false);   // he doesn't advertise
-        Part(sign,ink,Vector3.zero,new(2.12f,.53f,.08f));
+        var board=Paint(new Color(.27f,.14f,.08f),.4f);
+        Part(sign,board,Vector3.zero,new(2.12f,.53f,.08f));
         foreach (int side in new[]{-1,1})
             Part(sign,neon,new(0,side*.25f,0),new(2.14f,.032f,.095f));
         label=new GameObject("Name").AddComponent<TextMeshPro>();
         label.transform.SetParent(sign,false);
         label.transform.localPosition=new Vector3(0,0,-.06f);
         label.rectTransform.sizeDelta=new Vector2(2.04f,.45f);
-        label.font=UIKit.Font(UIKit.Face.Display);
+        label.font=UIKit.Font(UIKit.Face.Sign);
         label.fontSize=3.6f;
         label.alignment=TextAlignmentOptions.Center;
-        label.color=stop.Tint;
+        label.color=Color.Lerp(stop.Tint,UIKit.Text,.4f);
         label.text=title;
         if (rivals) return;
         bool food=stop.Kind==NightManager.StreetKind.Food;

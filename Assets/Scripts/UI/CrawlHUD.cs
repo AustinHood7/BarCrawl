@@ -491,6 +491,8 @@ public class CrawlHUD : MonoBehaviour
     HudView.ResultsData? _card;
     /// <summary>The morning's results card is up.</summary>
     public bool ShowingResults => _night != null && _night.IsSpawned && !PhotosOpen && (_card.HasValue || _night.CurrentPhase is NightPhase.Home or NightPhase.Score);
+    /// <summary>Where the notes on the left end, measured down from the top.</summary>
+    public float NotesEnd => _view != null ? _view.NotesEnd : 404f;
     void CloseCard() { _card = null; _photosUntil = Time.time + 15f; }
 
     HudView.ResultRow[] Rows()
@@ -737,7 +739,7 @@ public class CrawlHUD : MonoBehaviour
                 for (int i = 0; i < bar.Goods.Length; i++)
                 {
                     var good = BarGoods.Get(bar.Goods[i]);
-                    _menuRows.Add(new HudView.MenuRow { icon = "Cash", name = good.Name, blurb = good.Effect, price = good.Price, reason = _night.WhyNot(_menuVenue, i, local) });
+                    _menuRows.Add(new HudView.MenuRow { icon = bar.Goods[i].ToString(), name = good.Name, blurb = good.Effect, price = good.Price, reason = _night.WhyNot(_menuVenue, i, local) });
                 }
                 kicker = bar.Night == HouseNight.None ? bar.KindName : $"{bar.NightName}: {bar.NightRule.ToUpperInvariant()}";
             }

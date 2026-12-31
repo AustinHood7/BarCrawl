@@ -199,8 +199,8 @@ public class ShopView : MonoBehaviour
         {
             bool on = (Tab)i == _tab;
             _tabs[i].label.color = on ? Color.white : UIKit.Muted;
-            _tabs[i].fill.color = new Color(1f, 1f, 1f, on ? .10f : .03f);
-            _tabs[i].root.Find("Border").GetComponent<Image>().color = on ? UIKit.Pink : new Color(1f, 1f, 1f, .16f);
+            _tabs[i].fill.color = on ? Color.white : new Color(.75f, .75f, .75f, .8f);
+            _tabs[i].root.Find("Border").GetComponent<Image>().color = on ? UIKit.Amber : Color.clear;
         }
         _shown = 0;
         if (perks)
@@ -212,7 +212,7 @@ public class ShopView : MonoBehaviour
                 var row = _rows[_shown++];
                 int have = Have(perk), price = PerkTable.Price(perk, have);
                 row.id = i;
-                row.name.text = info.Name.ToUpperInvariant() + $"   <size=70%><color={(have > 0 ? "#8FF0B0" : "#FFFFFF60")}>{have} / {info.Prices.Length}</color></size>";
+                row.name.text = info.Name.ToUpperInvariant() + $"   <size=70%><color={(have > 0 ? "#B4DC72" : "#FFFFFF60")}>{have} / {info.Prices.Length}</color></size>";
                 row.line.text = info.Does;
                 row.price.text = price < 0 ? "ALL YOURS" : Cost(perk, price);
                 row.price.color = price < 0 ? UIKit.Good : Money(perk) >= price ? UIKit.Amber : UIKit.Bad;
@@ -227,14 +227,14 @@ public class ShopView : MonoBehaviour
                 bool owned = Purse.Owns(ware), worn = Purse.Worn.Has(ware);
                 row.id = i;
                 row.name.text = info.Name.ToUpperInvariant();
-                row.line.text = info.Catch == "" ? info.Does : $"<color=#8FF0B0>{info.Does}.</color>  <color=#FF9A92>{info.Catch}</color>";
+                row.line.text = info.Catch == "" ? info.Does : $"<color=#B4DC72>{info.Does}.</color>  <color=#FF9478>{info.Catch}</color>";
                 row.price.text = worn ? "ON" : owned ? "YOURS" : $"{info.Price} CAPS";
                 row.price.color = worn ? UIKit.Good : owned ? UIKit.Muted : Purse.Caps >= info.Price ? UIKit.Amber : UIKit.Bad;
             }
         for (int i = 0; i < _rows.Count; i++)
         {
             _rows[i].root.gameObject.SetActive(i < _shown);
-            _rows[i].border.color = i < _shown && IsPicked(_rows[i]) ? UIKit.Pink : new Color(1f, 1f, 1f, .16f);
+            _rows[i].border.color = i < _shown && IsPicked(_rows[i]) ? UIKit.Amber : Color.clear;
         }
         if (PickedPerk is { } p)
         {

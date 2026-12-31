@@ -3,7 +3,10 @@ City kit,ArtSource/CityProps.blend,Assets/Resources/CityProps,existing,verify be
 Street props,ArtSource/street_props.py,Assets/Resources/CityProps/Street,existing,verify before redistribution,Check against StreetProps.blend and validate pivot scale and collision
 Character,ArtSource/character.py,Assets/Characters/Lanky,existing,verify before redistribution,Verify rig and both camera views
 Animations,Mixamo,Assets/Characters/Mixamo,existing,check source terms,Inspect retargeting and root motion
-UI icons,ArtSource/ui_icons.py,Assets/Resources/UI/Icons,existing,verify before redistribution,Check small scale contrast
+UI icons,ArtSource/UI/icons.py,Assets/Resources/UI/Icons,existing,verify before redistribution,Rendered from the game's own models; check small scale contrast
+UI sheets,ArtSource/UI/kit.py,Assets/Resources/UI/Kit,existing,verify before redistribution,9-slice borders in UIArtImporter
+Title picture and sign,ArtSource/UI/title.py and logo.py,Assets/Resources/UI,existing,verify before redistribution,Shows the Meshy cast: same rights as New cast
+UI fonts,Londrina Solid and Grandstander (Fontsource),Assets/Resources/UI/Fonts,existing,SIL OFL 1.1,Latin subsets; licence in OFL.txt
 Taped stool,ArtSource/TapedStool/Meshy.glb,Assets/Art/CityProps/TapedStool/TapedStool.prefab,integrated,Meshy Pro task 01a2836c-f6fe-71c7-8133-73898054f030 verify before redistribution,Reference.png from HandPaintedDiveSimplified via imagegen; Blender 5.3 build.py; 0.79m floor pivot; 3060 triangles; 2K URP; Brooklyn static capsule
 Intact and worn stools,ArtSource/StoolVariants/build.py,Assets/Art/CityProps/StoolVariants,integrated,Local Blender derivatives of TapedStool pedestal; same source rights,1880 triangles each; shared 1K Oxblood cushion atlas and TapedStool metal; floor pivot; 0.79m; existing static capsules; Brooklyn only
 Frat21,ArtSource/Frat21/Rig.glb,Assets/Characters/Frat21/Frat21.prefab,optional player visual (Swap In Frat21),Meshy Pro model 01a28591-20d1-700a-b768-991d682cbe6d rig 01a28592-2f0e-7517-8cbf-0322fdc83bb2 verify before redistribution,Blender 5.3 build.py; 1.75 m; Unity Humanoid 66 bones; 29096 triangles including hand repairs in hands.py; URP painted; visual only without collision or modular wardrobe

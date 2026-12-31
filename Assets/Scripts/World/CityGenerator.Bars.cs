@@ -412,7 +412,7 @@ public partial class CityGenerator
             var label = SignText(rail, text, new(x, -.20f, .152f), new(width - .055f, .113f), ink);
             if (label)
             {
-                label.fontSharedMaterial = TMPro.TMP_Settings.defaultFontAsset.material;
+                PriceLetters(label);
                 label.color = ink;
             }
             return label;

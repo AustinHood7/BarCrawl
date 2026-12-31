@@ -46,11 +46,20 @@ public partial class CityGenerator
                 new(.59f,.113f),new(1f,.76f,.46f));
             if (label)
             {
-                label.fontSharedMaterial = TMPro.TMP_Settings.defaultFontAsset.material;
+                PriceLetters(label);
                 label.color = new Color(1f,.82f,.57f);
             }
             BuildShelfGlass(pedestal, offset, Drinks.Shelf[i], glass, cream);
         }
+    }
+
+    // A price on the shelf: painted in the sign lettering, small enough for its board.
+    static void PriceLetters(TMPro.TextMeshPro label)
+    {
+        label.font = UIKit.Font(UIKit.Face.Sign);
+        label.fontSharedMaterial = label.font.material;
+        label.fontStyle = TMPro.FontStyles.Normal;
+        label.fontSizeMin = .4f;
     }
 
     // Exaggerated profiles for the view across the bar. Dimensions in metres from the ledge.

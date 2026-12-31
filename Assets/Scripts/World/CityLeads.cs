@@ -225,10 +225,12 @@ public sealed class CityLeads : MonoBehaviour
     void Board(Lead from, Lead to)
     {
         Transform door = from.door;
-        Vector3 at = door.position + door.forward * 2.6f + door.right * 1.9f;
+        // The marker of a bar's door hangs 1.25 m up and 1.3 m outside the wall; the pavement is 3 m wide.
+        static Vector3 Ground(Vector3 p) => Physics.Raycast(p + Vector3.up * .8f, Vector3.down, out var hit, 5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? hit.point : p;
+        Vector3 at = Ground(door.position + door.forward * 1f + door.right * 1.9f);
         foreach (float side in new[] { 1.9f, -1.9f, 2.7f, -2.7f })
         {
-            Vector3 want = door.position + door.forward * 2.6f + door.right * side;
+            Vector3 want = Ground(door.position + door.forward * 1f + door.right * side);
             if (CityNavMesh.Sample(want, .4f, out var ground) && !Physics.CheckSphere(ground + Vector3.up * .8f, .45f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) { at = ground; break; }
         }
         Vector3 face = door.position - at; face.y = 0f;
@@ -237,7 +239,7 @@ public sealed class CityLeads : MonoBehaviour
         go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(face));
         from.board = go;
         Color c = to.bar.NeonColor;
-        Material slab = PaintedLook.Make("Bar board", new Color(.05f, .05f, .06f), .3f), tube = PaintedLook.Make("Bar board tube", c * .5f, .5f, c * 3f);
+        Material slab = PaintedLook.Make("Bar board", new Color(.17f, .09f, .055f), .3f), tube = PaintedLook.Make("Bar board tube", c * .5f, .5f, c * 3f);
         _made.Add(slab); _made.Add(tube);
         void Box(Vector3 mid, Vector3 size, Material m)
         {
@@ -259,7 +261,7 @@ public sealed class CityLeads : MonoBehaviour
             Vector3 outward = i == 0 ? Vector3.forward : Vector3.back;
             t.transform.localPosition = new Vector3(0f, .75f, 0f) + outward * .045f;
             t.transform.localRotation = Quaternion.LookRotation(-outward);
-            t.text = $"<b>{to.bar.BarName}</b>\n<size=55%>{way}</size>"; t.color = Color.Lerp(c, Color.white, .35f);
+            t.font = UIKit.Font(UIKit.Face.Sign); t.text = $"{to.bar.BarName}\n<size=55%>{way.ToUpperInvariant()}</size>"; t.color = Color.Lerp(c, Color.white, .35f);
             t.alignment = TextAlignmentOptions.Center; t.enableAutoSizing = true; t.fontSizeMin = .4f; t.fontSizeMax = 2.4f;
             t.rectTransform.sizeDelta = new Vector2(.98f, 1.15f);
         }

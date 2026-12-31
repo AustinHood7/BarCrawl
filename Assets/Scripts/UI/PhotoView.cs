@@ -43,7 +43,7 @@ public sealed class PhotoView : MonoBehaviour
     void Build(Transform root)
     {
         _group = root.gameObject.AddComponent<CanvasGroup>();
-        UIKit.Img(root, "Dark", null, new Color(.02f, .015f, .04f, .90f), true).rectTransform.Fill();
+        UIKit.Img(root, "Dark", null, new Color(.07f, .035f, .05f, .985f), true).rectTransform.Fill();
         _title = UIKit.Label(root, "Title", "LAST NIGHT", UIKit.Face.Display, 76f, UIKit.Text, TextAlignmentOptions.Center);
         _title.rectTransform.At(UIKit.Top, new Vector2(0f, -34f), new Vector2(1200f, 84f));
         _sub = UIKit.Label(root, "Sub", "", UIKit.Face.Body, 26f, UIKit.Muted, TextAlignmentOptions.Center);
@@ -58,7 +58,7 @@ public sealed class PhotoView : MonoBehaviour
         // The date in the corner, the way cheap cameras do it.
         _stamp = UIKit.Label(_card, "Stamp", "", UIKit.Face.Display, 32f, new Color(1f, .62f, .20f), TextAlignmentOptions.Right);
         _stamp.rectTransform.At(UIKit.TopRight, new Vector2(-52f, -580f), new Vector2(420f, 40f));
-        _caption = UIKit.Label(_card, "Caption", "", UIKit.Face.Body, 42f, new Color(.13f, .11f, .19f), TextAlignmentOptions.Center);
+        _caption = UIKit.Label(_card, "Caption", "", UIKit.Face.Body, 42f, UIKit.PaperInk, TextAlignmentOptions.Center, UIKit.Inked(UIKit.Face.Body));
         _caption.richText = false;
         _caption.enableAutoSizing = true; _caption.fontSizeMin = 22f; _caption.fontSizeMax = 42f;
         _caption.fontStyle = FontStyles.Italic;

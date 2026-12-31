@@ -9,13 +9,13 @@ using UnityEngine.Rendering;
 /// <summary>
 /// BarCrawl → UI → Preview UI: generates a city in edit mode (not saved into the scene), puts the
 /// camera at the taxi drop-off, and renders the real HUD / menu (HudView, MenuView) over it with sample
-/// data into Logs/ui_&lt;state&gt;.png at 1920×1080: menu, briefing, run, drinks menu, last call, results.
+/// data into Logs/ui_&lt;state&gt;.png at 1920×1080: title, menu, briefing, house, run, drinks menu, last call, results.
 /// Runs once automatically per Version.
 /// </summary>
 [InitializeOnLoad]
 public static class UIPreview
 {
-    const string Version = "1";
+    const string Version = "4";
     const string Stamp = "Library/UIPreview.version";
     const int W = 1920, H = 1080;
 
@@ -74,6 +74,13 @@ public static class UIPreview
             Color c0 = gen.Bars.Count > 0 ? gen.Bars[0].NeonColor : UIKit.Pink;
             Color c1 = gen.Bars.Count > 1 ? gen.Bars[1].NeonColor : UIKit.Cyan;
 
+            // ── Title ──
+            var title = TitleView.Create(cam);
+            temp.Add(title.gameObject);
+            title.SetReady(true);
+            Shot(cam, rt, "ui_title", log);
+            title.gameObject.SetActive(false);
+
             // ── Connection menu ──
             var menu = MenuView.Create(cam);
             temp.Add(menu.gameObject);
@@ -95,7 +102,7 @@ public static class UIPreview
             hud.SetMode(HudMode.Briefing);
             hud.SetBriefing(new HudView.BriefingData
             {
-                night = 2, cash = 50, barsInTown = 7, city = city, tagline = tagline, lastCall = "2:00 AM", sunrise = "5:00 AM",
+                night = 2, cash = 50, barsInTown = 7, city = city, tagline = tagline, lastCall = "02:00", sunrise = "05:00",
                 meetingBar = meeting, isHost = true, cursorLocked = false,
             });
             hud.SetCash(40);
@@ -104,11 +111,17 @@ public static class UIPreview
             hud.Snap();
             Shot(cam, rt, "ui_briefing", log);
 
+            // ── At home ──
+            hud.SetHouse(true, "NIGHT 3   ·   BROOKLYN   ·   CREW MONEY $640", "Next: steal the goose", "TAB frees the mouse");
+            hud.Snap();
+            Shot(cam, rt, "ui_house", log);
+            hud.SetHouse(false, "", "", "");
+
             // ── Run ──
             hud.SetMode(HudMode.Run);
             hud.SetRun(new HudView.RunData
             {
-                night = 2, city = city, bars = 2, drinks = 3, crew = 325, carried = 225, drunk = .74f, clock = "11:48 PM", next = "LAST CALL AT 2:00 AM",
+                night = 2, city = city, bars = 2, drinks = 3, crew = 325, carried = 225, drunk = .74f, chaos = 47, chaosLevel = 3, chaosName = "PUBLIC MENACE", clock = "23:48", next = "LAST CALL AT 02:00",
                 progress = 0.3f, lastCallMark = 4f / 7f,
             });
             hud.SetFeed(new[]
@@ -133,7 +146,7 @@ public static class UIPreview
             {
                 var d = Drinks.Shelf[i];
                 var info = Drinks.Get(d);
-                rows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = info.MenuText, price = info.Price, reason = d == DrinkType.EspressoMartini ? "Not enough cash ($9)." : null });
+                rows.Add(new HudView.MenuRow { drink = d, name = info.Name, blurb = info.MenuText, price = info.Price, reason = info.Price > 7 ? $"Not enough cash (${info.Price})." : null });
             }
             hud.SetCash(7);
             hud.SetMenu(true, bar0, c0, rows);
@@ -144,7 +157,7 @@ public static class UIPreview
             hud.SetMenu(false, null, Color.white, null);
             hud.SetRun(new HudView.RunData
             {
-                night = 2, city = city, bars = 4, drinks = 6, crew = 700, carried = 450, drunk = .95f, clock = "2:41 AM", next = "LAST CALL!  HOME BY 5:00 AM",
+                night = 2, city = city, bars = 4, drinks = 6, crew = 700, carried = 450, drunk = .95f, chaos = 93, chaosLevel = 5, chaosName = "CITY EMERGENCY", clock = "02:41", next = "LAST CALL!  HOME BY 05:00",
                 lastCallPassed = true, progress = 0.67f, lastCallMark = 4f / 7f,
             });
             hud.SetFeed(new HudView.FeedItem[0]);

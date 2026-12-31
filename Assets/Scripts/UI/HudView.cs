@@ -15,6 +15,7 @@ public enum HudMode { Hidden, Briefing, Run, Results }
 ///   left), compass (bottom centre).
 ///   Always while walking: the [E] order prompt, the drinks menu, toasts.
 ///   Results: the end-of-night card.
+/// Briefing and results are printed on paper, the drinks menu is the bar's chalkboard, everything else is painted wood.
 /// Sections fade and slide in; <see cref="Snap"/> skips the animation (offline previews).
 /// </summary>
 public class HudView : MonoBehaviour
@@ -132,8 +133,6 @@ public class HudView : MonoBehaviour
         float tw = _toastText.preferredWidth + 80f;
         _toastRoot.sizeDelta = new Vector2(Mathf.Max(320f, tw), 60f);
         _toastText.rectTransform.sizeDelta = new Vector2(_toastRoot.sizeDelta.x - 20f, 50f);
-        if (_menuVenueGlow != null)
-            _menuVenueGlow.rectTransform.sizeDelta = new Vector2(Mathf.Min(600f, _menuVenue.preferredWidth) + 120f, 70f);
     }
 
     void LateUpdate() => FitPills();
@@ -206,7 +205,6 @@ public class HudView : MonoBehaviour
     Image _weaponSight;
     TextMeshProUGUI _rewardText, _mixHint;
     TextMeshProUGUI _menuVenue, _menuFooter, _menuCash;
-    Image _menuVenueGlow;
     Image _menuDivider;
     readonly List<(UIKit.ButtonRefs btn, CanvasGroup group, Image icon, TextMeshProUGUI name, TextMeshProUGUI blurb, TextMeshProUGUI price)> _menuRows = new();
 
@@ -241,15 +239,15 @@ public class HudView : MonoBehaviour
     void BuildBriefing()
     {
         const float w = 1000f, h = 392f;
-        var card = UIKit.Panel(_root, "Briefing", UIKit.Pink, 0.2f, 22).At(UIKit.Top, new Vector2(0f, -28f), new Vector2(w, h));
+        var card = UIKit.Panel(_root, "Briefing", UIKit.Amber, 0.2f, "Poster").At(UIKit.Top, new Vector2(0f, -28f), new Vector2(w, h));
         _briefing = AddFade(card, new Vector2(0f, 40f));
 
-        var chip = UIKit.Chip(card, "Night", "NIGHT 1", UIKit.Amber, 32f, 24f);
+        var chip = UIKit.Chip(card, "Night", "NIGHT 1", UIKit.PaperRed, 32f, 24f);
         chip.root.At(UIKit.Top, new Vector2(0f, -22f), new Vector2(120f, 32f));
         _bNight = chip.label;
-        _bCity = L(card, "City", "THE CITY", UIKit.Face.Display, 88f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -56f), new Vector2(w - 60f, 84f), UIKit.Glowing(UIKit.Face.Display, UIKit.Pink));
+        _bCity = L(card, "City", "THE CITY", UIKit.Face.Display, 88f, UIKit.PaperRed, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -56f), new Vector2(w - 60f, 84f), UIKit.Inked(UIKit.Face.Display));
         _bCity.characterSpacing = 6f;
-        _bTagline = L(card, "Tagline", "", UIKit.Face.Body, 24f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -140f), new Vector2(w - 80f, 30f));
+        _bTagline = L(card, "Tagline", "", UIKit.Face.Body, 24f, UIKit.PaperMuted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -140f), new Vector2(w - 80f, 30f), UIKit.Inked(UIKit.Face.Body));
         _bTagline.fontStyle = FontStyles.Italic;
 
         string[] labels = { "YOUR CASH", "BARS IN TOWN", "LAST CALL", "SUNRISE" };
@@ -257,17 +255,17 @@ public class HudView : MonoBehaviour
         float x0 = -(tileW * 4 + gap * 3) * 0.5f + tileW * 0.5f;
         for (int i = 0; i < 4; i++)
         {
-            var tile = UIKit.Img(card, "Stat " + i, UIKit.Rounded(14), new Color(1f, 1f, 1f, 0.05f)).rectTransform;
+            var tile = UIKit.Img(card, "Stat " + i, UIKit.Rounded(6), UIKit.A(UIKit.PaperInk, 0.06f)).rectTransform;
             tile.At(UIKit.Top, new Vector2(x0 + i * (tileW + gap), -182f), new Vector2(tileW, 76f));
-            var border = UIKit.Img(tile, "Border", UIKit.Outline(14, 1.5f), new Color(1f, 1f, 1f, 0.08f));
+            var border = UIKit.Img(tile, "Border", UIKit.Outline(6, 1.5f), UIKit.A(UIKit.PaperInk, 0.45f));
             border.rectTransform.Fill();
-            L(tile, "Label", labels[i], UIKit.Face.Display, 20f, UIKit.Dim, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -8f), new Vector2(tileW, 22f));
-            _bStat[i] = L(tile, "Value", "-", UIKit.Face.Display, 42f, i >= 2 ? UIKit.Amber : UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -28f), new Vector2(tileW, 44f));
+            L(tile, "Label", labels[i], UIKit.Face.Display, 20f, UIKit.PaperMuted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -8f), new Vector2(tileW, 22f), UIKit.Inked(UIKit.Face.Display));
+            _bStat[i] = L(tile, "Value", "-", UIKit.Face.Display, 42f, i >= 2 ? UIKit.PaperRed : UIKit.PaperInk, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -28f), new Vector2(tileW, 44f), UIKit.Inked(UIKit.Face.Display));
         }
 
         var pin = UIKit.Img(card, "Pin", UIKit.Icon("Pin"), Color.white);
         pin.rectTransform.At(UIKit.Top, new Vector2(-w * 0.5f + 70f, -272f), new Vector2(40f, 40f));
-        _bMeet = L(card, "Meet", "", UIKit.Face.Body, 25f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(10f, -276f), new Vector2(w - 140f, 32f));
+        _bMeet = L(card, "Meet", "", UIKit.Face.Body, 25f, UIKit.PaperInk, TextAlignmentOptions.Center, UIKit.Top, new Vector2(10f, -276f), new Vector2(w - 140f, 32f), UIKit.Inked(UIKit.Face.Body));
 
         _bDifferent = UIKit.MakeButton(card, "Different City", "DIFFERENT CITY", UIKit.ButtonStyle.Secondary, () => DifferentCity?.Invoke(), 28f);
         _bDifferent.root.At(UIKit.Top, new Vector2(-300f, -318f), new Vector2(230f, 54f));
@@ -275,7 +273,7 @@ public class HudView : MonoBehaviour
         _bLayout.root.At(UIKit.Top, new Vector2(-55f, -318f), new Vector2(200f, 54f));
         _bStart = UIKit.MakeButton(card, "Start", "START THE CRAWL", UIKit.ButtonStyle.Primary, () => StartRun?.Invoke(), 34f);
         _bStart.root.At(UIKit.Top, new Vector2(250f, -314f), new Vector2(340f, 62f));
-        _bHostNote = L(card, "Host Note", "The host can reroll the city", UIKit.Face.Body, 22f, UIKit.Dim, TextAlignmentOptions.Center, UIKit.Top, new Vector2(-180f, -330f), new Vector2(440f, 30f));
+        _bHostNote = L(card, "Host Note", "The host can reroll the city", UIKit.Face.Body, 22f, UIKit.PaperMuted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(-180f, -330f), new Vector2(440f, 30f), UIKit.Inked(UIKit.Face.Body));
 
         _locker = UIKit.MakeButton(card,"Locker","",UIKit.ButtonStyle.Secondary,() => NetworkPlayer.Local?.CycleLoadout(),25f);
         _locker.root.At(UIKit.Top,new Vector2(0,-460),new Vector2(750,52));
@@ -286,24 +284,25 @@ public class HudView : MonoBehaviour
         // Key hints under the card.
         var hints = UIKit.Node("Hints", _root).At(UIKit.Top, new Vector2(0f, -436f), new Vector2(900f, 40f));
         _hints = AddFade(hints, new Vector2(0f, 20f));
+        UIKit.Panel(hints, "Back", UIKit.Amber, 0f).At(UIKit.Center, Vector2.zero, new Vector2(760f, 48f));
         var tab = UIKit.KeyCap(hints, "TAB", 34f);
         tab.anchorMin = tab.anchorMax = tab.pivot = UIKit.Center;
-        tab.anchoredPosition = new Vector2(-300f, 0f);
-        _hintMouse = L(hints, "Mouse", "frees the mouse", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(-50f, 0f), new Vector2(380f, 34f));
+        tab.anchoredPosition = new Vector2(-326f, 0f);
+        _hintMouse = L(hints, "Mouse", "frees the mouse", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(-92f, 0f), new Vector2(380f, 34f));
         var v = UIKit.KeyCap(hints, "V", 34f);
         v.anchorMin = v.anchorMax = v.pivot = UIKit.Center;
-        v.anchoredPosition = new Vector2(190f, 0f);
-        L(hints, "View", "first / third person", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(330f, 0f), new Vector2(240f, 34f));
+        v.anchoredPosition = new Vector2(116f, 0f);
+        L(hints, "View", "first / third person", UIKit.Face.Body, 22f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Center, new Vector2(264f, 0f), new Vector2(240f, 34f));
     }
 
     // Core Mode, at home: tonight and what to go after next, in two lines out of the way.
     void BuildHouse()
     {
-        var bar = UIKit.Panel(_root, "House", UIKit.Good, 0.16f, 20).At(UIKit.Top, new Vector2(0f, -24f), new Vector2(860f, 92f));
+        var bar = UIKit.Panel(_root, "House", UIKit.Good, 0.16f).At(UIKit.Top, new Vector2(0f, -24f), new Vector2(860f, 92f));
         _house = AddFade(bar, new Vector2(0f, 30f));
         _houseTop = L(bar, "Night", "", UIKit.Face.Display, 32f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -10f), new Vector2(820f, 38f));
         _houseLine = L(bar, "Next", "", UIKit.Face.Body, 24f, UIKit.Amber, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -48f), new Vector2(820f, 32f));
-        _houseHint = L(bar, "Hint", "", UIKit.Face.Body, 20f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Bottom, new Vector2(0f, -32f), new Vector2(400f, 28f));
+        _houseHint = L(bar, "Hint", "", UIKit.Face.Body, 20f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Bottom, new Vector2(0f, 10f), new Vector2(400f, 28f));
     }
 
     /// <summary>While this is on, the briefing card stays away.</summary>
@@ -316,20 +315,21 @@ public class HudView : MonoBehaviour
         _houseTop.text = top;
         _houseLine.text = line;
         _houseHint.text = hint;
+        ((RectTransform)_houseHint.transform.parent).sizeDelta = new Vector2(860f, hint.Length > 0 ? 120f : 92f);
     }
 
     void BuildRun()
     {
         // Clock (top centre).
-        _clockPanel = UIKit.Panel(_root, "Clock", UIKit.Violet, 0.2f, 22).At(UIKit.Top, new Vector2(0f, -24f), new Vector2(460f, 128f));
-        var heat = UIKit.Panel(_clockPanel, "Chaos", UIKit.Violet, .22f, 16)
-            .At(UIKit.Top, new Vector2(0,-135), new Vector2(386,44));
-        _chaosText = L(heat,"Level","",UIKit.Face.Display,28,UIKit.Text,TextAlignmentOptions.Center,
-            UIKit.Left,new Vector2(8,0),new Vector2(228,38));
+        _clockPanel = UIKit.Panel(_root, "Clock", UIKit.Violet, 0.2f).At(UIKit.Top, new Vector2(0f, -24f), new Vector2(460f, 128f));
+        var heat = UIKit.Panel(_clockPanel, "Chaos", UIKit.Violet, .22f)
+            .At(UIKit.Top, new Vector2(0,-135), new Vector2(460,44));
+        _chaosText = L(heat,"Level","",UIKit.Face.Display,24,UIKit.Text,TextAlignmentOptions.Center,
+            UIKit.Left,new Vector2(16,0),new Vector2(290,38));
         for (int i=0;i<_chaosBars.Length;i++)
         {
             var segment=UIKit.Img(heat,"Segment",UIKit.Rounded(3),new Color(1,1,1,.2f));
-            segment.rectTransform.At(UIKit.Left,new Vector2(244+32*i,0),new Vector2(27,12));
+            segment.rectTransform.At(UIKit.Left,new Vector2(314+32*i,0),new Vector2(27,12));
             var fill=UIKit.Img(segment.rectTransform,"Fill",UIKit.Rounded(3),UIKit.Cyan);
             fill.rectTransform.At(UIKit.Left,Vector2.zero,new Vector2(27,12));
             _chaosBars[i]=fill;
@@ -337,27 +337,27 @@ public class HudView : MonoBehaviour
         _clock = AddFade(_clockPanel, new Vector2(0f, 30f));
         var moon = UIKit.Img(_clockPanel, "Moon", UIKit.Icon("Moon"), Color.white);
         moon.rectTransform.At(UIKit.Left, new Vector2(22f, 8f), new Vector2(72f, 72f));
-        _clockText = L(_clockPanel, "Time", "10:00 PM", UIKit.Face.Display, 80f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(30f, -6f), new Vector2(360f, 78f), UIKit.Glowing(UIKit.Face.Display, UIKit.Violet));
-        _nextText = L(_clockPanel, "Next", "", UIKit.Face.Display, 25f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(30f, -80f), new Vector2(380f, 28f));
+        _clockText = L(_clockPanel, "Time", "10:00 PM", UIKit.Face.Display, 70f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(30f, -6f), new Vector2(360f, 78f), UIKit.Painted(UIKit.Face.Display));
+        _nextText = L(_clockPanel, "Next", "", UIKit.Face.Display, 25f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(30f, -76f), new Vector2(380f, 28f));
         _progressTrack = UIKit.Img(_clockPanel, "Track", UIKit.Rounded(4), new Color(1f, 1f, 1f, 0.1f)).rectTransform;
         _progressTrack.At(UIKit.Bottom, new Vector2(0f, 12f), new Vector2(400f, 8f));
         _progressFill = UIKit.Img(_progressTrack, "Fill", UIKit.Rounded(4), Color.white);
-        _progressFill.gameObject.AddComponent<UIGradient>().Set(UIKit.Cyan, UIKit.Pink, false);
+        _progressFill.gameObject.AddComponent<UIGradient>().Set(UIKit.Amber, UIKit.Pink, false);
         _progressFill.rectTransform.anchorMin = Vector2.zero;
         _progressFill.rectTransform.anchorMax = new Vector2(0.3f, 1f);
         _progressFill.rectTransform.offsetMin = _progressFill.rectTransform.offsetMax = Vector2.zero;
-        _lastCallTick = UIKit.Img(_progressTrack, "Last Call", UIKit.Rounded(3), UIKit.Amber);
+        _lastCallTick = UIKit.Img(_progressTrack, "Last Call", UIKit.Rounded(3), UIKit.Text);
         _lastCallTick.rectTransform.At(UIKit.Left, Vector2.zero, new Vector2(5f, 18f));
         _lastCallTick.rectTransform.pivot = new Vector2(0.5f, 0.5f);
 
         // Bars quota (top left).
-        var q = UIKit.Panel(_root, "Quota", UIKit.Pink, 0.16f, 20).At(UIKit.TopLeft, new Vector2(28f, -24f), new Vector2(380f, 178f));
+        var q = UIKit.Panel(_root, "Quota", UIKit.Pink, 0.16f).At(UIKit.TopLeft, new Vector2(28f, -24f), new Vector2(380f, 178f));
         _quota = AddFade(q, new Vector2(-40f, 0f));
         _quotaHeader = L(q, "Header", "NIGHT 1 · THE CITY", UIKit.Face.Display, 22f, UIKit.Dim, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(24f, -16f), new Vector2(340f, 24f));
         _quotaValue = L(q, "Crew", "", UIKit.Face.Display, 48f, UIKit.Text, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(24f,-44f), new Vector2(335f,54f));
         _drinksText = L(q,"Haul","",UIKit.Face.Bold,22f,UIKit.Amber,TextAlignmentOptions.Left,UIKit.TopLeft,new Vector2(24f,-102f),new Vector2(340f,65f));
 
-        var ammo = UIKit.Panel(q,"Magazine",UIKit.Amber,.16f,16).At(UIKit.TopLeft,new Vector2(0,-188),new Vector2(380,76));
+        var ammo = UIKit.Panel(q,"Magazine",UIKit.Amber,.16f).At(UIKit.TopLeft,new Vector2(0,-188),new Vector2(380,76));
         _ammo = L(ammo,"Ammo","",UIKit.Face.Bold,22f,UIKit.Text,TextAlignmentOptions.Left,UIKit.TopLeft,new Vector2(24,-6),new Vector2(335,64));
 
         // Feed (right, under the session bar).
@@ -367,30 +367,32 @@ public class HudView : MonoBehaviour
         {
             var row = UIKit.Node("Row " + i, feed).At(UIKit.TopRight, new Vector2(0f, -i * 50f), new Vector2(500f, 44f));
             var g = row.gameObject.AddComponent<CanvasGroup>();
-            var bg = UIKit.Img(row, "Fill", UIKit.Rounded(12), UIKit.A(UIKit.Ink, 0.78f));
+            var bg = UIKit.Img(row, "Fill", UIKit.Kit("Strip"), new Color(0.20f, 0.13f, 0.16f, 0.94f));
             bg.rectTransform.Fill();
             var bar = UIKit.Img(row, "Bar", UIKit.Rounded(3), UIKit.Pink);
             bar.rectTransform.At(UIKit.Left, new Vector2(8f, 0f), new Vector2(5f, 28f));
             var icon = UIKit.Img(row, "Icon", UIKit.Icon("Beer"), Color.white);
             icon.rectTransform.At(UIKit.Left, new Vector2(18f, 0f), new Vector2(36f, 36f));
             var text = L(row, "Text", "", UIKit.Face.Body, 21f, UIKit.Text, TextAlignmentOptions.Left, UIKit.Left, new Vector2(62f, 0f), new Vector2(424f, 40f));
+            text.textWrappingMode = TextWrappingModes.Normal;   // long lines go on two, a little smaller
+            text.enableAutoSizing = true; text.fontSizeMax = text.fontSize; text.fontSizeMin = 14f;
             text.overflowMode = TextOverflowModes.Ellipsis;
             _feedRows.Add((row, g, bar, icon, text));
         }
 
         // Cash (bottom left).
-        var wallet = UIKit.Panel(_root, "Wallet", UIKit.Good, 0.14f, 20).At(UIKit.BottomLeft, new Vector2(28f, 28f), new Vector2(250f, 92f));
+        var wallet = UIKit.Panel(_root, "Wallet", UIKit.Good, 0.14f).At(UIKit.BottomLeft, new Vector2(28f, 28f), new Vector2(250f, 92f));
         _wallet = AddFade(wallet, new Vector2(-40f, 0f));
         var cash = UIKit.Img(wallet, "Icon", UIKit.Icon("Cash"), Color.white);
         cash.rectTransform.At(UIKit.Left, new Vector2(12f, 0f), new Vector2(74f, 74f));
-        L(wallet, "Label", "CASH", UIKit.Face.Display, 20f, UIKit.Dim, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(98f, -8f), new Vector2(120f, 22f));
-        _cashText = L(wallet, "Value", "$0", UIKit.Face.Display, 56f, UIKit.Good, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(96f, -32f), new Vector2(150f, 56f), UIKit.Glowing(UIKit.Face.Display, UIKit.Good));
+        L(wallet, "Label", "CASH", UIKit.Face.Display, 20f, UIKit.Dim, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(98f, -13f), new Vector2(120f, 22f));
+        _cashText = L(wallet, "Value", "$0", UIKit.Face.Display, 46f, UIKit.Good, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(96f, -32f), new Vector2(150f, 56f), UIKit.Painted(UIKit.Face.Display));
 
         _goodsText = L(_root, "Goods", "", UIKit.Face.Bold, 21f, UIKit.Good, TextAlignmentOptions.BottomLeft, UIKit.BottomLeft, new Vector2(34f, 118f), new Vector2(620f, 30f));
         // How sloshed you are and what it's worth at the front door.
-        _sloshed = UIKit.Panel(_root, "Sloshed", UIKit.Cyan, 0.2f, 16).At(UIKit.TopLeft, new Vector2(28f, -210f), new Vector2(380f, 84f));
+        _sloshed = UIKit.Panel(_root, "Sloshed", UIKit.Cyan, 0.2f).At(UIKit.TopLeft, new Vector2(28f, -210f), new Vector2(380f, 84f));
         _sloshedFade = AddFade(_sloshed, new Vector2(-40f, 0f));
-        _sloshedName = L(_sloshed, "Tier", "", UIKit.Face.Display, 32f, UIKit.Text, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -8f), new Vector2(170f, 36f));
+        _sloshedName = L(_sloshed, "Tier", "", UIKit.Face.Display, 29f, UIKit.Text, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -8f), new Vector2(170f, 36f));
         _sloshedPay = L(_sloshed, "Pay", "", UIKit.Face.Bold, 17f, UIKit.Muted, TextAlignmentOptions.Right, UIKit.TopRight, new Vector2(-18f, -14f), new Vector2(230f, 24f));
         var gauge = UIKit.Img(_sloshed, "Track", UIKit.Rounded(4), new Color(1f, 1f, 1f, 0.12f)).rectTransform;
         gauge.At(UIKit.Bottom, new Vector2(0f, 16f), new Vector2(344f, 10f));
@@ -400,9 +402,9 @@ public class HudView : MonoBehaviour
             UIKit.Img(gauge, "Tick", UIKit.Rounded(3), new Color(1f, 1f, 1f, 0.7f)).rectTransform.At(UIKit.Left, new Vector2(344f * Sloshed.Start(i) - 1.5f, 0f), new Vector2(3f, 18f));
 
         // Your secret for tonight, right under it.
-        _dare = UIKit.Panel(_sloshed, "Dare", UIKit.Pink, 0.14f, 16).At(UIKit.TopLeft, new Vector2(0f, -94f), new Vector2(380f, 84f));
-        _dareHead = L(_dare, "Head", "", UIKit.Face.Display, 20f, UIKit.Pink, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -8f), new Vector2(344f, 24f));
-        _dareText = L(_dare, "What", "", UIKit.Face.Bold, 20f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.TopLeft, new Vector2(18f, -31f), new Vector2(344f, 48f));
+        _dare = UIKit.Panel(_sloshed, "Dare", UIKit.Pink, 0.14f).At(UIKit.TopLeft, new Vector2(0f, -94f), new Vector2(380f, 92f));
+        _dareHead = L(_dare, "Head", "", UIKit.Face.Display, 20f, UIKit.Pink, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(18f, -12f), new Vector2(344f, 24f));
+        _dareText = L(_dare, "What", "", UIKit.Face.Body, 21f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.TopLeft, new Vector2(18f, -37f), new Vector2(344f, 50f));
         _dareText.textWrappingMode = TextWrappingModes.Normal;
 
         _perkText = L(_root, "Mix", "", UIKit.Face.Bold, 23f, UIKit.Text, TextAlignmentOptions.BottomRight,
@@ -410,17 +412,15 @@ public class HudView : MonoBehaviour
         _perkText.raycastTarget = false;
 
         // Compass (bottom centre).
-        _compassRoot = UIKit.Panel(_root, "Compass", UIKit.Cyan, 0.16f, 34).At(UIKit.Bottom, new Vector2(0f, 28f), new Vector2(470f, 76f));
+        _compassRoot = UIKit.Panel(_root, "Compass", UIKit.Cyan, 0.16f).At(UIKit.Bottom, new Vector2(0f, 28f), new Vector2(470f, 76f));
         _compass = AddFade(_compassRoot, new Vector2(0f, -30f));
-        var ring = UIKit.Img(_compassRoot, "Ring", UIKit.Circle, UIKit.A(UIKit.Cyan, 0.16f));
-        ring.rectTransform.At(UIKit.Left, new Vector2(10f, 0f), new Vector2(58f, 58f));
-        var ringLine = UIKit.Img(ring.rectTransform, "Line", UIKit.Outline(32, 3f), UIKit.A(UIKit.Cyan, 0.8f));
-        ringLine.rectTransform.Fill();
-        _arrowImg = UIKit.Img(ring.rectTransform, "Arrow", UIKit.Arrow, UIKit.Cyan);
+        var ring = UIKit.Img(_compassRoot, "Ring", UIKit.Kit("Coaster"), Color.white);
+        ring.rectTransform.At(UIKit.Left, new Vector2(4f, 1f), new Vector2(72f, 72f));
+        _arrowImg = UIKit.Img(ring.rectTransform, "Arrow", UIKit.Arrow, UIKit.PaperInk);
         _arrow = _arrowImg.rectTransform;
         _arrow.At(UIKit.Center, Vector2.zero, new Vector2(34f, 34f));
         _compassIcon = UIKit.Img(_compassRoot, "Icon", UIKit.Icon("Pin"), Color.white);
-        _compassIcon.rectTransform.At(UIKit.Left, new Vector2(78f, 0f), new Vector2(40f, 40f));
+        _compassIcon.rectTransform.At(UIKit.Left, new Vector2(82f, 0f), new Vector2(40f, 40f));
         _compassLabel = L(_compassRoot, "Label", "", UIKit.Face.Display, 32f, UIKit.Text, TextAlignmentOptions.Left, UIKit.Left, new Vector2(124f, 1f), new Vector2(230f, 40f));
         _compassLabel.overflowMode = TextOverflowModes.Ellipsis;
         _compassDist = L(_compassRoot, "Distance", "", UIKit.Face.Display, 30f, UIKit.Cyan, TextAlignmentOptions.Right, UIKit.Right, new Vector2(-24f, 1f), new Vector2(100f, 40f));
@@ -436,43 +436,41 @@ public class HudView : MonoBehaviour
     void BuildOrdering()
     {
         // "[E] Order ..." prompt.
-        _promptRoot = UIKit.Node("Prompt", _root).At(UIKit.Bottom, new Vector2(0f, 149f), new Vector2(520f, 66f));
+        _promptRoot = UIKit.Node("Prompt", _root).At(UIKit.Bottom, new Vector2(0f, 178f), new Vector2(520f, 66f));
         _prompt = AddFade(_promptRoot, new Vector2(0f, -20f));
-        _promptPanel = UIKit.Panel(_promptRoot, "Panel", UIKit.Amber, 0.25f, 33).Fill();
-        _promptKey = UIKit.KeyCap(_promptRoot, "E", 42f, UIKit.Amber);
+        _promptPanel = UIKit.Panel(_promptRoot, "Panel", UIKit.Amber, 0.25f).Fill();
+        _promptKey = UIKit.KeyCap(_promptRoot, "E", 42f);
         _promptKey.At(UIKit.Left, new Vector2(14f, 2f), _promptKey.sizeDelta);
         _promptText = L(_promptRoot, "Text", "", UIKit.Face.Bold, 28f, UIKit.Text, TextAlignmentOptions.Left, UIKit.Left, new Vector2(94f, 0f), new Vector2(430f, 50f));
 
         // Toast.
-        _combatPanel = UIKit.Panel(_root, "Guard", UIKit.Amber, 0.18f, 20, UIKit.InkSolid)
+        _combatPanel = UIKit.Panel(_root, "Guard", UIKit.Amber, 0.18f)
             .At(UIKit.Center, new Vector2(0f, -146f), new Vector2(280f, 40f));
         _combatHint = L(_combatPanel, "Direction", "", UIKit.Face.Bold, 21f, UIKit.Text,
             TextAlignmentOptions.Center, UIKit.Center, Vector2.zero, new Vector2(500f, 38f));
         _combatPanel.gameObject.SetActive(false);
         _toastRoot = UIKit.Node("Toast", _root).At(UIKit.Bottom, new Vector2(0f, 262f), new Vector2(600f, 60f));
         _toast = AddFade(_toastRoot, new Vector2(0f, -24f), 0.92f);
-        _toastPanel = UIKit.Panel(_toastRoot, "Panel", UIKit.Good, 0.25f, 30).Fill();
+        _toastPanel = UIKit.Panel(_toastRoot, "Panel", UIKit.Good, 0.25f).Fill();
         _toastText = L(_toastRoot, "Text", "", UIKit.Face.Display, 36f, UIKit.Good, TextAlignmentOptions.Center, UIKit.Center, new Vector2(0f, 0f), new Vector2(580f, 50f));
 
         // Drinks menu.
-        _menuRoot = UIKit.Panel(_root, "Menu", UIKit.Amber, 0.25f, 26, UIKit.InkSolid).At(UIKit.Center, new Vector2(0f, 0f), new Vector2(680f, 640f));
+        _menuRoot = UIKit.Panel(_root, "Menu", UIKit.Amber, 0.25f, "Chalk").At(UIKit.Center, new Vector2(0f, 0f), new Vector2(680f, 640f));
         _menu = AddFade(_menuRoot, new Vector2(0f, -20f), 0.94f);
-        _menuKicker = L(_menuRoot, "Kicker", "TONIGHT'S MENU", UIKit.Face.Display, 24f, UIKit.Dim, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -22f), new Vector2(600f, 26f));
+        _menuKicker = L(_menuRoot, "Kicker", "TONIGHT'S MENU", UIKit.Face.Display, 24f, UIKit.Dim, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -30f), new Vector2(600f, 26f));
         _menuKicker.characterSpacing = 8f;
-        _menuVenueGlow = UIKit.Img(_menuRoot, "Venue Glow", UIKit.Glow(30, 34), UIKit.A(UIKit.Amber, 0.22f));
-        _menuVenueGlow.rectTransform.At(UIKit.Top, new Vector2(0f, -48f), new Vector2(400f, 70f));
-        _menuVenue = L(_menuRoot, "Venue", "", UIKit.Face.Display, 66f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -42f), new Vector2(620f, 86f));
+        _menuVenue = L(_menuRoot, "Venue", "", UIKit.Face.Display, 66f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -46f), new Vector2(620f, 86f));
         _menuVenue.overflowMode = TextOverflowModes.Ellipsis; // needs the full line height, or Ellipsis hides everything
-        _menuDivider = UIKit.Img(_menuRoot, "Divider", UIKit.Rounded(2), Color.white);
+        _menuDivider = UIKit.Img(_menuRoot, "Divider", UIKit.Rounded(1), Color.white);
         _menuDivider.rectTransform.At(UIKit.Top, new Vector2(0f, -126f), new Vector2(560f, 3f));
         _menuDivider.gameObject.AddComponent<UIGradient>().Set(new Color(1f, 1f, 1f, 0f), Color.white, false);
         _mixerButton = UIKit.MakeButton(_menuRoot,"Mixer","",UIKit.ButtonStyle.Secondary,() => CycleMixer?.Invoke(),26f);
         _mixerButton.root.At(UIKit.Top,new Vector2(0f,-143f),new Vector2(612f,52f));
         _rewardText = L(_menuRoot,"Reward","",UIKit.Face.Bold,22f,UIKit.Good,TextAlignmentOptions.Center,UIKit.Top,new Vector2(0f,-201f),new Vector2(614f,34f));
         _mixHint = L(_menuRoot,"Mixer rule","",UIKit.Face.Body,20f,UIKit.Muted,TextAlignmentOptions.Center,UIKit.Top,new Vector2(0f,-232f),new Vector2(610f,30f));
-        _menuFooter = L(_menuRoot, "Footer", "", UIKit.Face.Body, 21f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.BottomLeft, new Vector2(34f, 22f), new Vector2(420f, 30f));
+        _menuFooter = L(_menuRoot, "Footer", "", UIKit.Face.Body, 21f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.BottomLeft, new Vector2(40f, 32f), new Vector2(420f, 30f));
 
-        _menuCash = L(_menuRoot, "Cash", "", UIKit.Face.Display, 32f, UIKit.Good, TextAlignmentOptions.Right, UIKit.BottomRight, new Vector2(-34f, 20f), new Vector2(200f, 34f));
+        _menuCash = L(_menuRoot, "Cash", "", UIKit.Face.Display, 32f, UIKit.Good, TextAlignmentOptions.Right, UIKit.BottomRight, new Vector2(-40f, 30f), new Vector2(200f, 34f));
     }
 
 
@@ -483,9 +481,10 @@ public class HudView : MonoBehaviour
             int index = _menuRows.Count;
             var b = UIKit.MakeButton(_menuRoot, "Drink " + index, "", UIKit.ButtonStyle.Secondary, () => BuyClicked?.Invoke(index));
             b.root.At(UIKit.Top, new Vector2(0f, -268f - index * 94f), new Vector2(612f, 87f));
-            b.fill.color = new Color(1f, 1f, 1f, 0.045f);
-            var border = b.root.Find("Border").GetComponent<Image>();
-            border.color = new Color(1f, 1f, 1f, 0.1f);
+            // Written on the slate, not a sign on it.
+            b.root.Find("Shadow").gameObject.SetActive(false);
+            b.fill.sprite = UIKit.Rounded(8);
+            b.fill.color = new Color(1f, 1f, 1f, 0.05f);
             var g = b.root.gameObject.AddComponent<CanvasGroup>();
             var key = UIKit.KeyCap(b.root, (index + 1).ToString(), 38f);
             key.At(UIKit.Left, new Vector2(18f, 2f), key.sizeDelta);
@@ -494,33 +493,34 @@ public class HudView : MonoBehaviour
             var name = L(b.root, "Name", "", UIKit.Face.Display, 31f, UIKit.Text, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(164f, -2f), new Vector2(330f, 38f));
             var blurb = L(b.root, "Blurb", "", UIKit.Face.Body, 20f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.TopLeft, new Vector2(165f, -34f), new Vector2(330f, 52f));
             blurb.overflowMode = TextOverflowModes.Ellipsis;
-            var price = L(b.root, "Price", "", UIKit.Face.Display, 54f, UIKit.Amber, TextAlignmentOptions.Right, UIKit.Right, new Vector2(-24f, 0f), new Vector2(120f, 56f), UIKit.Glowing(UIKit.Face.Display, UIKit.Amber));
+            var price = L(b.root, "Price", "", UIKit.Face.Display, 54f, UIKit.Amber, TextAlignmentOptions.Right, UIKit.Right, new Vector2(-24f, 0f), new Vector2(120f, 56f), UIKit.Painted(UIKit.Face.Display));
             _menuRows.Add((b, g, icon, name, blurb, price));
         }
-        float h = 268f + count * 94f + 66f;
+        float h = 268f + count * 94f + 74f;
         _menuRoot.sizeDelta = new Vector2(680f, h);
     }
 
     void BuildResults()
     {
-        _resultsRoot = UIKit.Panel(_root, "Results", UIKit.Pink, 0.25f, 26, UIKit.InkSolid).At(UIKit.Center, new Vector2(0f, 40f), new Vector2(780f, 520f));
+        _resultsRoot = UIKit.Panel(_root, "Results", UIKit.Amber, 0.25f, "Poster").At(UIKit.Center, new Vector2(0f, 40f), new Vector2(780f, 520f));
         _results = AddFade(_resultsRoot, new Vector2(0f, -30f), 0.95f);
-        var chip = UIKit.Chip(_resultsRoot, "Night", "NIGHT 1", UIKit.Amber, 32f, 24f);
+        var chip = UIKit.Chip(_resultsRoot, "Night", "NIGHT 1", UIKit.PaperRed, 32f, 24f);
         chip.root.At(UIKit.Top, new Vector2(0f, -26f), new Vector2(200f, 32f));
         _rNight = chip.label;
-        _rTitle = L(_resultsRoot, "Title", "", UIKit.Face.Display, 92f, UIKit.Text, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -66f), new Vector2(740f, 92f), UIKit.Glowing(UIKit.Face.Display, UIKit.Pink));
+        _rTitle = L(_resultsRoot, "Title", "", UIKit.Face.Display, 80f, UIKit.PaperRed, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -66f), new Vector2(740f, 92f), UIKit.Inked(UIKit.Face.Display));
         _rTitle.characterSpacing = 6f;
         _rStatus = UIKit.Chip(_resultsRoot, "Status", "", UIKit.Good, 44f, 34f);
         _rStatus.root.At(UIKit.Top, new Vector2(0f, -170f), new Vector2(550f, 44f));
-        _rHome = L(_resultsRoot, "Home", "", UIKit.Face.Body, 26f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -268f), new Vector2(720f, 108f));
+        _rHome = L(_resultsRoot, "Home", "", UIKit.Face.Body, 24f, UIKit.PaperMuted, TextAlignmentOptions.Center, UIKit.Top, new Vector2(0f, -268f), new Vector2(720f, 108f), UIKit.Inked(UIKit.Face.Body));
+        _rHome.lineSpacing = 16f;
         for (int i = 0; i < ConnectionMenu.MaxPlayers; i++)
         {
-            var row = UIKit.Img(_resultsRoot, "Row " + i, UIKit.Rounded(12), new Color(1f, 1f, 1f, 0.045f)).rectTransform;
+            var row = UIKit.Img(_resultsRoot, "Row " + i, UIKit.Rounded(6), UIKit.A(UIKit.PaperInk, 0.07f)).rectTransform;
             row.At(UIKit.Top, new Vector2(0f, -316f - i * 58f), new Vector2(680f, 50f));
-            var name = L(row, "Name", "", UIKit.Face.Bold, 26f, UIKit.Text, TextAlignmentOptions.Left, UIKit.Left, new Vector2(20f, 0f), new Vector2(215f, 40f));
+            var name = L(row, "Name", "", UIKit.Face.Bold, 26f, UIKit.PaperInk, TextAlignmentOptions.Left, UIKit.Left, new Vector2(20f, 0f), new Vector2(215f, 40f), UIKit.Inked(UIKit.Face.Bold));
             var icon = UIKit.Img(row, "Beer", UIKit.Icon("Beer"), Color.white);
             icon.rectTransform.At(UIKit.Left, new Vector2(240f, 0f), new Vector2(40f, 40f));
-            var drinks = L(row, "Drinks", "", UIKit.Face.Display, 32f, UIKit.Amber, TextAlignmentOptions.Left, UIKit.Left, new Vector2(284f, 1f), new Vector2(250f, 40f));
+            var drinks = L(row, "Drinks", "", UIKit.Face.Display, 32f, UIKit.PaperMuted, TextAlignmentOptions.Left, UIKit.Left, new Vector2(284f, 1f), new Vector2(250f, 40f), UIKit.Inked(UIKit.Face.Display));
             var c = UIKit.Chip(row, "State", "HOME", UIKit.Good, 30f, 22f);
             c.root.At(UIKit.Right, new Vector2(-14f, 0f), new Vector2(128f, 30f));
             _rRows.Add((row, name, drinks, c));
@@ -550,6 +550,7 @@ public class HudView : MonoBehaviour
         bool walking = mode == HudMode.Briefing || run;
         Show(_wallet, walking);
         _perkText.gameObject.SetActive(walking);
+        _goodsText.gameObject.SetActive(walking);
         if (!walking)
         {
             Show(_prompt, false);
@@ -581,9 +582,9 @@ public class HudView : MonoBehaviour
         _bStat[1].text = d.barsInTown.ToString();
         _bStat[2].text = d.lastCall;
         _bStat[3].text = d.sunrise;
-        _bMeet.text = $"Meet at <color=#FFC45C>{d.meetingBar}</color> by the taxi. Earn at bars and bring the cash home.";
-        if (d.inside && !d.core) _bMeet.text = $"Pick a city on the board. Leave through the <color=#FFC45C>front door</color> and start at {d.meetingBar}.";
-        if (d.core) _bMeet.text = "Leave through the <color=#FFC45C>front door</color>. Get as drunk as you dare. Get everyone home.";
+        _bMeet.text = $"Meet at <color=#9E211A>{d.meetingBar}</color> by the taxi. Earn at bars and bring the cash home.";
+        if (d.inside && !d.core) _bMeet.text = $"Pick a city on the board. Leave through the <color=#9E211A>front door</color> and start at {d.meetingBar}.";
+        if (d.core) _bMeet.text = "Leave through the <color=#9E211A>front door</color>. Get as drunk as you dare. Get everyone home.";
         // With a house, the board on its wall is where the city gets picked.
         _bDifferent.root.gameObject.SetActive(d.isHost && !d.hasHouse);
         _bLayout.root.gameObject.SetActive(d.isHost && !d.hasHouse);
@@ -601,7 +602,7 @@ public class HudView : MonoBehaviour
         var tint=d.chaosLevel switch { 1 => UIKit.Cyan, 2 => UIKit.Amber, 3 => UIKit.Pink, _ => UIKit.Bad };
         _chaosText.transform.parent.gameObject.SetActive(!d.core);
         _chaosText.color=tint;
-        _chaosText.text=$"CHAOS {d.chaosLevel}   ·   {d.chaosName}";
+        _chaosText.text=string.IsNullOrEmpty(d.chaosName) ? $"CHAOS {d.chaosLevel}" : $"CHAOS {d.chaosLevel}   ·   {d.chaosName}";
         for (int i=0;i<_chaosBars.Length;i++)
         {
             var bar=_chaosBars[i];
@@ -626,16 +627,18 @@ public class HudView : MonoBehaviour
             _dareHead.text = d.dareDone ? $"DARE DONE   ·   +{Purse.ForDare} CAPS" : $"YOUR SECRET DARE   ·   {Purse.ForDare} CAPS";
             _dareHead.color = d.dareDone ? UIKit.Good : UIKit.Pink;
             _dareText.text = d.dare;
+            UIKit.FitNote(_dare, _dareText);
             _dareText.color = d.dareDone ? UIKit.Muted : UIKit.Text;
         }
         int worth = Sloshed.Pay(d.carried, Sloshed.Tier(d.drunk));
         string mine = d.home ? $"You banked ${d.carried}" : worth > d.carried ? $"You carry ${d.carried}, worth ${worth}" : $"You carry ${d.carried}";
-        _drinksText.text = $"{mine}   ·   {d.drinks} {(d.drinks == 1 ? "stop" : "stops")}\n" +
-            $"Crew banked ${d.secured}";
+        _drinksText.text = $"{mine}\nCrew banked ${d.secured}   ·   {d.drinks} {(d.drinks == 1 ? "stop" : "stops")}";
         _route.label.text = d.trackHome ? "TRACK BARS" : "TRACK HOME";
         _route.button.interactable = !d.home && !d.lastCallPassed;
     }
 
+    /// <summary>Where the notes on the left end, measured down from the top.</summary>
+    public float NotesEnd => _dare.gameObject.activeSelf ? 304f + _dare.sizeDelta.y : 294f;
     RectTransform _sloshed, _dare;
     TextMeshProUGUI _dareHead, _dareText;
     Fade _sloshedFade;
@@ -739,12 +742,10 @@ public class HudView : MonoBehaviour
         {
             keyLabel.text = key;
             float h = _promptKey.sizeDelta.y;
-            _promptKey.sizeDelta = new Vector2(Mathf.Max(h, keyLabel.GetPreferredValues(key).x + h * 0.6f), h);
+            _promptKey.sizeDelta = new Vector2(UIKit.KeyWidth(keyLabel, key, h), h);
         }
         FitPills();
         UIKit.TintPanel(_promptPanel, c, 0.3f);
-        var border = _promptKey.Find("Border")?.GetComponent<Image>();
-        if (border != null) border.color = c;
     }
 
     public void SetToast(string text, Color color, float alpha)
@@ -768,13 +769,14 @@ public class HudView : MonoBehaviour
         var icon = UIKit.Icon(home ? "Home" : "Pin");
         if (_compassIcon.sprite != icon) _compassIcon.sprite = icon;
         var c = home ? UIKit.Amber : UIKit.Cyan;
-        _arrowImg.color = c;
+        _arrowImg.color = UIKit.OnPaper(c);
         _compassDist.color = c;
     }
 
     public void SetMenu(bool open, string venue, Color accent, IReadOnlyList<MenuRow> rows, Mixer mixer = Mixer.Plain, int reward = 0, string kicker = null, bool core = false)
     {
         Show(_menu, open);
+        Show(_clock, _mode == HudMode.Run && !open);   // the board hangs where the clock is
         _menuKicker.text = kicker ?? "TONIGHT'S MENU";
         if (!open || rows == null) return;
         EnsureMenuRows(rows.Count);
@@ -794,9 +796,8 @@ public class HudView : MonoBehaviour
         _rewardText.text = reward > 0 ? $"+${reward} for an alcoholic drink   ·   Bank it at home" : core ? "Paid here already. Another round only gets you drunker" : "No more earnings here";
         var c = UIKit.Neon(accent);
         _menuVenue.text = venue;
-        _menuVenue.color = Color.Lerp(c, Color.white, 0.55f);
-        _menuVenueGlow.color = UIKit.A(c, 0.22f);
-        _menuDivider.GetComponent<UIGradient>().Set(UIKit.A(c, 0f), UIKit.A(c, 0.9f), false);
+        _menuVenue.color = Color.Lerp(c, Color.white, 0.25f);
+        _menuDivider.GetComponent<UIGradient>().Set(UIKit.A(c, 0.75f), UIKit.A(c, 0.75f), false);
         UIKit.TintPanel(_menuRoot, c, 0.28f);
         _menuFooter.text = $"{(rows.Count > 4 ? "1–4 drinks   ·   click items" : $"1–{rows.Count} or click")}   ·   E close";
         for (int i = 0; i < _menuRows.Count; i++)
@@ -811,7 +812,7 @@ public class HudView : MonoBehaviour
             r.name.text = d.name.ToUpperInvariant();
             r.blurb.text = ok ? d.blurb : d.reason;
             r.blurb.color = ok ? UIKit.Muted : UIKit.Bad;
-            r.price.text = $"${d.price}";
+            r.price.text = d.price > 0 ? $"${d.price}" : d.icon == nameof(BarGood.Buyer) ? "SELL" : "FREE";
             r.btn.button.interactable = ok;
             r.group.alpha = ok ? 1f : 0.5f;
         }
@@ -823,18 +824,16 @@ public class HudView : MonoBehaviour
         _rTitle.text = d.title;
         var c = d.secured > 0 ? UIKit.Good : UIKit.Bad;
         _rStatus.label.text = $"CREW BANKED  ${d.secured}";
-        _rStatus.label.color = Color.Lerp(c, Color.white, 0.25f);
-        _rStatus.fill.color = UIKit.A(c, 0.16f);
-        _rStatus.root.Find("Border").GetComponent<Image>().color = UIKit.A(c, 0.6f);
-        _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   Lifetime ${d.lifetime}   ·   Next wallet +${d.bonus}   ·   <color=#FFC55C><b>+{d.capsTonight} caps</b></color>";
-        if (d.core) _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   <color=#FFC55C><b>+{d.capsTonight} caps</b>{(d.capsWhy == "" ? "" : $" ({d.capsWhy})")}, you have {d.caps}</color>";
+        UIKit.TintChip(_rStatus, c);
+        _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   Lifetime ${d.lifetime}   ·   Next wallet +${d.bonus}   ·   <color=#9E211A><b>+{d.capsTonight} caps</b></color>";
+        if (d.core) _rHome.text = $"{(d.banked ? "Banked" : "Lost")} ${d.carried}   ·   <color=#9E211A><b>+{d.capsTonight} caps</b>{(d.capsWhy == "" ? "" : $" ({d.capsWhy})")}, you have {d.caps}</color>";
         var saved = NetworkPlayer.Local ? NetworkPlayer.Local.Stash.Saved : WeaponKind.None;
         if (d.banked && saved != WeaponKind.None) _rHome.text += $"   ·   {saved} saved";
         // The receipt: how you came home, what it paid, what's still in your blood tomorrow.
         string state = d.tier < 0 ? "You never made it home. Nothing paid, nothing kept."
             : d.hauled ? (d.core ? $"Dragged home {Sloshed.Name(d.tier)}: {(d.tier == 0 ? "paid" : $"+{Sloshed.BonusPercent(d.tier)}% pay")}" : "Dragged home by your crew: paid, no bonus") : $"Got home {Sloshed.Name(d.tier)}: {(d.tier == 0 ? "no bonus" : $"+{Sloshed.BonusPercent(d.tier)}% pay")}";
         if (d.tier >= 0) state += string.IsNullOrEmpty(d.kept) ? (d.tier < 2 ? "\nGet home drunk to keep a house power" : "\nNo house powers to keep. Try the specials") : $"\nStill yours tomorrow: {d.kept}";
-        _rHome.text = $"<color=#{ColorUtility.ToHtmlStringRGB(Sloshed.Tint(Mathf.Max(0, d.tier)))}><b>{state}</b></color>\n{_rHome.text}";
+        _rHome.text = $"<color=#{ColorUtility.ToHtmlStringRGB(UIKit.OnPaper(Sloshed.Tint(Mathf.Max(0, d.tier))))}><b>{state}</b></color>\n{_rHome.text}";
         const float y = -224f;
         _rHome.rectTransform.anchoredPosition = new Vector2(0f, y);
         int rows = d.rows?.Length ?? 0;
@@ -847,12 +846,10 @@ public class HudView : MonoBehaviour
             var row = d.rows[i];
             r.root.anchoredPosition = new Vector2(0f, y - 126f - i * 58f);
             r.name.text = row.name;
-            r.drinks.text = (row.drinks == 1 ? "1 STOP" : $"{row.drinks} STOPS") + $"   <color=#{ColorUtility.ToHtmlStringRGB(row.home ? UIKit.Good : UIKit.Bad)}>{(row.home ? "" : "LOST ")}${row.money}</color>";
+            r.drinks.text = (row.drinks == 1 ? "1 STOP" : $"{row.drinks} STOPS") + $"   <color=#{ColorUtility.ToHtmlStringRGB(UIKit.OnPaper(row.home ? UIKit.Good : UIKit.Bad))}>{(row.home ? "" : "LOST ")}${row.money}</color>";
             var sc = row.home ? UIKit.Good : UIKit.Bad;
             r.chip.label.text = !row.home ? "SUNRISE" : row.hauled ? "DRAGGED" : "HOME";
-            r.chip.label.color = Color.Lerp(sc, Color.white, 0.25f);
-            r.chip.fill.color = UIKit.A(sc, 0.16f);
-            r.chip.root.Find("Border").GetComponent<Image>().color = UIKit.A(sc, 0.6f);
+            UIKit.TintChip(r.chip, sc);
         }
         float h = -y + 126f + rows * 58f + 120f;
         _resultsRoot.sizeDelta = new Vector2(780f, h);

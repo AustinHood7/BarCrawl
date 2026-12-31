@@ -155,7 +155,7 @@ public sealed partial class CrewHouse : MonoBehaviour
     }
 
     /// <summary>Flat text on a surface. <paramref name="parent"/>'s +x is the reader's right, its +z points into the wall.</summary>
-    TextMeshPro Text(Transform parent, Vector3 at, Vector2 size, float height, Color color, TextAlignmentOptions align, UIKit.Face face = UIKit.Face.Display)
+    TextMeshPro Text(Transform parent, Vector3 at, Vector2 size, float height, Color color, TextAlignmentOptions align, UIKit.Face face = UIKit.Face.Sign)
     {
         var t = new GameObject("Text").AddComponent<TextMeshPro>();
         t.transform.SetParent(parent, false);
@@ -310,7 +310,7 @@ public sealed partial class CrewHouse : MonoBehaviour
         Put("Interior/Int_HMapBoard", -W + .06f, 1.98f, -.9f, 90f, false);
         _map = Facing(-W + .14f, 1.98f, -.9f, 90f);
         _title = Text(_map, new Vector3(-.80f, .66f, 0f), new Vector2(1.55f, .36f), .22f, UIKit.Text, TextAlignmentOptions.TopLeft);
-        _bars = Text(_map, new Vector3(-.80f, -.21f, 0f), new Vector2(1.55f, 1.26f), .078f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.Face.Body);
+        _bars = Text(_map, new Vector3(-.80f, -.21f, 0f), new Vector2(1.55f, 1.26f), .078f, UIKit.Text, TextAlignmentOptions.TopLeft, UIKit.Face.SignBody);
         _bars.enableAutoSizing = true; _bars.fontSizeMin = .4f; _bars.fontSizeMax = .8f;
         _spots.Add((HouseSpot.Map, new Vector3(-W + 1.3f, 0f, .1f)));
 
@@ -475,8 +475,8 @@ public sealed partial class CrewHouse : MonoBehaviour
         foreach (var hat in _hats) hat.Value.gameObject.SetActive(h.HasFound(hat.Key));
         _shelf.text = h.Shelf != 0 ? "TAKE WHAT YOU NEED" : System.Array.Exists(Tools, t => _night.HouseNow.HasFound(NightManager.OnShelf(t))) ? "SOMEBODY LOST IT ALL" : "FINDS GO HERE";
         _goal.text = !h.Garage
-            ? $"THE GARAGE IS A WRECK\n<size=70%>{(_night.AnyTrophy ? "<color=#6BFF9E>SOMETHING STOLEN</color>" : "SOMETHING STOLEN")}   +   {(h.Fund >= _night.GarageCost ? "<color=#6BFF9E>" : "")}${_night.GarageCost}{(h.Fund >= _night.GarageCost ? "</color>" : "")}</size>"
-            : $"PLUNGER GUN   ${_night.PlungerCost}\n<size=70%><color=#F7F2FF>YANKS THINGS AND PEOPLE   ·   CREW HAS ${h.Fund}</color></size>";
+            ? $"THE GARAGE IS A WRECK\n<size=70%>{(_night.AnyTrophy ? "<color=#A8D661>SOMETHING STOLEN</color>" : "SOMETHING STOLEN")}   +   {(h.Fund >= _night.GarageCost ? "<color=#A8D661>" : "")}${_night.GarageCost}{(h.Fund >= _night.GarageCost ? "</color>" : "")}</size>"
+            : $"PLUNGER GUN   ${_night.PlungerCost}\n<size=70%><color=#FFF1D5>YANKS THINGS AND PEOPLE   ·   CREW HAS ${h.Fund}</color></size>";
         _door.text = _night.CurrentPhase == NightPhase.Run ? "BACK FROM THE CRAWL" : host ? _night.Core ? "OUT TO THE FIRST BAR" : "OUT TO THE TAXI" : "THE HOST LEADS THE WAY";
         DrawMap(city);
         DealCards(city);
@@ -497,6 +497,12 @@ public sealed partial class CrewHouse : MonoBehaviour
     }
 
     Material Card(string name, Color color) => Slot("card " + name, color, .15f);
+    // What the city cards and the danger plate are written on. The room is dim over there, so it brings a little light of its own.
+    Material Board(bool lit)
+    {
+        var wood = lit ? new Color(.40f, .23f, .14f) : new Color(.27f, .16f, .11f);
+        return Slot(lit ? "card paper lit" : "card paper", wood, .15f, wood * .12f);
+    }
 
     // City, twist, what there is to steal and what turns up in the streets. Nobody has seen it: just the shape of it.
     void DealCards(CityGenerator city)
@@ -516,15 +522,15 @@ public sealed partial class CrewHouse : MonoBehaviour
             card.localRotation = Quaternion.Euler(0f, 0f, on ? 0f : i % 2 == 0 ? -1.2f : 1.4f);
             _dealt.Add(card.gameObject);
             if (_night.Core && offer.Kind != NightKind.None) { FillCard(card, offer, theme, on); continue; }
-            Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.30f, .20f, .13f)));
-            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Card(on ? "paper lit" : "paper", on ? new Color(.17f, .13f, .26f) : new Color(.09f, .08f, .13f)));
-            Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.72f, .68f, .80f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
-            if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.Body).text = theme.tagline; continue; }
+            Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.52f, .35f, .21f)));
+            Print(card, Vector3.zero, new Vector2(1.01f, .565f), Board(on));
+            Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.82f, .72f, .60f), TextAlignmentOptions.Left).text = theme.displayName.ToUpperInvariant();
+            if (!_night.Core) { Text(card, new Vector3(-.02f, .02f, -.004f), new Vector2(.92f, .16f), .052f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.Face.SignBody).text = theme.tagline; continue; }
             Text(card, new Vector3(-.02f, .125f, -.004f), new Vector2(.92f, .07f), .062f, offer.Twist == Twist.None ? UIKit.Muted : UIKit.Amber, TextAlignmentOptions.Left).text = Twists.Name(offer.Twist);
-            Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.80f, .76f, .88f), TextAlignmentOptions.Left, UIKit.Face.Body).text = Twists.Does(offer.Twist);
+            Text(card, new Vector3(-.02f, .070f, -.004f), new Vector2(.92f, .05f), .036f, new Color(.88f, .80f, .68f), TextAlignmentOptions.Left, UIKit.Face.SignBody).text = Twists.Does(offer.Twist);
             var trophy = NightManager.TrophyOf(theme);
             bool have = h.Has(trophy);
-            Text(card, new Vector3(-.02f, .018f, -.004f), new Vector2(.92f, .05f), .036f, have ? UIKit.Good : new Color(1f, .48f, .36f), TextAlignmentOptions.Left, UIKit.Face.Body).text =
+            Text(card, new Vector3(-.02f, .018f, -.004f), new Vector2(.92f, .05f), .036f, have ? UIKit.Good : new Color(1f, .48f, .36f), TextAlignmentOptions.Left, UIKit.Face.SignBody).text =
                 have ? $"You have the {NightManager.TrophyName(trophy)}" : $"Steal the {NightManager.TrophyName(trophy)}: {NightManager.TrophyGives(trophy)}";
             var finds = LootTable.Of(theme);
             for (int k = 0; k < finds.Length; k++)
@@ -579,7 +585,7 @@ public sealed partial class CrewHouse : MonoBehaviour
             _prints.Add(m);
             Print(card, new Vector3(0f, .03f * w, -.002f), new Vector2(w * .92f, w * .69f), m);
             Print(card, new Vector3(0f, w * .41f, -.004f), new Vector2(.035f, .035f), Slot("magnet" + i % 3, i % 3 == 0 ? new Color(.85f, .2f, .2f) : i % 3 == 1 ? new Color(.95f, .75f, .2f) : new Color(.2f, .6f, .8f), .5f));
-            if (i == 0) Text(card, new Vector3(0f, -w * .385f, -.004f), new Vector2(w * .95f, .08f), .026f, new Color(.16f, .13f, .20f), TextAlignmentOptions.Center, UIKit.Face.Body).text = $"<noparse>{photo.Info.Caption}</noparse>";
+            if (i == 0) Text(card, new Vector3(0f, -w * .385f, -.004f), new Vector2(w * .95f, .08f), .026f, new Color(.16f, .13f, .20f), TextAlignmentOptions.Center, UIKit.Face.SignBody).text = $"<noparse>{photo.Info.Caption}</noparse>";
         }
     }
 
@@ -611,7 +617,7 @@ public sealed partial class CrewHouse : MonoBehaviour
         _title.text = $"{city.Theme.displayName.ToUpperInvariant()}\n<size=45%><color=#FFC45C>NIGHT {_night.Night.Number}{(_night.Night.Twist == Twist.None ? "" : "   ·   " + Twists.Name(_night.Night.Twist))}</color></size>";
         var text = new System.Text.StringBuilder();
         // Core Mode: you find out by walking in. Bars the crew has been in tonight get written down, for the rest of that night.
-        if (_night.Core && _night.BarsFound == 0) text.Append(_night.InHouse ? "<b><color=#FFC45C>NOBODY'S WRITTEN ANY BARS DOWN YET</color></b>\n<color=#D8D0E6>Follow the lights and the music. Ask the barkeep</color>\n" : "<b>NO BARS FOUND</b>\n");
+        if (_night.Core && _night.BarsFound == 0) text.Append(_night.InHouse ? "<b><color=#FFC45C>NOBODY'S WRITTEN ANY BARS DOWN YET</color></b>\n<color=#E0CCAE>Follow the lights and the music. Ask the barkeep</color>\n" : "<b>NO BARS FOUND</b>\n");
         for (int i = 0; i < city.Bars.Count; i++)
         {
             if (_night.Core && !_night.BarFound(i)) continue;
@@ -620,7 +626,7 @@ public sealed partial class CrewHouse : MonoBehaviour
             string hint = Drinks.Hint(special.Move);
             text.Append($"<b><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f))}>{i + 1}  {bar.Name}</color></b>");
             if (bar.Night != HouseNight.None) text.Append($"  <color=#FFC45C>{bar.NightRule}</color>");
-            text.Append($"\n<color=#D8D0E6>{special.Name}, {char.ToLowerInvariant(hint[0])}{hint.Substring(1)}");
+            text.Append($"\n<color=#E0CCAE>{special.Name}, {char.ToLowerInvariant(hint[0])}{hint.Substring(1)}");
             foreach (var good in bar.Goods) text.Append("  ·  " + BarGoods.Get(good).Name);
             text.Append("</color>\n");
             if (i == _night.TrophyBar) text.Append(_night.TonightsTrophy == Trophy.Moose ? "<b><color=#FF7A5C>MOOSE HEAD ON THE WALL</color></b>\n" : "<b><color=#FF7A5C>JUKEBOX BY THE DOOR. IT WON'T STOP PLAYING</color></b>\n");
@@ -630,7 +636,7 @@ public sealed partial class CrewHouse : MonoBehaviour
         var finds = LootTable.Of(city.Theme);
         if (finds.Length > 0)
         {
-            text.Append("<b><color=#6BFF9E>IN THESE STREETS</color></b>  ");
+            text.Append("<b><color=#A8D661>IN THESE STREETS</color></b>  ");
             for (int i = 0; i < finds.Length; i++) text.Append((i > 0 ? "  ·  " : "") + (_night.HouseNow.HasFound(finds[i]) ? LootTable.Get(finds[i]).Name : i == finds.Length - 1 ? "??? (rare)" : "???"));
             text.Append("\n");
         }
@@ -662,11 +668,14 @@ public sealed partial class CrewHouse : MonoBehaviour
         void Pin(Vector3 world, string label, Color color, float size)
         {
             var p = On(world);
+            // Words stay inside the map and off its outermost streets.
+            float half = label.Length * size * .2f, rim = label.Length > 2 ? .07f : .09f;
+            p.x = Mathf.Clamp(p.x, half + .035f - hx, hx - half - .035f); p.y = Mathf.Clamp(p.y, rim - hz, hz - rim);
             Text(_pins, new Vector3(p.x, p.y, -.01f), new Vector2(.6f, .16f), size, color, TextAlignmentOptions.Center).text = label;
         }
         for (int i = 0; i < city.Bars.Count; i++) if (!_night.Core || _night.BarFound(i)) Pin(city.Bars[i].transform.position, (i + 1).ToString(), i == _night.TrophyBar ? new Color(1f, .48f, .36f) : Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f), .17f);
         if (!_night.Core && _night.GooseHome is { } nest) Pin(_layout.World(nest.spot), "GOOSE", new Color(1f, .48f, .36f), .095f);
-        if (city.Home != null) Pin(city.Home.position, "HOME", UIKit.Good, .105f);
+        if (city.Home != null) Pin(city.Home.position, "HOME", UIKit.Good, .085f);
         if (city.SpawnPoints.Count > 0) Pin(city.SpawnPoints[0].position, _night.Core ? "FIRST BAR" : "TAXI", UIKit.Amber, .105f);
     }
 }
