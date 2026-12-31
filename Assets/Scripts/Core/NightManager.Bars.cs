@@ -23,6 +23,7 @@ public partial class NightManager
     public int Price(DrinkType drink, int venue, ulong client, Mixer additive = Mixer.Plain)
     {
         var info = Drinks.Get(drink);
+        if (Core && venue == MeetingVenue && info.Alcoholic) return 0;   // one each on the house, see PregamesAllowed
         int price = Price(info, additive);
         if (Core && _night.Value.Twist == Twist.DrunkTown && info.Alcoholic) price = Mathf.Max(1, price / 2);
         if (venue < 0) return price;

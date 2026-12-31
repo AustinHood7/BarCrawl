@@ -1005,6 +1005,15 @@ public class FourPlayerCheck : MonoBehaviour
             yield return new WaitForSecondsRealtime(.6f);
             night.UseHouse(HouseSpot.Door);
         }
+        while (night.CurrentPhase != NightPhase.FirstBar && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1.2f);
+        Expect(night.CurrentPhase == NightPhase.FirstBar && NetworkPlayer.All.TrueForAll(p => !night.OutsideFirstBar(p.transform.position)) &&
+            (NetworkPlayer.All[0].transform.position - NetworkPlayer.All[1].transform.position).magnitude > .7f, "both in the first bar, each on their own spot");
+        if (!host)   // whoever goes first starts it, guest or not; the other one can stay for a minute
+        {
+            var out_ = night.City.MeetingDoor;
+            me.Controller.Teleport(out_.position + out_.forward * .8f + Vector3.up * .05f, out_.rotation);
+        }
         while (night.CurrentPhase != NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
         yield return new WaitForSecondsRealtime(.8f);
         Expect(NetworkPlayer.All.TrueForAll(p => !night.House.Contains(p.transform.position)) && !night.HouseNow.Has((Trophy)1), "both in the city");

@@ -76,7 +76,7 @@ public partial class NightManager
     {
         if (!HasHouse) return;
         int here = NetworkManager.ConnectedClientsIds.Count;
-        if (_phase.Value is NightPhase.Briefing or NightPhase.House) _crew.Value = Mathf.Max(1, here);
+        if (_phase.Value is NightPhase.Briefing or NightPhase.House or NightPhase.FirstBar) _crew.Value = Mathf.Max(1, here);
         else if (_phase.Value == NightPhase.Run) _crew.Value = Mathf.Clamp(here, 1, Crew);
     }
 }

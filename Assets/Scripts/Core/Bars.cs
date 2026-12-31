@@ -34,6 +34,13 @@ public sealed class BarConcept
         BarKind.Tiki => "TIKI BAR", BarKind.Pub => "OLD PUB", BarKind.Lounge => "LOUNGE", BarKind.Club => "NIGHTCLUB",
         BarKind.Biker => "BIKER BAR", BarKind.Arcade => "ARCADE BAR", BarKind.Cantina => "CANTINA", _ => "THE LABORATORY",
     };
+    /// <summary>"a biker bar", as somebody would say it.</summary>
+    public string AKind => A(Kind);
+    public static string A(BarKind kind) => kind switch
+    {
+        BarKind.Tiki => "a tiki bar", BarKind.Pub => "an old pub", BarKind.Lounge => "a lounge", BarKind.Club => "a nightclub",
+        BarKind.Biker => "a biker bar", BarKind.Arcade => "an arcade bar", BarKind.Cantina => "a cantina", _ => "a laboratory",
+    };
     /// <summary>For the blade sign over the sidewalk (stacked letters).</summary>
     public string Blade => Kind switch
     {

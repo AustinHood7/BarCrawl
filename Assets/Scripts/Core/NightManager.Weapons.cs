@@ -31,7 +31,7 @@ public partial class NightManager
     NetworkList<Gear> _gear;
     readonly WeaponModel[] models = new WeaponModel[Slots];
     readonly Vector3[] lastPosition = new Vector3[Slots];
-    public bool CanUseGear => CurrentPhase == NightPhase.Run || CurrentPhase == NightPhase.Briefing;
+    public bool CanUseGear => CurrentPhase is NightPhase.Run or NightPhase.Briefing or NightPhase.FirstBar;
     public Gear Equipped(ulong id)
     {
         if (IsSpawned)
