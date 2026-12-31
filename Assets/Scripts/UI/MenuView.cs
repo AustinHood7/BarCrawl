@@ -24,10 +24,13 @@ public class MenuView : MonoBehaviour
     RectTransform _menu, _session, _sessionCodeRow;
     CanvasGroup _menuGroup, _sessionGroup, _formGroup;
     TextMeshProUGUI _status, _lanLabel, _code, _role;
-    UIKit.ButtonRefs _copy;
+    UIKit.ButtonRefs _copy, _leave;
     readonly Image[] _pips = new Image[ConnectionMenu.MaxPlayers];
     bool _menuOn, _sessionOn;
     float _menuT, _sessionT, _copiedAt = -10f;
+    CanvasGroup _fade;
+    TextMeshProUGUI _fadeText, _soloLabel;
+    bool _fadeOn;
 
     public static MenuView Create(Camera previewCamera = null)
     {
@@ -43,6 +46,11 @@ public class MenuView : MonoBehaviour
         var root = UIKit.Node("Root", transform).Fill();
         BuildMenu(root);
         BuildSession(root);
+        // From one house to another.
+        var black = UIKit.Img(root, "Fade", null, new Color(.02f, .015f, .03f, 1f), true);
+        black.rectTransform.Fill();
+        _fade = black.gameObject.AddComponent<CanvasGroup>();
+        _fadeText = L(black.transform, "Text", "", UIKit.Face.Display, 44f, UIKit.Muted, TextAlignmentOptions.Center, UIKit.Center, Vector2.zero, new Vector2(1500f, 60f));
         ShowMenu(false);
         ShowSession(false, null, "", 0);
         Snap();
@@ -119,6 +127,7 @@ public class MenuView : MonoBehaviour
         lab.root.At(UIKit.TopLeft, new Vector2(x + soloWidth + 14f, y), new Vector2(cw - soloWidth - 14f, 54f));
 #endif
         solo.root.At(UIKit.TopLeft, new Vector2(x, y), new Vector2(soloWidth, 54f));
+        _soloLabel = solo.label;
         y -= 66f;
 
         _status = L(card, "Status", "", UIKit.Face.Body, 22f, UIKit.Amber, TextAlignmentOptions.Center, UIKit.TopLeft, new Vector2(x, y), new Vector2(cw, 34f));
@@ -147,11 +156,15 @@ public class MenuView : MonoBehaviour
             _pips[i].rectTransform.At(UIKit.BottomLeft, new Vector2(22f + i * 24f, 25f), new Vector2(16f, 16f));
         }
         _role = L(_session, "Role", "", UIKit.Face.Display, 26f, UIKit.Muted, TextAlignmentOptions.Left, UIKit.BottomLeft, new Vector2(22f + _pips.Length * 24f + 8f, 18f), new Vector2(200f, 30f));
-        var leave = UIKit.MakeButton(_session, "Leave", "LEAVE", UIKit.ButtonStyle.Ghost, () => Leave?.Invoke(), 22f);
-        leave.root.At(UIKit.BottomRight, new Vector2(-18f, 16f), new Vector2(88f, 36f));
+        _leave = UIKit.MakeButton(_session, "Leave", "LEAVE", UIKit.ButtonStyle.Ghost, () => Leave?.Invoke(), 22f);
+        _leave.root.At(UIKit.BottomRight, new Vector2(-18f, 16f), new Vector2(88f, 36f));
     }
 
-    public void ShowMenu(bool on) => _menuOn = on;
+    /// <param name="calling">On the phone at home: the last button hangs up.</param>
+    public void ShowMenu(bool on, bool calling = false) { _menuOn = on; _soloLabel.text = calling ? "HANG UP" : "PLAY SOLO"; }
+
+    /// <summary>Black over everything while one session ends and the next begins.</summary>
+    public void Fade(bool on, string text = null) { _fadeOn = on; if (text != null) _fadeText.text = text; }
 
     public void SetBusy(bool busy) => _formGroup.interactable = !busy;
 
@@ -159,10 +172,11 @@ public class MenuView : MonoBehaviour
 
     public void SetLanPort(ushort port) => _lanLabel.text = $"LAN / DIRECT IP  ·  PORT {port}";
 
-    public void ShowSession(bool on, string code, string role, int players)
+    public void ShowSession(bool on, string code, string role, int players, bool canLeave = true)
     {
         _sessionOn = on;
         if (!on) return;
+        _leave.root.gameObject.SetActive(canLeave);   // alone at home there's nowhere to leave to
         bool hasCode = !string.IsNullOrEmpty(code);
         _sessionCodeRow.gameObject.SetActive(hasCode);
         _session.sizeDelta = new Vector2(420f, hasCode ? 124f : 70f);
@@ -177,6 +191,7 @@ public class MenuView : MonoBehaviour
     {
         _menuT = _menuOn ? 1f : 0f;
         _sessionT = _sessionOn ? 1f : 0f;
+        _fade.alpha = _fadeOn ? 1f : 0f;
         Apply();
         Canvas.ForceUpdateCanvases();
     }
@@ -186,11 +201,14 @@ public class MenuView : MonoBehaviour
         float dt = Time.unscaledDeltaTime;
         _menuT = Mathf.MoveTowards(UIKit.Damp(_menuT, _menuOn ? 1f : 0f, 12f, dt), _menuOn ? 1f : 0f, dt * 0.5f);
         _sessionT = Mathf.MoveTowards(UIKit.Damp(_sessionT, _sessionOn ? 1f : 0f, 12f, dt), _sessionOn ? 1f : 0f, dt * 0.5f);
+        _fade.alpha = Mathf.MoveTowards(_fade.alpha, _fadeOn ? 1f : 0f, Mathf.Min(dt, .05f) * 4f);
         Apply();
     }
 
     void Apply()
     {
+        _fade.blocksRaycasts = _fadeOn;
+        if (_fade.gameObject.activeSelf != (_fadeOn || _fade.alpha > .003f)) _fade.gameObject.SetActive(_fadeOn || _fade.alpha > .003f);
         _menuGroup.alpha = _menuT;
         _menuGroup.blocksRaycasts = _menuOn;
         _menuGroup.interactable = _menuOn;

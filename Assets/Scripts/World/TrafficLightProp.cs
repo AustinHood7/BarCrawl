@@ -14,7 +14,9 @@ public class TrafficLightProp : MonoBehaviour
     Renderer[] _renderers;
     int[][] _red, _amber, _green;
     Material _redOn, _redOff, _amberOn, _amberOff, _greenOn, _greenOff;
-    int _state = -1;     // 0 red, 1 amber, 2 green
+    int _state = -1;     // 0 red, 1 amber, 2 green, 3 no power
+    /// <summary>One of its lamps is lit (tests).</summary>
+    internal bool Lit => _state is >= 0 and < 3;
     float _next;
 
     public void Init(int signalAxis, Material redOn, Material redOff, Material amberOn, Material amberOff, Material greenOn, Material greenOff, bool initiallyGreen)
@@ -46,7 +48,7 @@ public class TrafficLightProp : MonoBehaviour
         if (_renderers == null || Time.time < _next) return;
         _next = Time.time + 0.2f;
         if (!TrafficSystem.TryGetLight(transform.position, out int greenAxis, out bool yellow)) return;
-        int s = greenAxis != axis ? 0 : yellow ? 1 : 2;
+        int s = CityPower.At(transform.position) < .05f ? 3 : greenAxis != axis ? 0 : yellow ? 1 : 2;
         if (s != _state) Show(s);
     }
 

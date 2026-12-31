@@ -33,7 +33,7 @@ static class AreaReview
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         SessionState.SetInt(Key, 1);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()

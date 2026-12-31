@@ -113,13 +113,14 @@ public static class CombatFX
         Burst(point, strength, heavy);
     }
 
-    static void Play(AudioClip clip, Vector3 pos, float volume, float pitch)
+    static void Play(AudioClip clip, Vector3 pos, float volume, float pitch, float near = 1.5f)
     {
         var a = _pool[_next];
         _next = (_next + 1) % _pool.Length;
         a.transform.position = pos;
         a.clip = clip;
         a.volume = volume;
+        a.minDistance = near;
         a.pitch = pitch * (0.92f + 0.16f * (float)_rng.NextDouble());
         a.Play();
     }
@@ -143,6 +144,188 @@ public static class CombatFX
             _beat.SetData(data, 0);
         }
         Play(_beat, ear, volume, 1f);
+    }
+
+    static AudioClip _scrape, _shutter, _thunk, _rustle;
+
+    static AudioClip Noise(string name, float seconds, int seed, System.Func<float, float, float, float> shape)
+    {
+        var rng = new System.Random(seed);
+        var data = new float[(int)(seconds * SampleRate)];
+        float low = 0f;
+        for (int i = 0; i < data.Length; i++)
+        {
+            float t = i / (float)SampleRate, n = (float)rng.NextDouble() * 2f - 1f;
+            low = Mathf.Lerp(low, n, .06f);
+            data[i] = shape(t, n, low);
+        }
+        Normalize(data, .9f);
+        var clip = AudioClip.Create(name, data.Length, 1, SampleRate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    /// <summary>Stone dragged over pavement.</summary>
+    public static void Scrape(Vector3 at)
+    {
+        if (!Ensure()) return;
+        if (!_scrape) _scrape = Noise("Scrape", .5f, 71, (t, n, low) =>
+            (low * 2.2f + n * .10f) * (.45f + .55f * Mathf.Abs(Mathf.Sin(t * 71f + 3f * Mathf.Sin(t * 17f)))) * Mathf.Clamp01(t * 30f) * Mathf.Clamp01((.5f - t) * 7f));
+        Play(_scrape, at, .9f, .8f);
+    }
+
+    /// <summary>A camera going off (or, higher, a clip snapping shut).</summary>
+    public static void Shutter(Vector3 at, float pitch = 1f)
+    {
+        if (!Ensure()) return;
+        if (!_shutter) _shutter = Noise("Shutter", .6f, 72, (t, n, low) =>
+            n * Mathf.Exp(-t * 190f) + (t > .055f ? .8f * n * Mathf.Exp(-(t - .055f) * 230f) : 0f) + .16f * Mathf.Sin(2f * Mathf.PI * (2600f + 5200f * t) * t) * Mathf.Exp(-t * 6f) * Mathf.Clamp01(t * 12f));
+        Play(_shutter, at, .8f, pitch);
+    }
+
+    /// <summary>A whole street's power going.</summary>
+    public static void Thunk(Vector3 at)
+    {
+        if (!Ensure()) return;
+        if (!_thunk) _thunk = Noise("Thunk", .7f, 73, (t, n, low) =>
+            Mathf.Sin(2f * Mathf.PI * 62f * t) * Mathf.Exp(-t * 11f) + .5f * n * Mathf.Exp(-t * 120f) + .22f * Mathf.Sin(2f * Mathf.PI * (240f - 210f * t) * t) * Mathf.Exp(-t * 5f));
+        Play(_thunk, at, .9f, 1f);
+    }
+
+    /// <summary>One firecracker. You hear a string of them two streets off.</summary>
+    public static void Cracker(Vector3 at, float pitch) => PlayNamed("Cracker", .28f, 101, at, 1f, pitch, (t, n, low) => n * Mathf.Exp(-t * 55f) * 1.3f + low * 2f * Mathf.Exp(-t * 22f) + Tone(150f - 260f * t, t) * .5f * Mathf.Exp(-t * 30f), 7f);
+
+    /// <summary>Hands in somebody else's rubbish.</summary>
+    public static void Rustle(Vector3 at)
+    {
+        if (!Ensure()) return;
+        if (!_rustle) _rustle = Noise("Rustle", .55f, 74, (t, n, low) =>
+            n * Mathf.Pow(Mathf.PerlinNoise(t * 34f, 3f), 3f) * Mathf.Clamp01(t * 25f) * Mathf.Clamp01((.55f - t) * 8f) + .5f * Mathf.Sin(2f * Mathf.PI * 1450f * t) * Mathf.Exp(-Mathf.Abs(t - .3f) * 60f));
+        Play(_rustle, at, .6f, 1f);
+    }
+
+    static readonly Dictionary<string, AudioClip> _named = new();
+    static void PlayNamed(string name, float seconds, int seed, Vector3 at, float volume, float pitch, System.Func<float, float, float, float> shape, float near = 1.5f)
+    {
+        if (!Ensure()) return;
+        if (!_named.TryGetValue(name, out var clip) || !clip) _named[name] = clip = Noise(name, seconds, seed, shape);
+        Play(clip, at, volume, pitch, near);
+    }
+    /// <summary>In a dead town, where you can't see it, you hear how far off it is and where: loud close up, still there across the street.</summary>
+    static float Carries => CityPower.Dark > .5f ? 3.5f : 1.5f;
+    static float Buzz(float hz, float t) { float p = Mathf.Repeat(hz * t, 1f); return 1f - 2f * p; }
+    static float Tone(float hz, float t) => Mathf.Sin(2f * Mathf.PI * hz * t);
+    static float Gate(float t, float from, float to, float edge = .015f) => Mathf.Clamp01((t - from) / edge) * Mathf.Clamp01((to - t) / edge);
+
+    /// <summary>Something tall and soft-footed, with claws.</summary>
+    public static void AlienStep(Vector3 at, float strength) => PlayNamed("AlienStep", .32f, 91, at, .3f + .5f * strength, .92f, (t, n, low) =>
+        Tone(54f - 60f * t, t) * Mathf.Exp(-t * 17f) * .9f + low * 1.6f * Mathf.Exp(-t * 30f)
+        + n * .3f * (Gate(t, .035f, .05f, .004f) + .7f * Gate(t, .075f, .087f, .004f) + .5f * Gate(t, .1f, .11f, .004f)), Carries);
+    /// <summary>The noise it makes while it looks at you: clicks that speed up.</summary>
+    public static void Chitter(Vector3 at, float pitch = 1f) => PlayNamed("Chitter", .9f, 92, at, .5f, pitch, (t, n, low) =>
+        (Tone(1250f + 500f * Mathf.Sin(t * 31f), t) * .5f + n * .5f) * Mathf.Exp(-Mathf.Repeat(t * (16f + 26f * t), 1f) * 9f) * Mathf.Clamp01(t * 20f) * Mathf.Clamp01((.9f - t) * 5f), Carries);
+    /// <summary>A skin coming off.</summary>
+    public static void Tear(Vector3 at) => PlayNamed("Tear", 1.1f, 93, at, .9f, 1f, (t, n, low) =>
+        (n * Mathf.Pow(Mathf.PerlinNoise(t * 46f, 9f), 2.2f) * 1.6f + low * 1.8f * Mathf.Abs(Mathf.Sin(t * 38f))) * Mathf.Clamp01(t * 14f) * Mathf.Clamp01((1.1f - t) * 3f)
+        + Tone(70f + 30f * t, t) * .35f * Mathf.Exp(-t * 3f));
+
+    /// <summary>A block losing its power, or getting it back: a breaker the size of a car.</summary>
+    public static void PowerDown(Vector3 at, bool back) => PlayNamed(back ? "PowerUp" : "PowerDown", 1.5f, back ? 96 : 95, at, 1f, 1f, (t, n, low) =>
+    {
+        float hz = back ? 38f + 62f * Mathf.Clamp01(t / .9f) : 100f * Mathf.Exp(-t * 1.9f) + 24f;
+        return Tone(46f, t) * Mathf.Exp(-t * 7f) * 1.3f + n * .55f * Mathf.Exp(-t * 85f) + low * 1.5f * Mathf.Exp(-t * 9f)
+            + (Buzz(hz, t) * .16f + Tone(hz * 2f, t) * .2f) * Mathf.Exp(-t * (back ? 1.1f : 2.2f)) * Mathf.Clamp01((1.5f - t) * 3f);
+    });
+    /// <summary>A lamp that shouldn't be on.</summary>
+    public static void LampSpark(Vector3 at)
+    {
+        PlayNamed("LampSpark", .5f, 97, at, .55f, 1f, (t, n, low) =>
+            n * (Mathf.Exp(-t * 60f) + .7f * Gate(t, .09f, .13f, .01f) + .4f * Gate(t, .2f, .22f, .006f)) + Buzz(100f, t) * .18f * Mathf.Exp(-t * 6f));
+        if (_sparks == null) return;
+        _sparks.transform.position = at;
+        _sparks.Emit(9);
+    }
+    /// <summary>It has got its nose to the ground: two short pulls and a long one.</summary>
+    public static void Sniff(Vector3 at, float pitch = 1f) => PlayNamed("Sniff", 1.15f, 98, at, .75f, pitch, (t, n, low) =>
+        (n * .7f - low * 1.2f) * (Gate(t, 0f, .16f, .05f) * .7f + Gate(t, .24f, .4f, .05f) * .8f + Gate(t, .52f, 1.1f, .16f)) * (.75f + .25f * Mathf.Sin(t * 190f)), Carries);
+    /// <summary>All the air you had, at once.</summary>
+    public static void Gasp(Vector3 at) => PlayNamed("Gasp", .7f, 99, at, .8f, 1f, (t, n, low) =>
+        (n * .5f - low * .6f) * Gate(t, 0f, .5f, .09f) * (1f + .8f * t) + Tone(420f + 260f * t, t) * .12f * Gate(t, .03f, .42f, .08f));
+    /// <summary>The one thing you can't hold in.</summary>
+    public static void Hiccup(Vector3 at) => PlayNamed("Hiccup", .3f, 100, at, .85f, 1f, (t, n, low) =>
+        (Tone(330f + 900f * t, t) * .7f + Tone(690f + 1500f * t, t) * .25f + n * .12f) * Gate(t, 0f, .13f, .012f) + Tone(120f, t) * .5f * Mathf.Exp(-t * 45f));
+
+    /// <summary>A goose, objecting.</summary>
+    public static void Honk(Vector3 at) => PlayNamed("Honk", .42f, 81, at, .8f, 1f, (t, n, low) =>
+    {
+        float hz = t < .16f ? 330f + 900f * t : 470f - 260f * (t - .16f);
+        return (Buzz(hz, t) * .5f + Tone(hz * 2.02f, t) * .8f + Tone(hz * 3.1f, t) * .5f + n * .12f) * (Gate(t, 0f, .15f) * .7f + Gate(t, .17f, .40f, .04f));
+    });
+    /// <summary>A dog, or somebody being one.</summary>
+    public static void Bark(Vector3 at) => PlayNamed("Bark", .5f, 82, at, .8f, 1f, (t, n, low) =>
+    {
+        float u = t < .24f ? t : t - .26f;
+        if (u < 0f) return 0f;
+        float hz = 210f + 190f * Mathf.Exp(-u * 16f);
+        return (Buzz(hz, u) * .7f + Tone(hz * 2f, u) * .5f + n * .5f * Mathf.Exp(-u * 24f)) * Mathf.Clamp01(u * 120f) * Mathf.Exp(-u * 15f);
+    });
+    /// <summary>Two fingers and a doorman's lungs.</summary>
+    public static void Whistle(Vector3 at) => PlayNamed("Whistle", .95f, 83, at, .75f, 1f, (t, n, low) =>
+        (Mathf.Sin(2f * Mathf.PI * 2350f * t + 5f * Mathf.Sin(2f * Mathf.PI * 34f * t)) + n * .16f) * (Gate(t, 0f, .24f) + Gate(t, .32f, .92f, .05f)));
+    public static void CarHorn(Vector3 at) => PlayNamed("CarHorn", 1.5f, 84, at, 1f, 1f, (t, n, low) =>
+        (Buzz(392f, t) + Buzz(494f, t) + .5f * Tone(784f, t)) * (Gate(t, 0f, .18f) + Gate(t, .26f, 1.45f, .05f)));
+    public static void AirHorn(Vector3 at) => PlayNamed("AirHorn", 1.35f, 85, at, 1f, 1f, (t, n, low) =>
+    {
+        float env = Gate(t, 0f, .12f) + Gate(t, .16f, .28f) + Gate(t, .32f, 1.3f, .08f), hz = 466f * (1f - .06f * Mathf.InverseLerp(1f, 1.3f, t));
+        float s = Buzz(hz, t) + .8f * Buzz(hz * 1.26f, t) + .6f * Buzz(hz * 1.5f, t) + n * .2f;
+        return Mathf.Clamp(s * 1.4f, -1.6f, 1.6f) * env;
+    });
+    public static void Spray(Vector3 at) => PlayNamed("Spray", 1.25f, 86, at, .8f, 1f, (t, n, low) => (n - low * 1.5f) * Mathf.Clamp01(t * 25f) * Mathf.Clamp01((1.25f - t) * 3f) * (.85f + .15f * Mathf.Sin(t * 90f)));
+    public static void Slap(Vector3 at) => PlayNamed("Slap", .22f, 87, at, 1f, 1f, (t, n, low) => n * Mathf.Exp(-t * 60f) + Tone(170f - 260f * t, t) * Mathf.Exp(-t * 26f));
+
+    /// <summary>Better out than in. Deeper the drunker you are.</summary>
+    public static void Burp(Vector3 at, float drunk) => PlayNamed("Burp", .95f, 94, at, .9f, 1.12f - .3f * drunk, (t, n, low) =>
+    {
+        float hz = 118f - 46f * t + 9f * Mathf.Sin(t * 41f), flap = .55f + .45f * Mathf.Sin(2f * Mathf.PI * (24f - 8f * t) * t);
+        return (Buzz(hz, t) * .55f + Tone(hz * 2.1f, t) * .35f + Tone(hz * 4.3f, t) * .2f + low * .9f + n * .08f) * flap * Mathf.Clamp01(t * 22f) * Mathf.Clamp01((.95f - t) * 4f);
+    });
+
+    static AudioClip _tune;
+    /// <summary>The only song the stolen jukebox knows: eight bars of a pub piano, round and round.</summary>
+    public static AudioClip Tune()
+    {
+        if (_tune) return _tune;
+        const float Beat = .24f;
+        const int Steps = 64;
+        // Semitones from middle C. Four chords, two bars each, and a tune that never quite ends. 99 = rest.
+        int[] root = { 0, 0, 9, 9, 5, 5, 7, 7 }, third = { 4, 4, 3, 3, 4, 4, 4, 4 };
+        int[] tune = { 7, 99, 7, 9, 7, 99, 4, 99, 12, 99, 12, 14, 12, 9, 7, 99, 9, 99, 9, 12, 9, 99, 4, 99, 16, 14, 12, 99, 9, 99, 12, 99,
+                       17, 99, 17, 16, 14, 99, 12, 99, 9, 12, 14, 99, 12, 9, 5, 99, 11, 99, 14, 99, 19, 99, 17, 14, 11, 12, 14, 11, 7, 99, 7, 99 };
+        var data = new float[(int)(Steps * Beat * SampleRate)];
+        void Note(int semi, float from, float length, float loud, float bright)
+        {
+            float hz = 261.63f * Mathf.Pow(2f, semi / 12f);
+            int a = (int)(from * SampleRate), n = (int)(length * SampleRate);
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate, env = Mathf.Clamp01(t * 300f) * Mathf.Exp(-t * 5.5f) * Mathf.Clamp01((length - t) * 60f);
+                // Two strings slightly apart: a piano nobody has tuned since the war.
+                float s = Tone(hz, t) + Tone(hz * 1.006f, t) * .8f + bright * (Tone(hz * 2f, t) * .5f + Tone(hz * 3.01f, t) * .25f);
+                data[(a + i) % data.Length] += s * env * loud;
+            }
+        }
+        for (int i = 0; i < Steps; i++)
+        {
+            int bar = i / 8, r = root[bar];
+            float at = i * Beat, swing = i % 2 == 1 ? .05f : 0f;
+            if (i % 4 == 0) Note(r - 24 + (i % 8 == 4 ? 7 : 0), at, .5f, .55f, .3f);
+            if (i % 4 == 2) { Note(r - 12 + third[bar], at, .22f, .22f, .6f); Note(r - 12 + 7, at, .22f, .22f, .6f); Note(r, at, .22f, .18f, .6f); }
+            if (tune[i] != 99) Note(tune[i], at + swing, .55f, .42f, 1f);
+        }
+        Normalize(data, .85f);
+        _tune = AudioClip.Create("Jukebox", data.Length, 1, SampleRate, false);
+        _tune.SetData(data, 0);
+        return _tune;
     }
 
     public enum Voice { Hey, Roar, Scream, Laugh, Grunt }
@@ -283,8 +466,6 @@ public static class CombatFX
 
     static ParticleSystem BuildSparks(Transform parent)
     {
-        var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
-        if (shader == null) return null;
         var go = new GameObject("Sparks");
         go.transform.SetParent(parent, false);
         var ps = go.AddComponent<ParticleSystem>();
@@ -307,16 +488,7 @@ public static class CombatFX
                   new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
         col.color = g;
 
-        var mat = new Material(shader) { name = "CombatSparks" };
-        mat.SetFloat("_Surface", 1f);
-        mat.SetFloat("_Blend", 2f);   // additive
-        mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
-        mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
-        mat.SetFloat("_ZWrite", 0f);
-        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        mat.renderQueue = 3000;
-        mat.SetTexture("_BaseMap", SoftDot());
-        mat.SetColor("_BaseColor", Color.white);
+        var mat = FlatLook.Particles("CombatSparks", SoftDot(), true);
         var r = go.GetComponent<ParticleSystemRenderer>();
         r.sharedMaterial = mat;
         r.renderMode = ParticleSystemRenderMode.Billboard;
@@ -326,7 +498,7 @@ public static class CombatFX
         return ps;
     }
 
-    static Texture2D SoftDot()
+    internal static Texture2D SoftDot()
     {
         const int n = 64;
         var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, name = "CombatDot" };

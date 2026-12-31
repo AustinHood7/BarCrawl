@@ -39,6 +39,19 @@ public class PropSpawner : MonoBehaviour
         Spawn(layout);
     }
 
+    /// <summary>Host: something to hit people with, for somebody who shows up with it. Gone with the city, like everything else.</summary>
+    internal GrabbableProp SpawnWeapon(PropKind kind, Vector3 at)
+    {
+        var prefab = Prefab();
+        if (prefab == null) return null;
+        var prop = Instantiate(prefab, at, Quaternion.identity).GetComponent<GrabbableProp>();
+        prop.Setup(kind);
+        var no = prop.GetComponent<NetworkObject>();
+        no.Spawn(true);
+        _spawned.Add(no);
+        return prop;
+    }
+
     void Clear()
     {
         foreach (var no in _spawned) if (no != null && no.IsSpawned) no.Despawn(true);
@@ -53,6 +66,56 @@ public class PropSpawner : MonoBehaviour
             if (p.Prefab != null && p.Prefab.GetComponent<GrabbableProp>() != null) return _prefab = p.Prefab;
         Debug.LogWarning("PropSpawner: no GrabbableProp network prefab registered (BarCrawl → Combat → Build Grabbable Prefab).");
         return null;
+    }
+
+    // Core Mode: the trophy the crew doesn't have yet. The moose on the wall of tonight's pub, the jukebox on the floor of its
+    // bar, the goose loose at the place it has made its own.
+    void SpawnTrophy(GameObject prefab, CityLayout L)
+    {
+        var night = NightManager.Instance;
+        if (night == null || !night.TrophyOut) return;
+        Physics.SyncTransforms();
+        bool Free(Vector3 at, Quaternion turn, Vector3 half)
+        {
+            foreach (var c in Physics.OverlapBox(at + Vector3.up * (half.y + .06f), half, turn, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) return c == null;
+            return true;
+        }
+        Vector3 spot; Quaternion way;
+        var kind = night.TonightsTrophy;
+        if (night.GooseHome is { } home)
+        {
+            var rnd = new System.Random(L.seed ^ 0x6005E);
+            spot = L.World(home.spot + Vector3.up * L.sidewalkHeight); way = Quaternion.identity;
+            for (int i = 0; i < 40; i++)
+            {
+                float turn = (float)rnd.NextDouble() * Mathf.PI * 2f, far = 2.4f + 3.5f * (float)rnd.NextDouble();
+                Vector3 at = L.World(home.spot + new Vector3(Mathf.Cos(turn) * far, L.sidewalkHeight, Mathf.Sin(turn) * far));
+                if (!Physics.Raycast(at + Vector3.up * 1.4f, Vector3.down, out var ground, 2.4f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || Mathf.Abs(ground.point.y - at.y) > .3f || !Free(ground.point, Quaternion.identity, new Vector3(.45f, .4f, .45f))) continue;
+                spot = ground.point; way = Quaternion.Euler(0f, turn * Mathf.Rad2Deg, 0f);
+                break;
+            }
+            spot += Vector3.up * .05f;
+        }
+        else
+        {
+            if (night.TrophyBar < 0) return;
+            var bar = night.City.Bars[night.TrophyBar];
+            Transform at = bar.TrophyWall;
+            if (kind == Trophy.Jukebox)
+            {
+                if (bar.TrophyFloor.Count == 0) return;
+                at = bar.TrophyFloor.Find(t => Free(t.position, t.rotation, new Vector3(.32f, .4f, .22f)));
+                if (at == null) { at = bar.TrophyFloor[0]; Debug.LogWarning($"PropSpawner: no clear floor for the jukebox in bar {bar.Index}, seed {L.seed}"); }
+            }
+            spot = at.position; way = at.rotation;
+        }
+        var go = Instantiate(prefab, spot, way);
+        var prop = go.GetComponent<GrabbableProp>();
+        prop.Setup(kind switch { Trophy.Moose => PropKind.MooseHead, Trophy.Jukebox => PropKind.Jukebox, _ => PropKind.Goose });
+        var no = go.GetComponent<NetworkObject>();
+        no.Spawn(true);
+        if (kind != Trophy.Goose) prop.HangUp();
+        _spawned.Add(no);
     }
 
     void Spawn(CityLayout L)
@@ -137,6 +200,7 @@ public class PropSpawner : MonoBehaviour
             Vector3 p = f.front + f.normal * R(L.sidewalkWidth * 0.55f, L.sidewalkWidth - 0.5f) + along * R(-f.width * 0.4f, f.width * 0.4f) + Vector3.up * walk;
             if (Place(p, Pick(PropKind.TrafficCone, PropKind.Plank, PropKind.Bottle, PropKind.Crate, PropKind.CafeChair, PropKind.Pipe), R(0f, 360f))) i++;
         }
+        SpawnTrophy(prefab, L);
         Debug.Log($"PropSpawner: {_spawned.Count} grabbable props");
     }
 }

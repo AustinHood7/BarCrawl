@@ -125,8 +125,10 @@ public class WeatherSystem : MonoBehaviour
         double clock = Clock;
         long slot = (long)(clock / Slot);
         float into = (float)(clock - slot * (double)Slot);
-        Now = Force ?? At(gen.Seed, slot);
-        var m = Force.HasValue ? Of(Force.Value) : Mix.Lerp(Of(At(gen.Seed, slot > 0 ? slot - 1 : 0)), Of(Now), Mathf.SmoothStep(0f, 1f, into / Fade));
+        // A night with a storm on the card has nothing but.
+        Sky? held = Force ?? (Twists.Now == Twist.Storm ? Sky.Storm : null);
+        Now = held ?? At(gen.Seed, slot);
+        var m = held.HasValue ? Of(held.Value) : Mix.Lerp(Of(At(gen.Seed, slot > 0 ? slot - 1 : 0)), Of(Now), Mathf.SmoothStep(0f, 1f, into / Fade));
 
         // Ground takes a while to soak, longer to dry. Whoever arrives late starts from what it should be by now.
         float wantWet = Mathf.Clamp01(m.rain * 1.6f), wantSnow = Mathf.Clamp01(m.snow * 1.15f), dt = Time.deltaTime;
@@ -172,7 +174,7 @@ public class WeatherSystem : MonoBehaviour
     {
         const double Window = 11.0;
         int n = (int)(clock / Window);
-        if (Hash(seed ^ n, 71) > .62f) return 0f;
+        if (Hash(seed ^ n, 71) > .62f || CityPower.Dark > .5f && n % 2 == 0) return 0f;   // in a blackout it's the only light there is: about two a minute
         float at = 1f + 6f * Hash(seed ^ n, 72), since = (float)(clock - n * Window) - at, far = Hash(seed ^ n, 73);
         if (since > .5f + 2.2f * far && since < 4f && _lastClap != n)
         {

@@ -37,7 +37,7 @@ static class StreetFlowTest
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) { Debug.LogWarning("StreetFlow: stop Play mode first."); return; }
         SessionState.SetBool(Key, true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()

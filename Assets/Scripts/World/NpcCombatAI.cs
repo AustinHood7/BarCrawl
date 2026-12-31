@@ -80,6 +80,9 @@ public sealed class NpcCombatProfile
         pursuitSeconds = 12f, pursuitRange = 14f, chaseSpeed = 4.3f,
         rushForce = 8.4f, rushRest = 9f, panic = .55f, heavy = .08f, heavyForce = 9.2f, rage = 0f, dodgeHeavySwings = false
     };
+    public bool blocks;    // takes every punch from the front on his arms until something opens him up
+    public bool mugs;      // runs you down for your money and is off with it
+    public bool carries;   // stands there with something in his hand already
     public float retreatSeconds = 12f;
     public bool dodgeHeavySwings = true;
     // They have to see the swing first. A tight hook beats this, a wide or missed one does not.

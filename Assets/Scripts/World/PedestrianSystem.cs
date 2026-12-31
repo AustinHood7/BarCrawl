@@ -59,7 +59,18 @@ public class PedestrianSystem : MonoBehaviour
     NightManager _night;
     CityLayout _pendingLayout, _layout;
     Transform _root;
-    GameObject _denim, _bomber;
+    GameObject[] _cast;
+
+    static readonly string[] CastNames = { "NPC/Jock", "NPC/Curls", "NPC/Varsity" };
+    /// <summary>The bodies strangers are picked from. The older pair stands in if the new cast was never built.</summary>
+    public static GameObject[] Cast()
+    {
+        var cast = new GameObject[CastNames.Length];
+        for (int i = 0; i < cast.Length; i++) if (!(cast[i] = Resources.Load<GameObject>(CastNames[i]))) cast = null;
+        if (cast != null) return cast;
+        var denim = Resources.Load<GameObject>("NPC/Denim"); var bomber = Resources.Load<GameObject>("NPC/Bomber");
+        return denim && bomber ? new[] { denim, bomber } : null;
+    }
     readonly List<Walker> _walkers = new();
     readonly List<Idler> _idlers = new();
     readonly List<Vector3> _groupCenters = new();
@@ -80,17 +91,49 @@ public class PedestrianSystem : MonoBehaviour
     public PedestrianBody Find(int id) => _bodies.TryGetValue(id, out var b) ? b : null;
     /// <summary>Every pedestrian body (tests, debugging).</summary>
     internal CityLayout Layout => _pendingLayout == null ? _layout : null;
-    internal void AddEncounterPerson(int id,int group,Vector3 world,Vector3 forward,bool rival,bool enforcer=false)
+    internal void AddEncounterPerson(int id,int group,Vector3 world,Vector3 forward,bool rival,bool enforcer=false,bool solid=false,NpcCombatProfile profile=null)
     {
         // Already a world position: the stands are placed on the real street.
         int seed = _seed ^ (id*7919);
         var (t,anim,body) = Spawn(id,rival ? "Rival" : "Street vendor",seed,_root,
-            _root.InverseTransformPoint(world),forward,.15f,rival,rival:rival,enforcer:enforcer);
+            _root.InverseTransformPoint(world),forward,.15f,rival||solid,rival:rival,enforcer:enforcer,profile:profile);
         _idlers.Add(new Idler { life=Life(anim), t=t,anim=anim,head=Head(anim),group=group,phase=Hash01(seed,2)*10f,body=body });
         _streetPeople.Add(t);
     }
 
+    /// <summary>Somebody from the crowd who isn't in it: no body to bump into, no id, no thoughts. The caller's to throw away.</summary>
+    internal Animator Loner(int seed, Vector3 world, Vector3 forward, Transform parent)
+    {
+        var (t, anim, _) = Spawn(-1, "Loner", seed, parent, parent.InverseTransformPoint(world), forward, 0f, false);
+        if (t != null && anim == null) { Destroy(t.gameObject); return null; }
+        return anim;
+    }
+
     public bool HasBuilt(CityLayout layout) => _layout == layout;
+
+    /// <summary>
+    /// Somebody leaves the crowd for good: no route, no reactions, nobody finds them by id again. The object stays and
+    /// belongs to whoever took it (a skin suit coming apart, NightManager.Skins.cs). Null if there is nobody with that id.
+    /// </summary>
+    internal Transform Take(int id)
+    {
+        if (!_bodies.TryGetValue(id, out var body) || body == null) return null;
+        var t = body.transform;
+        _bodies.Remove(id);
+        _walkers.RemoveAll(w => w.t == t);
+        _idlers.RemoveAll(i => i.t == t);
+        _streetPeople.Remove(t);
+        for (int i = _vis.Count - 1; i >= 0; i--)
+        {
+            if (_vis[i].Item1 != t) continue;
+            SetDrawn(_vis[i].Item2, true);
+            _vis.RemoveAt(i);
+        }
+        _hidden.Remove(t);
+        body.enabled = false;
+        foreach (var c in t.GetComponents<Collider>()) c.enabled = false;
+        return t;
+    }
     public IEnumerable<PedestrianBody> Bodies => _bodies.Values;
 
     void Awake()
@@ -127,9 +170,10 @@ public class PedestrianSystem : MonoBehaviour
     }
 
     /// <summary>One person, dressed from <paramref name="seed"/>. Root-local position, facing <paramref name="facing"/>.</summary>
-    (Transform t, Animator anim, PedestrianBody body) Spawn(int id, string name, int seed, Transform parent, Vector3 pos, Vector3 facing, float drunk, bool solid, GameObject nativeOutfit = null, bool rival = false, bool enforcer = false, bool indoors = false)
+    (Transform t, Animator anim, PedestrianBody body) Spawn(int id, string name, int seed, Transform parent, Vector3 pos, Vector3 facing, float drunk, bool solid, GameObject nativeOutfit = null, bool rival = false, bool enforcer = false, bool indoors = false, NpcCombatProfile profile = null)
     {
-        var tpl = Hash01(seed, 23) < 0.5f ? _denim : _bomber;
+        if (!rival && !indoors && Twists.Now == Twist.DrunkTown) drunk = Mathf.Max(drunk, .55f + .4f * Hash01(seed, 57));
+        var tpl = _cast[Mathf.Min(_cast.Length - 1, (int)(Hash01(seed, 23) * _cast.Length))];
         if (Hash01(seed, 91) < .2f)
         {
             var regular = Resources.Load<GameObject>("NPC/Regular");
@@ -142,7 +186,7 @@ public class PedestrianSystem : MonoBehaviour
         var anim = go.GetComponentInChildren<Animator>();
         if (anim != null)
         {
-            if (!nativeOutfit) PaintedOutfit.DressCrowd(anim, seed);
+            if (!nativeOutfit || anim.GetComponent<FixedOutfit>()) PaintedOutfit.DressCrowd(anim, seed);
             anim.SetFloat(DrunkId, drunk);
             anim.SetFloat(SpeedId, 0f);
             anim.speed = 0.9f + 0.2f * Hash01(seed, 3);
@@ -163,7 +207,7 @@ public class PedestrianSystem : MonoBehaviour
             body = go.AddComponent<PedestrianBody>();
             var personality = rival ? PedPersonality.Grumpy : PickPersonality(seed, drunk);
             body.Init(id, drunk, personality, anim,
-                rival ? NpcCombatProfile.Rival(enforcer) : personality == PedPersonality.Grumpy ? angryPedestrian : null);
+                rival ? profile ?? NpcCombatProfile.Rival(enforcer) : personality == PedPersonality.Grumpy ? angryPedestrian : null);
             _bodies[id] = body;
         }
         if (anim != null && anim.isHuman) anim.gameObject.AddComponent<CrowdLife>().Init(seed, drunk, body);
@@ -191,9 +235,8 @@ public class PedestrianSystem : MonoBehaviour
         _sidewalk = L.sidewalkWidth;
         _curbY = L.sidewalkHeight;
         if (L.theme != null) _mix = L.theme.pedestrianMix;
-        _denim = Resources.Load<GameObject>("NPC/Denim");
-        _bomber = Resources.Load<GameObject>("NPC/Bomber");
-        if (!_denim || !_bomber)
+        _cast = Cast();
+        if (_cast == null)
         {
             Debug.LogError("Missing crowd models. Run BarCrawl/Build NPC Prefabs.");
             return;
@@ -280,8 +323,8 @@ public class PedestrianSystem : MonoBehaviour
                 GameObject native = null;
                 if (city.MeetingBarName == "THE DIVE" && (group == 201 || id % 2 == 0 || group == 100))
                 {
-                    int model = (int)(((uint)id + (uint)L.seed) % 3);
-                    native = Resources.Load<GameObject>(model == 0 ? "NPC/Regular" : model == 1 ? "NPC/Denim" : "NPC/Bomber");
+                    int model = (int)(((uint)id + (uint)L.seed) % (uint)(_cast.Length + 1));
+                    native = model == 0 ? Resources.Load<GameObject>("NPC/Regular") : _cast[model - 1];
                 }
                 var (t, anim, body) = Spawn(10000 + id, $"Patron_{id}", s, spot.parent, spot.localPosition, spot.localRotation * Vector3.forward, drunk, true, native);
                 id++;
@@ -546,6 +589,8 @@ public class PedestrianSystem : MonoBehaviour
         if (Time.unscaledTime >= _nextCull) { _nextCull = Time.unscaledTime + 0.25f; CullFar(); }
         var players = NetworkPlayer.All;
         Gawk(players);
+        if (BlackoutLook.Stare is Vector3 stare)
+            foreach (var b in _bodies.Values) if (b != null && !b.Busy && b.IK != null) b.IK.Look(b.transform.position + Vector3.up * 1.6f + Clamp(b.transform, stare), 1f);
         _inTheWay.Clear();
         foreach (var p in players) if (p != null) _inTheWay.Add((_root.InverseTransformPoint(p.transform.position), playerRoom, null, true));
         foreach (var w in _walkers) if (w.t != null && w.started) _inTheWay.Add((w.t.localPosition, personRoom, w, false));
@@ -581,8 +626,10 @@ public class PedestrianSystem : MonoBehaviour
             Stand(w, s, w.lane, out var at, out var fwd, out var outward);
             fwd *= heading;
             bool open = PickLane(w, s, heading, planned, at, fwd, outward, out float want);
+            bool hush = BlackoutLook.Stare.HasValue;   // the lights are doing something: nobody takes another step
+            if (hush) open = false;
             w.slow = Mathf.MoveTowards(w.slow, open ? Mathf.Abs(want - w.lane) > 0.5f ? 0.6f : 1f : 0f, (open ? 2f : 5f) * dt);
-            w.held = open ? 0f : w.held + dt;
+            w.held = open || hush ? 0f : w.held + dt;
             w.squeeze -= dt;
             if (w.held > patience) { w.squeeze = 2.5f; w.held = 0f; }
 
@@ -609,6 +656,13 @@ public class PedestrianSystem : MonoBehaviour
             if (w.anim != null) w.anim.SetFloat(SpeedId, w.pace < 0.08f ? 0f : w.pace);
             w.started = true;
         }
+    }
+
+    // As far round as a neck goes.
+    static Vector3 Clamp(Transform who, Vector3 at)
+    {
+        Vector3 way = at - who.position - Vector3.up * 1.6f;
+        return Vector3.RotateTowards(who.forward, way.normalized, 80f * Mathf.Deg2Rad, 0f) * 6f;
     }
 
     /// <summary>Heads turn toward a player who's staggering or on the ground nearby (local, cosmetic).</summary>

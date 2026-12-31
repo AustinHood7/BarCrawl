@@ -43,12 +43,20 @@ static class BrawlTest
     static void RunStakes() { SessionState.SetBool(Key + ".Stakes", true); Enter(false); }
     static bool Stakes => SessionState.GetBool(Key + ".Stakes", false);
 
+    [MenuItem("BarCrawl/Test/Brawl Haul")]   // only the last part of Stakes, eight times over
+    static void RunHaul() { SessionState.SetBool(Key + ".Haul", true); RunStakes(); }
+    static bool Haul => SessionState.GetBool(Key + ".Haul", false);
+
+    [MenuItem("BarCrawl/Test/Brawl Floor")]   // the second half of Stakes: boot, roll, snapping, robbery (the editor's memory grows all through a run)
+    static void RunFloor() { SessionState.SetBool(Key + ".Floor", true); RunStakes(); }
+    static bool Floor => SessionState.GetBool(Key + ".Floor", false);
+
     static void Enter(bool robbery)
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         SessionState.SetBool(Key + ".Robbery", robbery);
         SessionState.SetBool(Key, true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()
@@ -85,6 +93,8 @@ static class BrawlTest
         Log("Finished: " + why);
         SessionState.SetBool(Key, false);
         SessionState.SetBool(Key + ".Stakes", false);
+        SessionState.SetBool(Key + ".Haul", false);
+        SessionState.SetBool(Key + ".Floor", false);
         PedestrianNet.Calm = false;
         Debug.Log("Brawl " + why);
         if (EditorApplication.isPlaying) EditorApplication.delayCall += EditorApplication.ExitPlaymode;
@@ -97,7 +107,7 @@ static class BrawlTest
         yield return 2f;
         if (NetworkManager.Singleton.IsListening) throw new InvalidOperationException("Another test is already using this Play session");
         var nm = NetworkManager.Singleton;
-        nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
+        nm.GetComponent<UnityTransport>().SetConnectionData("127.0.0.1", 7793, "127.0.0.1");   // not the usual port: other editors may be hosting
         nm.StartHost();
         while (!NetworkPlayer.Local || !PedestrianSystem.Instance || !PedestrianSystem.Instance.Bodies.Any() || !CityNavMesh.Ready) yield return null;
         yield return 3f;
@@ -116,6 +126,8 @@ static class BrawlTest
             foreach (var b in PedestrianSystem.Instance.Bodies.OrderBy(b => b.Id))
             {
                 if (!b || b.Busy || b.Id >= 20000 || _used.Contains(b) || b.GetComponent<DivePatron>() || !where(b)) continue;
+                // A crew on the corner joins in, as it should. These are one-on-one.
+                if (PedestrianSystem.Instance.Bodies.Any(o => o && o.Id >= 20000 && (o.transform.position - b.transform.position).sqrMagnitude < 20f * 20f)) continue;
                 for (int a = 0; a < 360; a += 15)
                 {
                     Vector3 dir = Quaternion.Euler(0f, a, 0f) * Vector3.forward, at = b.transform.position + dir * distance;
@@ -303,6 +315,7 @@ static class BrawlTest
         }
         PedestrianBody brute = null;
         int hurt = 0;
+        if (Haul) goto haul;
         fists.Took += (result, damage, push) => { hurt++; Log($"      {Time.time:0.00} took {damage:0} ({result}) fallen={me.Controller.IsFallen}, from {string.Join(", ", PedestrianSystem.Instance.Bodies.Where(b => b && b.Fighting && (b.transform.position - me.transform.position).sqrMagnitude < 9f).Select(b => $"#{b.Id} {b.Current}{(b == brute ? "*" : "")}"))}"); };
         IEnumerable Punches(PedestrianBody b, int most, Func<bool> enough)
         {
@@ -314,6 +327,8 @@ static class BrawlTest
             }
         }
         float Loading(PedestrianBody b) => b.LoadingHeavy ? b.Telegraph : 1f;
+
+        if (Floor) goto floor;
 
         // 8. A haymaker goes through a block.
         PedestrianNet.Calm = true;
@@ -398,6 +413,7 @@ static class BrawlTest
         Expect(owed > 11f && back is > 2f and < 8f && hurt == 0 && me.Health <= low + owed + 0.1f, $"grit: owed {owed:0.0}, one punch gave {back:0.0}, ended on {me.Health:0} (never more than was owed), hit again {hurt}x");
         foreach (var x in Settle()) yield return x;
 
+    floor:
         // 13. Stay on the floor and they put the boot in.
         PedestrianNet.Calm = false;
         brute = Pick(b => b.Combat != null, 1.7f, out spot);
@@ -413,6 +429,21 @@ static class BrawlTest
         while (brute.Stomping && me.Health > 99f) yield return null;
         yield return 0.15f;
         Expect(me.Health is < 95f and > 85f, $"boot: foot up {raisedAt:0.0} s after the fall, HP {me.Health:0}");
+        foreach (var x in Settle()) yield return x;
+
+        // 13b. Wasted, you lie there far longer. Still two at most.
+        brute = Pick(b => b.Combat != null, 1.7f, out spot);
+        Stand(spot, brute.transform.position);
+        foreach (var x in Face(brute)) yield return x;
+        drunk.SetSobriety(0f);
+        from = _played.Count;
+        drunk.KnockOut(Vector3.ProjectOnPlane(me.transform.position - brute.transform.position, Vector3.up).normalized * 0.1f);
+        t0 = Time.time;
+        while (me.Controller.IsFallen && !me.Controller.IsGettingUp && Time.time - t0 < 9f) yield return null;
+        float lain = Time.time - t0;
+        int boots = _played.Skip(from).Count(e => e.r == PedReaction.Stomp);
+        Expect(boots is 1 or 2, $"wasted: down {lain:0.0} s, {boots} boots, HP {me.Health:0}");
+        drunk.SetSobriety(1f);
         foreach (var x in Settle()) yield return x;
 
         // 14. Or roll.
@@ -462,10 +493,11 @@ static class BrawlTest
         brute.Combat.Profile.rage = usual;
         foreach (var x in Settle()) yield return x;
 
+    haul:
         // 16. Tonight's earnings are on you, so they're on the line.
         var ledger = (NetworkList<NightManager.DrinkRecord>)typeof(NightManager).GetField("_drinks", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).GetValue(night);
         for (int i = 0; i < 3; i++) ledger.Add(new NightManager.DrinkRecord { Client = me.OwnerClientId, Bar = 900 + i, Reward = 50 + 25 * i });
-        for (int round = 0; round < 2; round++)
+        for (int round = 0; round < (Haul ? 8 : 2); round++)
         {
             foreach (var b in PedestrianSystem.Instance.Bodies) if (b && b.Fighting) b.ResetNow();
             thief = Pick(b => b.Combat != null, 2f, out spot);
@@ -475,10 +507,21 @@ static class BrawlTest
             me.TakeDamage(60f); me.TakeDamage(60f);
             t0 = Time.time;
             PedestrianBody Robber() => PedestrianSystem.Instance.Bodies.FirstOrDefault(b => b && b.Loot > 0);
-            while (Robber() == null && Time.time - t0 < 6f) yield return null;
+            string trace = "";
+            for (float next = 0f; Robber() == null && Time.time - t0 < 6f;)
+            {
+                if (Time.time - t0 >= next)
+                {
+                    next += 0.5f;
+                    var by = PedestrianSystem.Instance.Bodies.FirstOrDefault(b => b && b.Frisking) ?? thief;
+                    trace += $" {(by == thief ? "" : $"#{by.Id} ")}{by.Current} {Vector3.ProjectOnPlane(by.transform.position - me.transform.position, Vector3.up).magnitude:0.0} m{(me.KnockedOut ? "" : " (up)")},";
+                }
+                yield return null;
+            }
+            if (Robber() == null) Log($"      nobody robbed you: #{thief.Id}{trace}");
             thief = Robber() ?? thief;   // whoever was closest
             int loot = thief.Loot, carried = night.Earnings(me.OwnerClientId);
-            if (round == 0)
+            if (round == 0 || Haul)
             {
                 HudShot("haul_hud");
                 yield return 1.5f;

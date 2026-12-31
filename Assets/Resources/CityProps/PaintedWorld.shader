@@ -22,17 +22,19 @@ Shader "BarCrawl/PaintedWorld"
         [NoScaleOffset] _GlossMap("Road: smoothness in alpha", 2D) = "white" {}
         _Road("Road surface", Float) = 0
         _Local("Paint sticks to the object (moving things)", Float) = 0
+        _Battery("Glows without the town's electricity", Float) = 0
     }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" }
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "Power.hlsl"
         CBUFFER_START(UnityPerMaterial)
             float4 _BaseMap_ST;
             half4 _BaseColor, _EmissionColor, _WearColor;
             half _BumpScale, _Smoothness, _Metallic, _Patch, _Wear, _Grime, _MapGain;
-            float _PatchScale, _Local, _Road;
+            float _PatchScale, _Local, _Road, _Battery;
         CBUFFER_END
         // Tonight's weather (WeatherSystem). All zero without one.
         float4 _Weather;        // x wet 0..1, y snow lying 0..1, z rain falling 0..1, w clock
@@ -150,8 +152,13 @@ Shader "BarCrawl/PaintedWorld"
                 half smooth = _Smoothness * (0.8 + 0.4 * close.g);
                 #if defined(_VERTEX_PAINT)
                     half chips = close.b * 0.6 + broad.b * 0.4;
-                    half chip = smoothstep(0.0, 0.05, worn * worn * (0.14 + 0.38 * _Wear) - chips);
-                    albedo = lerp(albedo, _WearColor.rgb * (0.65 + 0.7 * close.r), chip * step(0.004, _Wear));
+                    // A worn edge is first a lighter, warmer stroke of the paint under it; bare ochre only shows in the
+                    // deepest chips. Flat ochre on every edge made a sandwich look as rusty as a car.
+                    half edge = worn * worn * (0.10 + 0.30 * _Wear) - chips, on = step(0.004, _Wear);
+                    half chip = smoothstep(0.0, 0.05, edge);
+                    half3 rub = albedo * 1.4 + half3(0.05, 0.04, 0.02);
+                    albedo = lerp(albedo, rub, 0.28 * worn * worn * on);
+                    albedo = lerp(albedo, lerp(rub, _WearColor.rgb * (0.65 + 0.7 * close.r), 0.2 + 0.7 * smoothstep(0.02, 0.14, edge)), chip * on);
                     smooth *= 1 - 0.6 * chip;
                 #endif
                 if (_Grime > 0)
@@ -213,6 +220,7 @@ Shader "BarCrawl/PaintedWorld"
                     #if defined(_VERTEX_PAINT)
                         s.emission *= SRGBToLinear(i.color.rgb);
                     #endif
+                    s.emission *= _Battery > 1.5 ? 1 : _Battery > 0.5 ? 1 - _Dark : CityPower(i.positionWS);   // cars run on their own battery
                 #endif
                 half4 c = UniversalFragmentPBR(d, s);
                 c.rgb = MixFog(c.rgb, i.fog);

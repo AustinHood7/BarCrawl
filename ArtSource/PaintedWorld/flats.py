@@ -22,7 +22,8 @@ def look(slot):
 def keep(o):
     (MID if mid else STAY).append(o); return o
 def put(p,x=0,y=0,z=0,yaw=0,s=1):
-    bm=p.bm; me=bpy.data.meshes.new(p.name); lay=bm.loops.layers.float_color['c']; cols=[c for f in bm.faces for l in f.loops for c in l[lay]]; bm.to_mesh(me); bm.free()
+    bm=p.bm; me=bpy.data.meshes.new(p.name); lay=bm.loops.layers.float_color['c']; cols=[c for f in bm.faces for l in f.loops for c in l[lay]]; norms=p.shading(); bm.to_mesh(me); bm.free()
+    me.normals_split_custom_set(norms)
     for a in list(me.color_attributes): me.color_attributes.remove(a)
     a=me.color_attributes.new('Col','BYTE_COLOR','CORNER'); a.data.foreach_set('color_srgb',cols)
     for q in p.slots: me.materials.append(look(q if q.startswith('Painted') else 'Painted'))

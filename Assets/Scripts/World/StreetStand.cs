@@ -25,6 +25,7 @@ internal sealed class StreetStand
             var m=new Material(Shader.Find("Universal Render Pipeline/Lit")) {color=color};
             m.EnableKeyword("_EMISSION");
             m.SetColor("_EmissionColor",color.linear*glow);
+            CityPower.Follow(m);
             finishes.Add(m);
             return m;
         }
@@ -44,6 +45,7 @@ internal sealed class StreetStand
         sign=new GameObject("Marquee").transform;
         sign.SetParent(root,false);
         sign.localPosition=Vector3.up*(rivals ? 2.42f : 2.56f);
+        if (stop.Role==CrewRole.Mugger) sign.gameObject.SetActive(false);   // he doesn't advertise
         Part(sign,ink,Vector3.zero,new(2.12f,.53f,.08f));
         foreach (int side in new[]{-1,1})
             Part(sign,neon,new(0,side*.25f,0),new(2.14f,.032f,.095f));

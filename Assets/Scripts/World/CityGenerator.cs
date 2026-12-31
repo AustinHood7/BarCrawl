@@ -130,6 +130,7 @@ public partial class CityGenerator : MonoBehaviour
     // For CityLayout (street dressing): blocks and extra props to keep clear of. Export only: the
     // generator never reads these, so they can't change its RNG order.
     readonly List<CityLayout.Block> _layoutBlocks = new();
+    readonly List<(Transform space, Vector3 at, bool pool)> _tables = new();
     readonly List<Vector3> _layoutOccupied = new();      // world space
     void Occupy(Transform space, Vector3 local) => _layoutOccupied.Add(space.TransformPoint(local));
     readonly Dictionary<string, Material> _mats = new();
@@ -405,6 +406,7 @@ public partial class CityGenerator : MonoBehaviour
     /// <summary>Removes the generated city and shows the hand-built street again.</summary>
     public void Clear()
     {
+        if (Application.isPlaying) CityNavMesh.CityGoing();
         if (_root != null)
         {
             // Destroy is deferred. Remove old colliders before the next layout and spawn checks.
@@ -419,7 +421,7 @@ public partial class CityGenerator : MonoBehaviour
         MeetingBarName = "";
         PintMaterial = null;
         _meetingLot = null;
-        _glass.Clear();
+        _glass.Clear(); _tables.Clear();
         _roomLamps.Clear(); _roomCount = 0;
         _subCache.Clear();
         _layoutBlocks.Clear();
@@ -863,6 +865,21 @@ public partial class CityGenerator : MonoBehaviour
 
         Vector3 spawnWorld = _root.TransformPoint(spawnCenter);
         var chosen = new List<Lot>();
+        // Core Mode: a short walk from bar to bar, and a long one home from the last of them.
+        if (CoreMode.On)
+            for (float gap = 150f; gap >= 75f; gap -= 12f)
+                for (float spacing = 60f; spacing >= 45f; spacing -= 5f)
+                {
+                    chosen.Clear();
+                    foreach (var lot in pool)
+                    {
+                        if (chosen.Count >= count) return chosen;
+                        if (!ClearCorner(lot) || (lot.front - spawnWorld).magnitude < 28f || home != null && (lot.front - home.front).magnitude < gap) continue;
+                        if (chosen.TrueForAll(c => (c.front - lot.front).magnitude >= spacing)) chosen.Add(lot);
+                    }
+                    if (chosen.Count >= count) return chosen;
+                }
+        chosen.Clear();
         // As far apart as they'll go: the walk between bars is where the night happens.
         for (float spacing = 110f; spacing > 4f && chosen.Count < count; spacing *= 0.88f)
         {
@@ -975,6 +992,7 @@ public partial class CityGenerator : MonoBehaviour
             spawnCenter = spawnCenter, inward = inward,
             staticObjects = _static, warp = Warp, closed = new HashSet<(int, int, int)>(_closed), areas = new List<CityLayout.Area>(_areas),
         };
+        foreach (var t in _tables) if (t.space != null) layout.tables.Add((t.space.TransformPoint(t.at), t.pool));
         foreach (var lot in _lots)
         {
             int bar = barLots.IndexOf(lot);
@@ -1230,7 +1248,7 @@ public partial class CityGenerator : MonoBehaviour
     {
         float cx = lot.x0 + lot.w * 0.5f;
         var row = lot.row;
-        Color warm = new Color(1f, 0.75f, 0.45f), green = new Color(0.4f, 1f, 0.5f);
+        Color warm = new Color(1f, 0.75f, 0.45f), green = CoreMode.On ? CityLeads.HomeLight : new Color(0.4f, 1f, 0.5f);
         WindowGrid(row, Face.Front, lot.x0, cx - 1.2f, 0f, 0, 1, 1f, WinPlan.Only(lot.style), lot.trim);
         WindowGrid(row, Face.Front, cx + 1.2f, lot.x0 + lot.w, 0f, 0, 1, 1f, WinPlan.Only(lot.style), lot.trim);
         lot.doorX = cx;
@@ -1813,6 +1831,7 @@ public partial class CityGenerator : MonoBehaviour
         var k = Kit(name);
         if (k == null) return false;
         AddKit(space, k, Matrix4x4.TRS(pos, rot, scale), slot);
+        if (name is "Int_PBarrelTable" or "Int_PPoolTable") _tables.Add((space, pos, name == "Int_PPoolTable"));
         return k.prop.OwnsCollision;
     }
 

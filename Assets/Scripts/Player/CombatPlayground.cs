@@ -68,7 +68,7 @@ public sealed class CombatPlayground : MonoBehaviour
             return;
         }
         SessionState.SetInt(KeyRoot, knock ? 4 : rate ? 3 : test ? 2 : 1);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     [InitializeOnLoadMethod]

@@ -71,6 +71,7 @@ public class ElevatedTrain : MonoBehaviour
         if (_trains[0] == null) return;
         var nm = NetworkManager.Singleton;
         float clock = nm != null && nm.IsListening ? (float)nm.ServerTime.Time : Time.time;
+        if (NightManager.Instance != null) clock -= NightManager.Instance.StoodStill;   // no power, no trains
         float travel = _z1 - _z0 - TrainLength - 2f * StopClearance;
         for (int k = 0; k < 2; k++)
         {
@@ -131,7 +132,7 @@ public class ElevatedTrain : MonoBehaviour
         m.SetColor("_BaseColor", c);
         m.SetFloat("_Smoothness", smooth);
         m.SetFloat("_Metallic", metal);
-        if (emission.HasValue) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", emission.Value); }
+        if (emission.HasValue) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", emission.Value); CityPower.Follow(m); }
         _mats.Add(m);
         return m;
     }

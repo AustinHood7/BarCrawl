@@ -31,7 +31,7 @@ public sealed class BarReview : MonoBehaviour
         var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
         if (EditorApplication.isPlaying || scene.isDirty || scene.path != "Assets/Scenes/Night_Greybox.unity") return;
         SessionState.SetBool(Key, true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     void OnEnable() => Application.logMessageReceived += OnLog;
@@ -122,7 +122,7 @@ public sealed class BarReview : MonoBehaviour
             var info = Drinks.Get(c.Special);
             int want = NightManager.FirstReward + i * NightManager.StopIncrease + (c.Night == HouseNight.BigTipper ? 50 : 0);
             if (c.Night == HouseNight.HappyHour && price != info.Price / 2 || c.Night == HouseNight.OnTheHouse && price != 0) Bad($"{c.Night} price {price}");
-            if (p.Cash != cash - price + BarConcept.Tip || p.Mix.Move != info.Move || night.Earnings() - earned != want)
+            if (p.Cash != cash - price + BarConcept.Tip || !p.Mix.Can(info.Move) || night.Earnings() - earned != want)
                 Bad($"{bar.BarName} special: cash {cash}->{p.Cash} price {price}, move {p.Mix.Move}, earned {night.Earnings() - earned} not {want}");
             if (night.WhyNot(c.Menu[0], i, p) == null) Bad("second alcoholic drink allowed");
             // The goods.
@@ -261,7 +261,7 @@ public sealed class BarReview : MonoBehaviour
         yield return new WaitForSeconds(.3f);
         p.TakeDamage(60f); p.TakeDamage(60f);
         yield return new WaitForSeconds(.2f);
-        if (p.KnockedOut || p.Health != NetworkPlayer.WakeHealth || p.Mix.Move != DrinkMove.None) Bad($"Extra Life: out={p.KnockedOut} hp={p.Health} move={p.Mix.Move}");
+        if (p.KnockedOut || p.Health != NetworkPlayer.WakeHealth || p.Mix.Can(DrinkMove.ExtraLife)) Bad($"Extra Life: out={p.KnockedOut} hp={p.Health} move={p.Mix.Move}");
         p.ServerGiveGood(BarGood.Salts);
         p.TakeDamage(60f);
         yield return new WaitForSeconds(.3f);

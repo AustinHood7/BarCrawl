@@ -25,6 +25,7 @@ Shader "BarCrawl/InteriorWindow"
 
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "Power.hlsl"
         CBUFFER_START(UnityPerMaterial)
             float4 _LitColor, _TVColor;
             float _Intensity, _Reflection;
@@ -82,7 +83,8 @@ Shader "BarCrawl/InteriorWindow"
             half4 frag(Varyings i) : SV_Target
             {
                 float seed = floor(i.data.r * 255 + 0.5);
-                int mode = (int)round(i.data.g * 2);
+                half power = CityPower(i.positionWS);
+                int mode = power < 0.01 ? 0 : (int)round(i.data.g * 2);
                 bool office = i.data.b > 0.5, ground = i.data.a < 0.5;
                 float h1 = H(seed + 1.7), h2 = H(seed * 3.1 + 11), h3 = H(seed * 7.7 + 23), h4 = H(seed * 13.3 + 37), h5 = H(seed * 19.9 + 41), h6 = H(seed * 29.1 + 59);
 
@@ -205,18 +207,19 @@ Shader "BarCrawl/InteriorWindow"
                 // The wall is 15 cm thick: its reveal shades the rim of the room.
                 float2 rim = min(float2(u, v), 1 - float2(u, v)) * w;
                 col *= 0.72 + 0.28 * smoothstep(0, 0.10, min(rim.x, rim.y));
-                col *= _Intensity;
+                half night = 1 - 0.97 * _Dark;                                // in a blackout there is no street light to find its way in
+                col *= _Intensity * (mode == 0 ? night : power);
 
                 // The pane: the night sky and the lit street in it, a little uneven like old glass.
                 float3 N = normalize(i.normalWS), V = -ray / dist;
                 N = normalize(N + 0.012 * float3(sin(i.positionWS.y * 3 + seed), sin(i.positionWS.x * 2.3 + i.positionWS.z * 2.7), 0));
                 float3 m = reflect(-V, N);
                 half fres = 0.05 + 0.95 * pow(1 - saturate(dot(V, N)), 5);
-                half3 sky = lerp(unity_FogColor.rgb * 1.3 + half3(0.05, 0.045, 0.05), half3(0.02, 0.025, 0.05), saturate(m.y * 1.6));
-                sky += half3(0.9, 0.55, 0.25) * 0.10 * smoothstep(0.10, 0, abs(m.y + 0.04));   // lamps and shopfronts across the street
+                half3 sky = lerp(unity_FogColor.rgb * 1.3 + half3(0.05, 0.045, 0.05) * night, half3(0.02, 0.025, 0.05) * night, saturate(m.y * 1.6));
+                sky += half3(0.9, 0.55, 0.25) * 0.10 * (1 - _Dark) * smoothstep(0.10, 0, abs(m.y + 0.04));   // lamps and shopfronts across the street
                 col = lerp(col, sky, fres * _Reflection);
                 half sheen = smoothstep(0.03, 0, abs(frac((u * w.x + v * w.y * 0.7) * 0.55 + h2) - 0.5) - 0.07);
-                col += sheen * half3(0.0025, 0.003, 0.005);
+                col += sheen * half3(0.0025, 0.003, 0.005) * night;
 
                 col = MixFog(col, i.fog);
                 return half4(col, 1);

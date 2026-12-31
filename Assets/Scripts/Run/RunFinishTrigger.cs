@@ -45,6 +45,7 @@ public class RunFinishTrigger : MonoBehaviour
         var nm = Unity.Netcode.NetworkManager.Singleton;
         if (nm == null || !nm.IsServer) return;
 
+        if (other.GetComponentInParent<GrabbableProp>() is GrabbableProp prop && NightManager.Instance != null) { NightManager.Instance.ServerTrophyHome(prop); return; }
         var player = other.GetComponentInParent<NetworkPlayer>();
         if (player == null || !player.IsSpawned) return;
 

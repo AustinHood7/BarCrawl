@@ -30,7 +30,7 @@ public sealed class DiveReview : MonoBehaviour
         var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
         if (EditorApplication.isPlaying || scene.isDirty || scene.path != "Assets/Scenes/Night_Greybox.unity") return;
         SessionState.SetBool(Key,true);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     const string LoopKey = "BarCrawl.CrawlReview";
@@ -70,7 +70,7 @@ public sealed class DiveReview : MonoBehaviour
         var state=(NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
         for (int theme=0;theme<3;theme++)
         {
-            var n=night.Night;
+            var n=night.Night; n.Kind = NightKind.None;
             n.Theme=theme;
             n.Seed=12345+theme;
             state.Value=n;
@@ -278,7 +278,7 @@ public sealed class DiveReview : MonoBehaviour
         input.GearTestInput = true;
         input.LookDegreesOverride = Vector2.zero;
         var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
-        var n = night.Night;
+        var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
         n.Seed = 12345;
         n.Theme = 0;
         state.Value = n;
@@ -559,7 +559,7 @@ public sealed class DiveReview : MonoBehaviour
         original = view.FirstPerson;
         restore = true;
         var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
-        var n = night.Night;
+        var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
         n.Seed = 7654;
         n.Theme = 0;
         state.Value = n;
@@ -599,7 +599,8 @@ public sealed class DiveReview : MonoBehaviour
         }
         buyer.ServerSetMix(default);
         Destroy(pad);
-        int initial = buyer.Cash, tips = 0;
+        int initial = buyer.Cash, tips = 0, seen = 0;
+        var stops = new List<int>();
         for (int i=0; i<3; i++)
         {
             view.FirstPerson = i != 1;
@@ -635,17 +636,21 @@ public sealed class DiveReview : MonoBehaviour
             initial += pays;
             if ((i>0 && !buyer.Discovered(order,(Mixer)i)) || buyer.Cash != initial || buyer.Mix.Additive != (Mixer)i || night.Earnings() != new[]{50,150,275}[i] + tips)
                 Debug.LogError($"Rewards failed stop {i} cash={buyer.Cash} mixer={buyer.Mix.Additive} total={night.Earnings()}");
+            stops.Add(night.Earnings() - seen);
+            seen = night.Earnings();
             ScreenCapture.CaptureScreenshot($"Logs/reward-run-{i}.png");
             yield return new WaitForSeconds(.3f);
         }
-        if (night.QuotaMet || buyer.Bank != 0) Debug.LogError("Rewards banked early");
+        if (night.Earnings(securedOnly:true) != 0 || buyer.Bank != 0) Debug.LogError("Rewards banked early");
         night.RequestBuy(DrinkType.Water,2);
         yield return new WaitForSeconds(.3f);
         if (buyer.Mix.Additive != Mixer.Plain || night.Earnings()!=275+tips) Debug.LogError("Rewards water failed");
+        // Every stop pays more the drunker you get home.
+        int paid = stops.Sum(r => Sloshed.Pay(r,Sloshed.Tier(pc.Drunkness.Drunk)));
         pc.Teleport(city.Home.position,Quaternion.identity);
         yield return new WaitForSeconds(1);
         night.ServerPlayerReachedHome(buyer.OwnerClientId);
-        if (night.CurrentPhase != NightPhase.Home || !night.QuotaMet || buyer.Bank!=275+tips || buyer.LifetimeEarnings!=lifetime+275+tips)
+        if (night.CurrentPhase != NightPhase.Home || buyer.Bank!=paid || buyer.LifetimeEarnings!=lifetime+paid)
             Debug.LogError($"Rewards extraction failed {night.CurrentPhase} bank={buyer.Bank}");
         ScreenCapture.CaptureScreenshot("Logs/reward-home.png");
         yield return new WaitForSeconds(.4f);
@@ -653,7 +658,7 @@ public sealed class DiveReview : MonoBehaviour
         yield return new WaitForSeconds(.3f);
         night.StartNextNight();
         yield return new WaitForSeconds(2);
-        if (night.Earnings()!=0 || buyer.Cash!=night.StartingCash+5+Mathf.Min(15,(275+tips)/150*5) || !buyer.Mix.Empty)
+        if (night.Earnings()!=0 || buyer.Cash!=night.StartingCash+Mathf.Min(NetworkPlayer.WalletCap,paid/150*5) || !buyer.Mix.Empty)
             Debug.LogError("Rewards next night failed");
         night.StartRun();
         yield return new WaitForSeconds(.4f);
@@ -670,7 +675,7 @@ public sealed class DiveReview : MonoBehaviour
         if (night.ClockMinutes >= night.SunriseMinutes) Debug.LogError("Sunrise before minute 15");
         start.Value -= 1; // cross sunrise with the second haul still outside
         yield return new WaitForSeconds(.5f);
-        if (night.CurrentPhase != NightPhase.Home || night.Earnings()!=(night.Concept(0).Night==HouseNight.BigTipper ? 100 : 50) || night.Earnings(securedOnly:true)!=0 || buyer.Bank!=275+tips || buyer.LifetimeEarnings!=lifetime+275+tips)
+        if (night.CurrentPhase != NightPhase.Home || night.Earnings()!=(night.Concept(0).Night==HouseNight.BigTipper ? 100 : 50) || night.Earnings(securedOnly:true)!=0 || buyer.Bank!=paid || buyer.LifetimeEarnings!=lifetime+paid)
             Debug.LogError("Rewards unbanked loss failed");
         ScreenCapture.CaptureScreenshot("Logs/reward-loss.png");
         yield return new WaitForSeconds(.4f);
@@ -725,7 +730,7 @@ public sealed class DiveReview : MonoBehaviour
         ScreenCapture.CaptureScreenshot("Logs/dive-spawn.png");
         yield return new WaitForSecondsRealtime(.4f);
         var state = (NetworkVariable<NightManager.NightInfo>)typeof(NightManager).GetField("_night",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(night);
-        var n = night.Night;
+        var n = night.Night; n.Kind = NightKind.None; n.Goal = NightGoal.None;
         n.Seed = 12345; n.Theme = 0;
         state.Value = n;
         yield return new WaitForSecondsRealtime(3);

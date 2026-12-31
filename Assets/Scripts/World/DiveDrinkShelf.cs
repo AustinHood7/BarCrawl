@@ -49,7 +49,7 @@ public sealed class DiveDrinkShelf : MonoBehaviour
             if (s.stock.activeSelf == there) continue;
             s.stock.SetActive(there);
             var info = BarGoods.Get(night.Concept(Venue).Goods[s.good]);
-            if (s.label) s.label.text = there ? $"{info.Label}  ${info.Price}" : "SOLD";
+            if (s.label) s.label.text = there ? info.Tag : "SOLD";
         }
     }
 

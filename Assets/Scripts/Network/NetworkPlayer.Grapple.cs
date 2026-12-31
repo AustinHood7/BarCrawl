@@ -128,7 +128,7 @@ public partial class NetworkPlayer
         direction.Normalize();
         power = power * (1f - 0.35f * _drunk.Impaired) + Mathf.Clamp(Vector3.Dot(SyncedVelocity, direction), 0f, 3.5f) * 0.6f;
         if (held.Kind == 1) PedestrianNet.Instance.ThrowFromGrip(OwnerClientId, held.Ped, direction * power);
-        else FindByClient(held.Client)?.ReceiveHitRpc(direction * power, power >= 7f);
+        else if (FindByClient(held.Client) is NetworkPlayer friend) { friend.ServerBlame(OwnerClientId); friend.ReceiveHitRpc(direction * power, power >= 7f); }
     }
 
     bool GripValid(Transform other)

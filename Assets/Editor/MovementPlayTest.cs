@@ -67,7 +67,7 @@ static class MovementPlayTest
     {
         if (EditorApplication.isPlaying) { Debug.LogWarning("MovementPlayTest: stop Play mode first."); return; }
         SessionState.SetInt(StateKey, 1);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()

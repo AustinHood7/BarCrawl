@@ -9,12 +9,14 @@ public enum NightPhase
     Briefing,  // tonight's city and bar quota; the crew gathers at the meeting bar by the taxi drop-off
     Run,       // the crawl: hit bars until last call, get home before sunrise
     Home,
-    Score
+    Score,
+    House,     // everybody is in the crew's house, before they leave for tonight's city (Core Mode calls this Briefing). Wire value: append only
+    FirstBar   // Core Mode: the crew is inside the first bar, one drink on the house, no clock (NightManager.FirstBar.cs)
 }
 
 /// <summary>
 /// Sequences the night: Briefing → Run → Home → Score. Networked (in-scene NetworkObject):
-///   • the host owns the phase, tonight's city (seed + theme), the crew target, the clock and the
+///   • the host owns the phase, tonight's city (seed + theme), the clock and the
 ///     record of who drank where; anyone's UI buttons send requests to the host
 ///   • every machine generates the same city locally from the synced seed (<see cref="CityGenerator"/>)
 ///     and reacts to phase changes for its own UI and its own local player
@@ -40,16 +42,13 @@ public partial class NightManager : NetworkBehaviour
     [SerializeField] private CityGenerator city;
 
     [Header("Crawl rules")]
-    [Tooltip("Bars the crew must hit, per night (the last value repeats).")]
-    [SerializeField] private int[] quotaByNight = { 3, 4, 5, 6, 8 };
-    [Tooltip("Bars in the city on top of the quota.")]
-    [SerializeField] private int extraBars = 3;
+    [Tooltip("Bars in the city, per night (the last value repeats).")]
+    [SerializeField] private int[] barsByNight = { 6, 7, 8, 9, 11 };
     [SerializeField, Range(0f, 1f)] private float startSobriety = 0.9f;
 
     [Header("Money")]
-    [Tooltip("Cash each player starts the night with: base + perQuotaBar × tonight's quota.")]
-    [SerializeField] private int startingCashBase = 30;
-    [SerializeField] private int startingCashPerQuotaBar = 5;
+    [Tooltip("Cash each player starts the night with, per night (the last value repeats).")]
+    [SerializeField] private int[] cashByNight = { 45, 50, 55, 60, 70 };
     [Tooltip("How close (m) you must be to a bar's door or the meeting bar's counter to buy.")]
     [SerializeField] private float orderRange = 6f;
 
@@ -62,8 +61,14 @@ public partial class NightManager : NetworkBehaviour
 
     public struct NightInfo : INetworkSerializeByMemcpy, IEquatable<NightInfo>
     {
-        public int Seed, Theme, Number, Quota, Bars;
-        public bool Equals(NightInfo o) => Seed == o.Seed && Theme == o.Theme && Number == o.Number && Quota == o.Quota && Bars == o.Bars;
+        public int Seed, Theme, Number, Bars;
+        public bool Core;   // see CoreMode
+        public Twist Twist;   // Core Mode only
+        public bool House;    // the crew lives in the house between nights (always so in Core Mode)
+        public NightKind Kind;   // Core Mode: what leads tonight, and what's worth three clues (see NightPlan)
+        public NightGoal Goal;
+        public Loot GoalItem;
+        public bool Equals(NightInfo o) => Kind == o.Kind && Goal == o.Goal && GoalItem == o.GoalItem && House == o.House && Seed == o.Seed && Theme == o.Theme && Number == o.Number && Bars == o.Bars && Core == o.Core && Twist == o.Twist;
     }
 
     public struct DrinkRecord : INetworkSerializeByMemcpy, IEquatable<DrinkRecord>
@@ -77,7 +82,6 @@ public partial class NightManager : NetworkBehaviour
     private readonly NetworkVariable<NightPhase> _phase = new(NightPhase.Briefing);
     private readonly NetworkVariable<NightInfo> _night = new();
     private readonly NetworkVariable<double> _runStart = new();
-    readonly NetworkVariable<int> _crewBonus = new();
     private NetworkList<DrinkRecord> _drinks;
     private NetworkList<ulong> _home;
     private NetworkList<TrafficCarState> _traffic;
@@ -97,7 +101,8 @@ public partial class NightManager : NetworkBehaviour
 
     /// <summary>Venue id of the meeting bar (crawl bars use their index).</summary>
     public const int MeetingVenue = -1;
-    public int StartingCash => startingCashBase + startingCashPerQuotaBar * Mathf.Max(0, _night.Value.Quota);
+    public int StartingCash => ByNight(Core ? coreCashByNight : cashByNight, _night.Value.Number, 45);
+    static int ByNight(int[] list, int number, int none) => list.Length > 0 ? list[Mathf.Clamp(number - 1, 0, list.Length - 1)] : none;
 
     public NightPhase CurrentPhase => _phase.Value;
     public NightInfo Night => _night.Value;
@@ -114,8 +119,13 @@ public partial class NightManager : NetworkBehaviour
         Instance = this;
         _gear = new NetworkList<Gear>();
         _encounters = new NetworkList<StreetStop>();
+        _loot = new NetworkList<LootSpot>();
+        _glows = new NetworkList<Glow>();
+        _skins = new NetworkList<SkinState>();
+        _hides = new NetworkList<HideSpot>();
         _drinks = new NetworkList<DrinkRecord>();
         _home = new NetworkList<ulong>();
+        _results = new NetworkList<NightResult>();
         _traffic = new NetworkList<TrafficCarState>();
         if (useGeneratedCity && city == null)
         {
@@ -127,6 +137,13 @@ public partial class NightManager : NetworkBehaviour
         if (GetComponent<PedestrianSystem>() == null) gameObject.AddComponent<PedestrianSystem>();
         if (GetComponent<WeatherSystem>() == null) gameObject.AddComponent<WeatherSystem>();
         if (GetComponent<PropSpawner>() == null) gameObject.AddComponent<PropSpawner>();   // grabbable props (host spawns)
+        if (GetComponent<LightsOut>() == null) gameObject.AddComponent<LightsOut>();
+        if (GetComponent<CityLeads>() == null) gameObject.AddComponent<CityLeads>();
+        if (GetComponent<Undertones>() == null) gameObject.AddComponent<Undertones>();
+        if (GetComponent<BlackoutLook>() == null) gameObject.AddComponent<BlackoutLook>();
+        if (GetComponent<BlackoutHUD>() == null) gameObject.AddComponent<BlackoutHUD>();
+        if (GetComponent<ProgressHUD>() == null) gameObject.AddComponent<ProgressHUD>();
+        if (GetComponent<CameraRoll>() == null) gameObject.AddComponent<CameraRoll>();
         SetPhaseUI(null); // nothing until a session starts
     }
 
@@ -139,6 +156,11 @@ public partial class NightManager : NetworkBehaviour
         {
             NetworkManager.OnClientDisconnectCallback += ServerOnClientDisconnected;
             NetworkManager.OnClientConnectedCallback += ServerOnClientConnected;
+            LoadHouse();   // the cards ask what the crew has
+            LoadCase();
+            _found.Value = 0;
+            _goal.Value = default;
+            _tally.Value = default;
             if (useGeneratedCity)
             {
                 // The opening venue follows its theme even if the preset order changes.
@@ -149,9 +171,17 @@ public partial class NightManager : NetworkBehaviour
                         opening = i;
                         break;
                     }
-                _night.Value = MakeNight(1, opening);
+                bool back = StartInHouse && _kept.any;   // the same crew, only the session is new
+                _night.Value = back ? MakeNight(_kept.number, _kept.theme, keepTheme: true, core: _kept.core) : MakeNight(1, opening, core: false);
+                _phase.Value = HasHouse && !Core ? NightPhase.House : NightPhase.Briefing;
             }
+            _drinks.Clear();   // left over from an earlier session on this machine
+            _home.Clear();
+            _results.Clear();
+            LoadFridge();
         }
+        _book.OnValueChanged += OnBook;
+        _tally.OnValueChanged += OnTally;
         GenerateCityIfNeeded();
         ApplyPhase(_phase.Value);
     }
@@ -161,6 +191,14 @@ public partial class NightManager : NetworkBehaviour
         for (int i=0; i<boxes.Length; i++) { boxes[i]?.Dispose(); boxes[i] = null; }
         for (int i=0; i<models.Length; i++) { models[i]?.Dispose(); models[i] = null; }
         ClearStops();
+        ClearLoot(); ClearGoods();
+        ClearHunter();
+        ClearSkins();
+        ClearBlackout();
+        WatchFights(false);
+        _book.OnValueChanged -= OnBook;
+        _tally.OnValueChanged -= OnTally;
+        ClearPhotos();
         _phase.OnValueChanged -= OnPhaseChanged;
         _night.OnValueChanged -= OnNightChanged;
         _drinks.OnListChanged -= OnDrinksChanged;
@@ -172,12 +210,14 @@ public partial class NightManager : NetworkBehaviour
         _spawnSlots.Clear();
         _generatedFor = default;
         if (city != null) city.Clear();
+        BuildHouse(false);
         SetPhaseUI(null);
     }
 
     void OnPhaseChanged(NightPhase previous, NightPhase current)
     {
         Debug.Log($"NightManager: {previous} → {current}");
+        if (current == NightPhase.Run) Purse.NewNight();
         ApplyPhase(current);
     }
 
@@ -197,7 +237,12 @@ public partial class NightManager : NetworkBehaviour
         if (n.Seed == 0 || n.Equals(_generatedFor)) return;
         _generatedFor = n;
         ClearStops();
-        if (IsServer) { _encounters.Clear(); ResetChaos(); }
+        ClearLoot(); ClearGoods();
+        ClearHunter();
+        ClearSkins();
+        ClearBlackout();
+        if (IsServer) { _encounters.Clear(); ResetChaos(); _found.Value = 0; }
+        BuildHouse(n.Core || n.House);
         city.Generate(n.Seed, n.Theme, n.Bars);
         if (IsServer)
         {
@@ -218,7 +263,7 @@ public partial class NightManager : NetworkBehaviour
         var local = NetworkPlayer.Local;
         if (local == null) return;
         // The crew walks around during the briefing too (into the meeting bar, buying a round).
-        local.Controller.enabled = phase == NightPhase.Briefing || phase == NightPhase.Run;
+        local.Controller.enabled = Walking(phase);
     }
 
     /// <summary>Called by the local player when it spawns (it may arrive after the phase did).</summary>
@@ -240,25 +285,28 @@ public partial class NightManager : NetworkBehaviour
 
     // ─────────────────────────── queries (every machine) ───────────────────────────
 
-    float RunSeconds => !IsSpawned || _phase.Value == NightPhase.Briefing ? 0f :
+    float RunSeconds => !IsSpawned || _phase.Value is NightPhase.Briefing or NightPhase.House or NightPhase.FirstBar ? 0f :
         Mathf.Max(0f, (float)(NetworkManager.ServerTime.Time - _runStart.Value));
 
     public float ClockMinutes => ClockAt(RunSeconds);
-    public float RunProgress => Mathf.Clamp01(RunSeconds / (crawlSeconds + returnSeconds));
-    public float LastCallMark => crawlSeconds / (crawlSeconds + returnSeconds);
+    public float RunProgress => Mathf.Clamp01(RunSeconds / (CrawlSeconds + ReturnSeconds));
+    public float LastCallMark => CrawlSeconds / (CrawlSeconds + ReturnSeconds);
 
     // Keep the displayed closing times while giving the crew most of the night to explore.
     float ClockAt(float seconds)
     {
-        if (seconds < crawlSeconds)
-            return Mathf.Lerp(0f, LastCallMinutes, seconds / crawlSeconds);
-        return Mathf.Lerp(LastCallMinutes, SunriseMinutes, (seconds - crawlSeconds) / returnSeconds);
+        if (seconds < CrawlSeconds)
+            return Mathf.Lerp(0f, LastCallMinutes, seconds / CrawlSeconds);
+        return Mathf.Lerp(LastCallMinutes, SunriseMinutes, (seconds - CrawlSeconds) / ReturnSeconds);
     }
 
     float MinutesUntil(float hour) => Mathf.Repeat(hour - startHour, 24f) * 60f;
     public float LastCallMinutes => MinutesUntil(lastCallHour);
     public float SunriseMinutes => MinutesUntil(sunriseHour);
     public bool BarsOpen => _phase.Value == NightPhase.Run && ClockMinutes < LastCallMinutes;
+
+    /// <summary>When a night starts, in minutes since midnight.</summary>
+    public float StartMinutes => startHour * 60f;
 
     /// <summary>"HH:MM" for a number of game minutes since the start of the night.</summary>
     public string FormatClock(float minutes)
@@ -298,13 +346,11 @@ public partial class NightManager : NetworkBehaviour
 
     public bool IsHome(ulong client) => _home.Contains(client);
     public int PlayersHome => _home.Count;
-    // Base payout grows with personal stops. The target is achievable on plain orders alone.
+    // Base payout grows with personal stops.
     internal const int FirstReward = 50, StopIncrease = 25, MixerReward = 25;
-    public static int Target(int stops) => stops * (2 * FirstReward + (stops - 1) * StopIncrease) / 2;
-    public int MoneyGoal => Target(Night.Quota);
-    public int NextCrewBonus => QuotaMet ? 5 : 0;
-    public int NextReward(ulong client, Mixer additive, int venue = MeetingVenue) => FirstReward + DrinksFor(client) * StopIncrease + (additive == Mixer.Plain ? 0 : MixerReward)
-        + (venue >= 0 && Concept(venue).Night == HouseNight.BigTipper ? 50 : 0);
+    public int NextReward(ulong client, Mixer additive, int venue = MeetingVenue) => (LastOrders ? 2 : 1) * PlainReward(client, additive, venue);
+    int PlainReward(ulong client, Mixer additive, int venue) => NightPlan.Paid(FirstReward + DrinksFor(client) * StopIncrease + (additive == Mixer.Plain ? 0 : MixerReward)
+        + (venue >= 0 && Concept(venue).Night == HouseNight.BigTipper ? 50 : 0) + (Core && Night.Twist == Twist.PowerCut ? Twists.CashExtra : 0), NightPay);
     public int Earnings(ulong? client = null, bool securedOnly = false)
     {
         int sum = 0;
@@ -312,12 +358,11 @@ public partial class NightManager : NetworkBehaviour
             if ((!client.HasValue || client.Value == d.Client) && (!securedOnly || d.Secured)) sum += d.Reward;
         return sum;
     }
-    public bool QuotaMet => Earnings(securedOnly:true) >= MoneyGoal;
 
     public bool CanDrinkAt(int bar, ulong client) => BarsOpen && !IsHome(client) && !HasDrunkAt(bar, client);
 
     /// <summary>The meeting bar serves during the briefing and the run, until last call.</summary>
-    public bool MeetingBarOpen => _phase.Value == NightPhase.Briefing || BarsOpen;
+    public bool MeetingBarOpen => _phase.Value is NightPhase.Briefing or NightPhase.FirstBar || BarsOpen;
 
     /// <summary>Is a venue serving right now? (Crawl bars: open, you're not home. Rules per drink are checked on purchase.)</summary>
     public bool VenueOpen(int venue, ulong client) => !IsHome(client) && (venue == MeetingVenue ? MeetingBarOpen : BarsOpen);
@@ -329,8 +374,9 @@ public partial class NightManager : NetworkBehaviour
         if (Array.IndexOf(Drinks.MenuFor(_night.Value.Seed, venue), drink) < 0) return "Not served here";
         var info = Drinks.Get(drink);
         if (!VenueOpen(venue, player.OwnerClientId)) return venue == MeetingVenue || BarsOpen ? "Closed" : "Closed: last call has been";
-        if (venue != MeetingVenue && info.Alcoholic && HasDrunkAt(venue, player.OwnerClientId)) return "One per bar. Next bar!";
-        if (additive != Mixer.Plain && (!info.Alcoholic || venue == MeetingVenue || (byte)additive > (byte)Mixer.Jellybeans))
+        if (!Core && venue != MeetingVenue && info.Alcoholic && HasDrunkAt(venue, player.OwnerClientId)) return "One per bar. Next bar!";
+        if (Core && venue == MeetingVenue && info.Alcoholic && player.Pregames >= PregamesAllowed) return PregamesAllowed > 1 ? "That's your lot. The bars out there pay" : "That was your one. The bars out there pay";
+        if (additive != Mixer.Plain && (Core || !info.Alcoholic || venue == MeetingVenue || (byte)additive > (byte)Mixer.Jellybeans))
             return "Mixer unavailable";
         if (player.Cash < Price(drink, venue, player.OwnerClientId, additive)) return "Not enough cash";
         return null;
@@ -341,7 +387,9 @@ public partial class NightManager : NetworkBehaviour
     public void StartRun() => Request(NightPhase.Run);
     public void CompleteRun() => Request(NightPhase.Home);
     public void CompleteHome() => Request(NightPhase.Score);
-    public void StartNextNight() => Request(NightPhase.Briefing);
+    public void StartNextNight() => Request(HasHouse && !Core ? NightPhase.House : NightPhase.Briefing);
+    /// <summary>Out of the front door, all together: into tonight's first bar (Core Mode), or to the pavement outside it.</summary>
+    public void LeaveHouse() => Request(Core ? NightPhase.FirstBar : NightPhase.Briefing);
 
     void Request(NightPhase phase)
     {
@@ -354,9 +402,12 @@ public partial class NightManager : NetworkBehaviour
     {
         // A repeated start must never erase the ledger. Only the host can abandon a run.
         if (args.Receive.SenderClientId != NetworkManager.ServerClientId) return;
-        if ((_phase.Value, phase) is (NightPhase.Briefing, NightPhase.Run) or
+        // Out of the house into the first bar. The run starts when somebody opens its door; straight into it is for tests.
+        if ((_phase.Value, phase) is (NightPhase.Briefing, NightPhase.FirstBar) && !Core) return;
+        if ((_phase.Value, phase) is (NightPhase.Briefing, NightPhase.Run) or (NightPhase.Briefing, NightPhase.FirstBar) or
             (NightPhase.Run, NightPhase.Home) or (NightPhase.Home, NightPhase.Score) or
-            (NightPhase.Score, NightPhase.Briefing)) ServerSetPhase(phase);
+            (NightPhase.Score, NightPhase.Briefing) or (NightPhase.Score, NightPhase.House) or
+            (NightPhase.House, NightPhase.Briefing)) ServerSetPhase(phase);
     }
 
     public static int Price(Drinks.Info info, Mixer additive) => info.Price + (additive == Mixer.Plain ? 0 : 2);
@@ -395,8 +446,8 @@ public partial class NightManager : NetworkBehaviour
 
     void Update()
     {
-        if (IsSpawned && IsServer) TickChaos();
-        if (IsSpawned) TickEncounters();
+        if (IsSpawned && IsServer) { TickCrew(); TickChaos(); TickMorning(); TickFirstBar(); }
+        if (IsSpawned) { TickEncounters(); TickDares(); TickLoot(); TickGoods(); TickHunter(); TickBlackout(); TickSkins(); TickPhotos(); TickProgress(); }
         if (!IsServer || _phase.Value != NightPhase.Run) return;
         if (ClockMinutes >= SunriseMinutes)
         {
@@ -405,14 +456,17 @@ public partial class NightManager : NetworkBehaviour
         }
     }
 
-    NightInfo MakeNight(int number, int theme, bool keepTheme = false)
+    NightInfo MakeNight(int number, int theme, bool keepTheme = false, bool? core = null)
     {
-        int quota = quotaByNight.Length > 0 ? quotaByNight[Mathf.Clamp(number - 1, 0, quotaByNight.Length - 1)] : 3;
+        bool simple = core ?? Core;
         int themeCount = city != null ? city.ThemeCount : 1;
         if (!keepTheme && theme < 0) theme = UnityEngine.Random.Range(0, themeCount);
+        int bars = simple ? coreBars : Mathf.Min(ByNight(barsByNight, number, 6), 12);
         int seed;
-        do seed = UnityEngine.Random.Range(1, int.MaxValue); while (seed == _night.Value.Seed);
-        return new NightInfo { Seed = seed, Theme = theme, Number = number, Quota = quota, Bars = Mathf.Min(quota + extraBars, 12) };
+        if (simple) seed = DealSeed(theme, bars, true);
+        else do seed = UnityEngine.Random.Range(1, int.MaxValue); while (seed == _night.Value.Seed);
+        var night = new NightInfo { Seed = seed, Theme = theme, Number = number, Bars = bars, Core = simple, House = StartInHouse };
+        return simple || night.House ? DealCities(night) : night;
     }
 
     int NextTheme(int current)
@@ -425,26 +479,33 @@ public partial class NightManager : NetworkBehaviour
     {
         if (!IsServer) return;
         var previous = _phase.Value;
-        if (phase == NightPhase.Briefing && previous == NightPhase.Score && useGeneratedCity)
+        TickCrew();   // somebody may have left this very frame
+        if (phase is NightPhase.Briefing or NightPhase.House && previous == NightPhase.Score && useGeneratedCity)
         {
-            _crewBonus.Value = NextCrewBonus;
-            // Next night: a new city, a bigger quota.
+            // Next night: a new city.
             var n = _night.Value;
             _night.Value = MakeNight(n.Number + 1, NextTheme(n.Theme));
             _drinks.Clear();
             _home.Clear();
         }
-        if (phase == NightPhase.Briefing || phase == NightPhase.Run) ResetChaos();
+        if (phase is NightPhase.Briefing or NightPhase.Run or NightPhase.House) ResetChaos();
         if (phase == NightPhase.Run)
         {
             // No teleport and no sobriety reset: the crew starts from the meeting bar with whatever
             // they drank there (sobriety and cash are set when the night begins, see ServerStartNightFor).
             _drinks.Clear();
             _home.Clear();
-            foreach (var player in ServerPlayers()) IssueGear(player);
+            ServerNewRoll();
+            foreach (var player in ServerPlayers()) { IssueGear(player); player.ServerSetOut(); if (player.Wears(Ware.FannyPack)) player.Cash += WareTable.FannyCash; }
             _runStart.Value = NetworkManager.ServerTime.Time;
         }
+        if (phase == NightPhase.Run) ServerStartGoal();
         _phase.Value = phase;
+        if (Core && phase == NightPhase.Run) ServerDealDares();
+        if (!HasHouse) return;
+        // The house is somewhere else: out through its door is the taxi, and at sunrise everybody ends up back in it.
+        if (phase == NightPhase.FirstBar || phase == (Core ? NightPhase.Run : NightPhase.Briefing) && previous != NightPhase.FirstBar) ServerTeleportAllToSpawns();
+        else if (phase == NightPhase.Home) { ServerEndNightAtHouse(); ServerSettleNight(); ServerWriteResults(); }
     }
 
     IEnumerable<NetworkPlayer> ServerPlayers()
@@ -461,6 +522,9 @@ public partial class NightManager : NetworkBehaviour
     {
         foreach (var player in ServerPlayers())
         {
+            // Changing the city from the house: nobody has to move.
+            if (InHouse && House.Contains(player.transform.position)) continue;
+            if (AtHouse) { ServerPutInHouse(player); continue; }
             Transform sp = ServerClaimSpawnPoint(player.OwnerClientId);
             if (sp != null) player.TeleportRpc(sp.position, sp.rotation, city && city.HasCity ? city.Seed : 0);
         }
@@ -469,16 +533,24 @@ public partial class NightManager : NetworkBehaviour
     /// <summary>The spawn point for a client, claiming the lowest free slot the first time.</summary>
     public Transform ServerClaimSpawnPoint(ulong clientId)
     {
+        int slot = SlotOf(clientId);
+        if (AtHouse) return clientId == NetworkManager.ServerClientId ? House.Spawn(slot) : House.Arrival(slot);
+        if (_phase.Value == NightPhase.FirstBar && FirstBarStand(slot) is { } stand) return stand;
+        if (city != null && city.HasCity && city.SpawnPoints.Count > 0)
+            return city.SpawnPoints[slot % city.SpawnPoints.Count];
+        if (spawnPoints == null || spawnPoints.Length == 0) return null;
+        return spawnPoints[slot % spawnPoints.Length];
+    }
+
+    int SlotOf(ulong clientId)
+    {
         if (!_spawnSlots.TryGetValue(clientId, out int slot))
         {
             slot = 0;
             while (_spawnSlots.ContainsValue(slot)) slot++;
             _spawnSlots[clientId] = slot;
         }
-        if (city != null && city.HasCity && city.SpawnPoints.Count > 0)
-            return city.SpawnPoints[slot % city.SpawnPoints.Count];
-        if (spawnPoints == null || spawnPoints.Length == 0) return null;
-        return spawnPoints[slot % spawnPoints.Length];
+        return slot;
     }
 
     void ServerOnClientConnected(ulong clientId)
@@ -490,6 +562,7 @@ public partial class NightManager : NetworkBehaviour
         // The owner can start simulating before the city is ready, including
         // mid-fight joins. Snap that player once their copy has the same seed.
         if (player != null && sp != null) player.TeleportRpc(sp.position, sp.rotation, city && city.HasCity ? city.Seed : 0);
+        if (Core) ServerSendAlbum(clientId);
         if (player != null) ServerStartNightFor(player); // late joiners mid-run get a fresh wallet too
     }
 
@@ -498,14 +571,20 @@ public partial class NightManager : NetworkBehaviour
     {
         player.SetSobrietyRpc(startSobriety);
         player.ServerResetHealth();
-        player.ServerSetMix(default);
+        player.ServerSetMix(player.ServerWake());   // last night's house powers, if you got home sloshed enough
         player.ServerClearGoods();
-        player.Cash = StartingCash + player.WalletBonus + _crewBonus.Value;
+        player.ServerClearBarTools();
+        player.Pregamed = false;
+        // Core Mode: a night's money is the night's. What lasts is bottle caps.
+        player.Cash = StartingCash + (Core ? _house.Value.Has(Trophy.Jukebox) ? JukeboxCash : 0 : player.WalletBonus);
+        player.ServerNewPerkNight();
+        ServerDeal(player);
     }
 
     void ServerOnClientDisconnected(ulong clientId)
     {
         DropGear(clientId);
+        ServerForgetPhotos(clientId);
         _spawnSlots.Remove(clientId);
         _home.Remove(clientId);
         for (int i = _drinks.Count - 1; i >= 0; i--)
@@ -532,19 +611,22 @@ public partial class NightManager : NetworkBehaviour
         }
 
         var info = Drinks.Get(drink);
-        bool stop = venue != MeetingVenue && info.Alcoholic;   // never twice at one bar (WhyNot)
+        bool stop = venue != MeetingVenue && info.Alcoholic && !HasDrunkAt(venue, clientId);   // another round here (Core Mode) only gets you drunker
         player.Cash += (stop ? BarConcept.Tip : 0) - Price(drink, venue, clientId, additive);
         var mix = player.Mix.Pour(info,additive);
         if (stop && Concept(venue).Night == HouseNight.Doubles) mix = mix.Pour(info,additive);
         player.ServerSetMix(mix);
         player.DrinkRpc(drink, additive);
         if (!info.Alcoholic) player.ServerHeal(30f);
+        else if (Core && venue == MeetingVenue) player.Pregames++;
         if (stop)
         {
             _drinks.Add(new DrinkRecord { Client = clientId, Bar = venue, Reward = NextReward(clientId,additive,venue) });
-            Debug.Log($"NightManager: {player.DisplayName} drank at {city.Bars[venue].BarName} (crew earned ${Earnings()} / ${MoneyGoal}).");
+            Debug.Log($"NightManager: {player.DisplayName} drank at {city.Bars[venue].BarName} (crew earned ${Earnings()}).");
         }
         if (info.Alcoholic) ReportTrouble(clientId,2);
+        if (stop) Dared(clientId, Dare.Bars);
+        if (venue >= 0 && drink == Concept(venue).Special) Dared(clientId, Dare.Special, venue);
         PurchasedRpc(clientId, drink, venue);
     }
 
@@ -558,16 +640,28 @@ public partial class NightManager : NetworkBehaviour
                 !client.PlayerObject || !client.PlayerObject.TryGetComponent<NetworkPlayer>(out var player)) return;
             _home.Add(clientId);
             SecureGear(player);
+            // The drunker you walk in, the more the same haul is worth.
+            // Dragged in unconscious still counts, but only for the plain amount: the bonus is for walking in.
+            // In Core Mode your friends are the loot: a body is worth what it had in it.
+            bool hauled = player.KnockedOut;
+            int tier = hauled && !Core ? 0 : Sloshed.Tier(player.Controller.Drunkness.Drunk);
+            player.ServerHome(tier, hauled);
             int payout = 0;
             for (int i = 0; i < _drinks.Count; i++)
             {
                 var record = _drinks[i];
                 if (record.Client != clientId || record.Secured) continue;
                 record.Secured = true;
+                record.Reward = Sloshed.Pay(record.Reward, tier);
                 payout += record.Reward;
                 _drinks[i] = record;
             }
             if (payout > 0) player.ServerBank(payout);
+            player.ServerCaps(payout / Purse.DollarsPerCap, CapsFor.Haul);   // savings, in both modes
+            if (Core) { ServerDaresHome(player, tier, hauled); ServerGoalHome(player); }
+            // The door takes you straight into the house: whoever you have by the ankle comes in with you.
+            if (House != null && player.DragVictim is NetworkPlayer friend && friend != null) ServerPlayerReachedHome(friend.OwnerClientId);
+            ServerBringIn(player, payout);
             Debug.Log($"NightManager: player {clientId} made it home ({_home.Count}/{NetworkManager.ConnectedClientsIds.Count}).");
         }
         ServerCheckRunComplete();

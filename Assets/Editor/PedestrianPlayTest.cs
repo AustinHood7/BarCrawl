@@ -57,7 +57,7 @@ static class PedestrianPlayTest
     {
         if (EditorApplication.isPlaying) { Debug.LogWarning("PedestrianPlayTest: stop Play mode first."); return; }
         SessionState.SetInt(StateKey, 1);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     [MenuItem("BarCrawl/Test/NPC Weapon Play Test")]
@@ -65,7 +65,7 @@ static class PedestrianPlayTest
     {
         if (EditorApplication.isPlayingOrWillChangePlaymode) return;
         SessionState.SetInt(StateKey, 2);
-        EditorApplication.EnterPlaymode();
+        PlayTest.Enter();
     }
 
     static void Begin()

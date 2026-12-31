@@ -29,6 +29,7 @@ Shader "BarCrawl/Weather"
             float4 _WeatherWind;        // xz = m/s, w = weather clock (s, wrapped)
             float4 _WeatherDrift;       // xz = how far the wind has carried things so far
             float4 _WeatherAmount;      // rain, snow, leaves, flash
+            float _Dark;                // see Power.hlsl
 
             struct A { float3 corner : POSITION; float4 seed : TEXCOORD0; };
             struct V { float4 cs : SV_POSITION; float2 uv : TEXCOORD0; float3 ws : TEXCOORD1; half4 tint : COLOR; half fog : TEXCOORD2; };
@@ -108,7 +109,7 @@ Shader "BarCrawl/Weather"
                 else if (_Kind < 1.5) { float r = length(c); a *= smoothstep(0.55, 0.8, r) * smoothstep(1.0, 0.85, r); }
                 else if (_Kind < 2.5) a *= smoothstep(1.0, 0.35, length(c));
                 else clip(1 - abs(c.x) - abs(c.y) * 0.8);
-                half3 light = max(SampleSH(half3(0, 1, 0)), 0) * 1.2 + (_Kind < 2.5 ? half3(0.13, 0.15, 0.19) : 0.22) + _WeatherAmount.w * 0.6;
+                half3 light = max(SampleSH(half3(0, 1, 0)), 0) * 1.2 + (_Kind < 2.5 ? half3(0.13, 0.15, 0.19) : 0.22) * (1 - 0.97 * _Dark) + _WeatherAmount.w * 0.6;
                 #if defined(_ADDITIONAL_LIGHTS)
                     InputData inputData = (InputData)0;
                     inputData.positionWS = i.ws;

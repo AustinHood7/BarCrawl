@@ -19,23 +19,24 @@ public partial class CityGenerator
         public int garlands;                         // rows of papel / pennants
     }
 
+    // One neon colour per kind, all over: sign, door, spill, glow over the roof (CityLeads). No two alike, and none is home's warm white.
     static BarStyle StyleOf(BarKind kind) => kind switch
     {
-        BarKind.Tiki => new() { wall = new(.20f,.42f,.36f), low = new(.42f,.27f,.13f), floor = new(.86f,.70f,.48f), wood = new(.52f,.33f,.16f), lamp = new(1f,.62f,.30f), neon = new(.15f,1f,.62f), sign = "Int_PNeonPalm",
+        BarKind.Tiki => new() { wall = new(.20f,.42f,.36f), low = new(.42f,.27f,.13f), floor = new(.86f,.70f,.48f), wood = new(.52f,.33f,.16f), lamp = new(1f,.62f,.30f), neon = new(.05f,.95f,.85f), sign = "Int_PNeonPalm",
             floorPieces = new[] { "Table", "Int_PPlant", "Int_PTikiTorch", "Int_PBooth", "Int_PTikiTorch", "Table", "Int_PPlant" }, wallPieces = new[] { "Int_PTikiMaskA", "Int_PNeonPalm", "Int_PTikiMaskB", "Int_PMarlin", "Int_PLifebuoy", "Int_PTikiMaskA" }, garlands = 1 },
-        BarKind.Pub => new() { wall = new(.20f,.30f,.20f), low = new(.27f,.15f,.08f), floor = new(.62f,.44f,.30f), wood = new(.33f,.17f,.08f), lamp = new(1f,.66f,.36f), neon = new(.35f,1f,.35f), sign = "Int_PNeonClover",
+        BarKind.Pub => new() { wall = new(.20f,.30f,.20f), low = new(.27f,.15f,.08f), floor = new(.62f,.44f,.30f), wood = new(.33f,.17f,.08f), lamp = new(1f,.66f,.36f), neon = new(.20f,1f,.28f), sign = "Int_PNeonClover",
             floorPieces = new[] { "Int_PFireplace", "Int_PBooth", "Table", "Int_PJukebox", "Table", "Int_PBooth" }, wallPieces = new[] { "Int_PDartboard", "Int_PFramesA", "Int_PNeonClover", "Int_PCoats", "Int_PFramesB", "Int_PFramesC" }, garlands = 1 },
-        BarKind.Lounge => new() { wall = new(.24f,.13f,.30f), low = new(.10f,.06f,.12f), floor = new(.34f,.22f,.20f), wood = new(.16f,.08f,.07f), lamp = new(1f,.55f,.42f), neon = new(.35f,.75f,1f), sign = "Int_PNeonMartini", roof = "Int_PChandelier",
+        BarKind.Lounge => new() { wall = new(.24f,.13f,.30f), low = new(.10f,.06f,.12f), floor = new(.34f,.22f,.20f), wood = new(.16f,.08f,.07f), lamp = new(1f,.55f,.42f), neon = new(.58f,.25f,1f), sign = "Int_PNeonMartini", roof = "Int_PChandelier",
             floorPieces = new[] { "Int_PSofa", "Int_PPiano", "Table", "Int_PPlant", "Int_PSofa", "Table" }, wallPieces = new[] { "Int_PFramesB", "Int_PNeonMartini", "Int_PFramesC", "Int_PFramesA" } },
-        BarKind.Club => new() { wall = new(.10f,.07f,.17f), low = new(.05f,.04f,.08f), floor = new(.16f,.14f,.20f), wood = new(.10f,.09f,.14f), lamp = new(.95f,.25f,.95f), neon = new(1f,.20f,.80f), sign = "Int_PNeonBolt", roof = "Int_PDiscoBall",
+        BarKind.Club => new() { wall = new(.10f,.07f,.17f), low = new(.05f,.04f,.08f), floor = new(.16f,.14f,.20f), wood = new(.10f,.09f,.14f), lamp = new(.95f,.25f,.95f), neon = new(1f,.15f,.62f), sign = "Int_PNeonBolt", roof = "Int_PDiscoBall",
             floorPieces = new[] { "Int_PDJBooth", "Int_PSofa", "Int_PJukebox", "Table" }, wallPieces = new[] { "Int_PNeonBolt", "Int_PNeonBolt", "Int_PNeonMartini", "Int_PTV" } },
-        BarKind.Biker => new() { wall = new(.34f,.13f,.10f), low = new(.13f,.10f,.09f), floor = new(.46f,.38f,.32f), wood = new(.22f,.12f,.07f), lamp = new(1f,.45f,.24f), neon = new(1f,.22f,.14f), sign = "Int_PNeonSkull",
+        BarKind.Biker => new() { wall = new(.34f,.13f,.10f), low = new(.13f,.10f,.09f), floor = new(.46f,.38f,.32f), wood = new(.22f,.12f,.07f), lamp = new(1f,.45f,.24f), neon = new(1f,.10f,.06f), sign = "Int_PNeonSkull",
             floorPieces = new[] { "Int_PMotorbike", "Int_PPoolTable", "Table", "Int_PKegs", "Int_PJukebox", "Table" }, wallPieces = new[] { "Int_PSkullWall", "Int_PNeonSkull", "Int_PCueRack", "Int_PDartboard", "Int_PFramesC", "Int_PSkullWall" } },
-        BarKind.Arcade => new() { wall = new(.13f,.15f,.36f), low = new(.07f,.07f,.16f), floor = new(.26f,.22f,.38f), wood = new(.14f,.14f,.26f), lamp = new(.45f,.60f,1f), neon = new(.25f,.85f,1f), sign = "Int_PNeonGhost",
+        BarKind.Arcade => new() { wall = new(.13f,.15f,.36f), low = new(.07f,.07f,.16f), floor = new(.26f,.22f,.38f), wood = new(.14f,.14f,.26f), lamp = new(.45f,.60f,1f), neon = new(.18f,.42f,1f), sign = "Int_PNeonGhost",
             floorPieces = new[] { "Int_PArcadeA", "Int_PArcadeB", "Int_PPinball", "Int_PArcadeB", "Int_PArcadeA", "Int_PArcadeA", "Int_PArcadeB", "Table" }, wallPieces = new[] { "Int_PNeonGhost", "Int_PTV", "Int_PNeonBolt", "Int_PFramesA" }, garlands = 1 },
-        BarKind.Cantina => new() { wall = new(.74f,.38f,.16f), low = new(.10f,.40f,.40f), floor = new(.78f,.46f,.32f), wood = new(.46f,.24f,.12f), lamp = new(1f,.70f,.36f), neon = new(1f,.55f,.12f), sign = "Int_PNeonPepper",
+        BarKind.Cantina => new() { wall = new(.74f,.38f,.16f), low = new(.10f,.40f,.40f), floor = new(.78f,.46f,.32f), wood = new(.46f,.24f,.12f), lamp = new(1f,.70f,.36f), neon = new(1f,.50f,.06f), sign = "Int_PNeonPepper",
             floorPieces = new[] { "Int_PCactus", "Table", "Int_PBooth", "Int_PCactus", "Table", "Int_PJukebox" }, wallPieces = new[] { "Int_PLuchaMasks", "Int_PNeonPepper", "Int_PFramesA", "Int_PFramesB" }, garlands = 3 },
-        _ => new() { wall = new(.20f,.30f,.28f), low = new(.09f,.14f,.14f), floor = new(.40f,.46f,.44f), wood = new(.16f,.18f,.18f), lamp = new(.50f,1f,.70f), neon = new(.45f,1f,.30f), sign = "Int_PNeonFlask",
+        _ => new() { wall = new(.20f,.30f,.28f), low = new(.09f,.14f,.14f), floor = new(.40f,.46f,.44f), wood = new(.16f,.18f,.18f), lamp = new(.50f,1f,.70f), neon = new(.86f,1f,.08f), sign = "Int_PNeonFlask",
             floorPieces = new[] { "Int_PStill", "Int_PSpecimens", "Table", "Int_PSpecimens", "Int_PDrum" }, wallPieces = new[] { "Int_POctopus", "Int_PNeonFlask", "Int_PFramesC", "Int_PFan" } },
     };
 
@@ -205,6 +206,7 @@ public partial class CityGenerator
         bool dance = bar.Kind == BarKind.Club;
         float room = half - (dance ? 1.2f : .62f);
         var tall = new List<(int side, float a, float b)>();
+        (int side, float z)? mantel = null;
         var pieces = new Queue<string>(Dealt(style.floorPieces));
         // The first piece is the one the place is known for: give it the first pick of a wall.
         var first = style.floorPieces[0];
@@ -247,6 +249,7 @@ public partial class CityGenerator
                     if (pool) Person(new Vector3(x, y, z + along * .5f + .42f), Vector3.back, 60);
                 }
                 if (b.max.y > 1.3f) tall.Add((side, z + along * .5f, z - along * .5f));
+                if (piece == "Int_PFireplace") mantel ??= (side, z);
                 next[k] -= along + (table ? .15f : .28f);
                 turnTo = 1 - k;
                 break;
@@ -285,6 +288,30 @@ public partial class CityGenerator
         }
         else if (style.roof != null) KitAt(inside, style.roof, new Vector3(cx, H - .06f, -2.6f), Quaternion.identity, Vector3.one, fallback);
 
+        // Core Mode: something worth stealing hangs over the fireplace (PropSpawner puts it there). No RNG, so the room stays the same.
+        if (bar.Kind == BarKind.Pub && CoreMode.On)
+        {
+            var at = mantel ?? (where == -1 ? 1 : -1, -2.1f);
+            if (mantel == null) tall.Add((at.side, at.z + .7f, at.z - .7f));
+            venue.TrophyWall = new GameObject("TrophyWall").transform;
+            venue.TrophyWall.SetParent(row, false);
+            venue.TrophyWall.SetLocalPositionAndRotation(new Vector3(cx + at.side * (half - skin - .02f), 2.36f, at.z), Quaternion.Euler(0f, at.side > 0 ? -90f : 90f, 0f));
+            // A picture light, so you see it from the door.
+            var spot = new GameObject("TrophyLight").AddComponent<Light>();
+            spot.transform.SetParent(venue.TrophyWall, false);
+            spot.transform.localPosition = new Vector3(0f, .55f, 1.3f);
+            spot.type = LightType.Point; spot.color = new Color(1f, .82f, .56f); spot.intensity = 5f; spot.range = 3f; spot.shadows = LightShadows.None;
+        }
+
+        if (CoreMode.On)
+            foreach (var (side, z) in new[] { (-1, -.62f), (1, -.62f), (-1, -1.4f), (1, -1.4f), (-1, -2.3f), (1, -2.3f), (-1, -3.2f), (1, -3.2f) })
+            {
+                var stand = new GameObject("TrophyFloor").transform;
+                stand.SetParent(row, false);
+                stand.SetLocalPositionAndRotation(new Vector3(cx + side * (half - skin - .32f), y, z), Quaternion.Euler(0f, side > 0 ? -90f : 90f, 0f));
+                venue.TrophyFloor.Add(stand);
+            }
+
         // Walls: whatever fits between the tall pieces.
         float[] hang = { -.75f, -.75f };
         turnTo = r.Next(2);
@@ -321,7 +348,7 @@ public partial class CityGenerator
     /// <summary>The same colour, a little lighter or darker: two bars of a kind never match exactly.</summary>
     static Color Tone(Color c, System.Random r) { float k = .84f + .32f * (float)r.NextDouble(); return new Color(c.r * k, c.g * k, c.b * k); }
 
-    static readonly string[] Keepers = { "NPC/Regular", "NPC/Denim", "NPC/Bomber" };
+    static readonly string[] Keepers = { "NPC/Regular", "NPC/Jock", "NPC/Curls", "NPC/Varsity" };
 
     void BarKeeper(Transform row, Vector3 pos, Quaternion rot, Transform order, BarVenue venue, int seed)
     {
@@ -416,12 +443,13 @@ public partial class CityGenerator
             var good = bar.Goods[i];
             var info = BarGoods.Get(good);
             var rail = Ledge(up, x, 1.12f);
-            var label = Plaque(rail, x, 1.04f, $"{info.Label}  ${info.Price}", new Color(.55f, 1f, .8f), out var face);
+            var label = Plaque(rail, x, 1.04f, info.Tag, new Color(.55f, 1f, .8f), out var face);
             Box("Spot", rail, new(x, .52f, .02f), new(.7f, .02f, .05f), tube, false);
             var stock = new GameObject("Goods").transform;
             stock.SetParent(rail, false);
             stock.localPosition = new Vector3(x, -.07f, .05f);
-            KitAt(stock, BarGoods.Model(good), Vector3.zero, Quaternion.Euler(0f, i == 0 ? -14f : 14f, 0f), Vector3.one * 1.25f, _ => null);
+            if (GoodModels.Shelf(good, stock) is Transform own) { own.localRotation = Quaternion.Euler(0f, i == 0 ? -14f : 14f, 0f); own.localScale = Vector3.one * 1.3f; }
+            else KitAt(stock, BarGoods.Model(good), Vector3.zero, Quaternion.Euler(0f, i == 0 ? -14f : 14f, 0f), Vector3.one * 1.25f, _ => null);
             slots.Add(new DiveDrinkShelf.Slot { x = x, y = up + .06f, half = new Vector2(.54f, .36f), good = i, plaque = face, stock = stock.gameObject, label = label });
         }
         shelf.SetSlots(slots.ToArray(), normal, selected);

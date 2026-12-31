@@ -95,7 +95,10 @@ public partial class NetworkPlayer : NetworkBehaviour
     void ApplyAppearance()
     {
         var a = _appearance.Value;
-        if (a.valid) AppearanceTarget?.Apply(a);
+        if (!a.valid) return;
+        if (_kit.Value.Hat != Loot.None) { a.hat = 0; a.hair = 3; }   // a find on your head: nothing under it but a buzz cut
+        DressFor(ref a);
+        AppearanceTarget?.Apply(a);
     }
 
     void OnAppearanceChanged(PlayerAppearance _, PlayerAppearance __) => ApplyAppearance();
@@ -107,7 +110,7 @@ public partial class NetworkPlayer : NetworkBehaviour
     {
         if (!IsServer) return;
         _mix.Value = value;
-        if (value.Empty)
+        if (value.Empty && !(CoreMode.On && value.Move != DrinkMove.None))   // Core Mode drinks carry no traits
         {
             _shot.Value = default;
             _reloadAt.Value = 0;
@@ -117,7 +120,26 @@ public partial class NetworkPlayer : NetworkBehaviour
     // Session progression is server-owned. The lifetime record is local and never grants cash.
     readonly NetworkVariable<int> _bank = new();
     public int Bank => _bank.Value;
-    public int WalletBonus => Mathf.Min(15, Bank / 150 * 5);
+    public const int WalletCap = 60;
+    public int WalletBonus => Mathf.Min(WalletCap, Bank / 150 * 5);
+
+    // How sloshed you were at your front door (Sloshed.Tier + 1, 0 = not home). Decides the pay and what you keep.
+    readonly NetworkVariable<byte> _homeTier = new();
+    public int HomeTier => _homeTier.Value >= Hauled ? _homeTier.Value - Hauled : _homeTier.Value - 1;
+    /// <summary>House powers you'll wake up with. Everyone can read it off the replicated mix and tier.</summary>
+    public DrinkMix Tomorrow => HomeTier < 0 ? default : Mix.Morning(Sloshed.Kept(HomeTier));
+    DrinkMix _wokeWith;   // host only: survives a city reroll during the briefing
+    internal DrinkMix ServerWake()
+    {
+        if (HomeTier >= 0) { _wokeWith = Tomorrow; _homeTier.Value = 0; }
+        return _wokeWith;
+    }
+    internal void ServerHome(int tier, bool hauled = false) => _homeTier.Value = (byte)(hauled ? Hauled + tier : tier + 1);
+    const byte Hauled = 200;   // + tier (always 0 outside Core Mode)
+    /// <summary>Dragged through the front door by a friend: paid, but no bonus and no powers (Core Mode: paid in full).</summary>
+    public bool HauledHome => _homeTier.Value >= Hauled;
+    /// <summary>The night is on: what you woke up with is only yours again if you make it home again.</summary>
+    internal void ServerSetOut() { _wokeWith = default; _homeTier.Value = 0; }
     const string BankKey = "BarCrawl.LifetimeEarnings.v1";
     public int LifetimeEarnings { get; private set; }
     // Stable drink and mixer IDs keep discoveries independent from menu and recipe order.
@@ -130,8 +152,7 @@ public partial class NetworkPlayer : NetworkBehaviour
 #if UNITY_EDITOR
         if (SkipProfileSave) return;
 #endif
-        PlayerPrefs.SetInt(RecipeKey(drink,mixer),1);
-        PlayerPrefs.Save();
+        SaveFile.SetInt(RecipeKey(drink,mixer),1);
     }
 #if UNITY_EDITOR
     internal bool SkipProfileSave;
@@ -150,8 +171,7 @@ public partial class NetworkPlayer : NetworkBehaviour
 #if UNITY_EDITOR
         if (SkipProfileSave) return;
 #endif
-        PlayerPrefs.SetInt(BankKey,LifetimeEarnings);
-        PlayerPrefs.Save();
+        SaveFile.SetInt(BankKey,LifetimeEarnings);
     }
 
     public int Cash
@@ -218,7 +238,7 @@ public partial class NetworkPlayer : NetworkBehaviour
     /// <summary>Owner only: a hit detected on this machine (e.g. a traffic car), applied like ReceiveHitRpc.</summary>
     public void ApplyHitLocal(Vector3 impulse, bool heavy, bool hurts = false)
     {
-        if (!IsOwner) return;
+        if (!IsOwner || Hidden) return;
         if (_combat != null) _combat.TakeHit(impulse, heavy, blockable: false, hurts: hurts);   // cars can't be blocked
         else _drunk.ApplyImpulse(impulse);
     }
@@ -268,15 +288,19 @@ public partial class NetworkPlayer : NetworkBehaviour
         if (!All.Contains(this)) All.Add(this);
         _appearance.OnValueChanged += OnAppearanceChanged;
         _applyAppearanceFrame = Time.frameCount + 1; // again next frame, after the model's own Start
+        if (IsOwner && IsServer) { _bank.Value = NightManager.KeptBank; _plungerHome.Value = NightManager.KeptGun; }
         if (IsOwner)
         {
             _appearance.Value = PlayerAppearance.Load();
             Local = this;
+            Purse.Open();
+            _outfit.Value = Purse.Worn;
+            _perks.Value = Purse.Perks;
             OpenLocker();
-            LifetimeEarnings = PlayerPrefs.GetInt(BankKey,0);
+            LifetimeEarnings = SaveFile.GetInt(BankKey,0);
             foreach (DrinkType drink in Enum.GetValues(typeof(DrinkType)))
                 foreach (Mixer mixer in new[]{Mixer.SparkDust,Mixer.Jellybeans})
-                    if (PlayerPrefs.HasKey(RecipeKey(drink,mixer))) _recipes.Add((drink,mixer));
+                    if (SaveFile.HasKey(RecipeKey(drink,mixer))) _recipes.Add((drink,mixer));
             if (_anim != null) _anim.ActionPlayed += OnLocalActionPlayed;
             _name.Value = new FixedString32Bytes(ConnectionMenu.PlayerName);
             _pc.BindCamera(null);
@@ -306,7 +330,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         _appearance.OnValueChanged -= OnAppearanceChanged;
         _pendingSpawn = null;
 #if UNITY_EDITOR
-        if (testLocker) PlayerPrefs.DeleteKey(lockerKey);
+        if (testLocker) SaveFile.SetString(lockerKey, "{}");
 #endif
         All.Remove(this);
         if (_anim != null) _anim.ActionPlayed -= OnLocalActionPlayed;
@@ -322,6 +346,14 @@ public partial class NetworkPlayer : NetworkBehaviour
         TickHealth();
         TickGear();
         TickGrip();
+        TickDrag();
+        TickPlunger();
+        TickKit();
+        TickWares();
+        TickPerks();
+        TickBurp();
+        TickEyes();
+        TickHide();
         if (FireInFlight) DrawFireball();
         if (IsOwner) OwnerUpdate();
         else RemoteUpdate();
@@ -391,6 +423,8 @@ public partial class NetworkPlayer : NetworkBehaviour
     void PingRpc(Vector3 point)
     {
         PingMarker.Spawn(point, PlayerColor(OwnerClientId), DisplayName);
+        // Pointing something out means shouting about it.
+        if (IsServer && NightManager.Instance != null) { if (Hidden) NightManager.Instance.HeardInside(this); else NightManager.Instance.Racket(transform.position, 24f); }
     }
 
     [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
@@ -422,6 +456,7 @@ public partial class NetworkPlayer : NetworkBehaviour
         float strength = info.Strength;
         _drunk.SetSobriety(_drunk.Sobriety - strength);
         if (strength <= 0f) return; // water: no wobble
+        if (Level(Perk.Burp) > 0) _burpAt = Time.time + 1.1f;
         Vector2 dir = UnityEngine.Random.insideUnitCircle.normalized;
         _drunk.ApplyImpulse(new Vector3(dir.x, 0f, dir.y) * Mathf.Lerp(0.8f, 2f, Mathf.Clamp01(strength / 0.2f)));
     }
@@ -438,12 +473,16 @@ public partial class NetworkPlayer : NetworkBehaviour
         ApplySpawnWhenReady();
     }
 
+    /// <summary>Owner: told where to stand, but that city isn't up here yet.</summary>
+    internal bool SpawnPending => _pendingSpawn.HasValue;
+
     void ApplySpawnWhenReady()
     {
         var spawn = _pendingSpawn.Value;
         var city = NightManager.Instance ? NightManager.Instance.City : null;
         if (spawn.seed != 0 && (!city || !city.HasCity || city.Seed != spawn.seed)) return;
         _pendingSpawn = null;
+        if (NightManager.Instance && NightManager.Instance.HasHouse) _pc.StandUp();
         _pc.Teleport(spawn.position, spawn.rotation);
         // Snap replicas as well. Interpolating the previous city's position
         // across the sidewalk can physically sweep a teammate out of a slot.
@@ -547,6 +586,8 @@ public partial class NetworkPlayer : NetworkBehaviour
     }
 
     // ─────────────────────────── name tag ───────────────────────────
+
+    internal Renderer NameTag => _tag != null ? _tag.renderer : null;
 
     void CreateNameTag()
     {

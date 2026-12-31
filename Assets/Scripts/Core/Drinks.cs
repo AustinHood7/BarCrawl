@@ -85,7 +85,7 @@ public static class Drinks
         DrinkMove.ExtraLife => "Extra life: one knockout doesn't count",
         DrinkMove.FlyingPress => "Flying press: Dodge in air into somebody",
         DrinkMove.LowGravity => "Low gravity: jumps float",
-        _ => "Clear move / dilute traits"
+        _ => CoreMode.On ? "Sobers you up a little" : "Clear move / dilute traits"
     };
 
     public static readonly DrinkType[] Shelf =
@@ -129,13 +129,45 @@ public static class Drinks
 public struct DrinkMix : Unity.Netcode.INetworkSerializeByMemcpy, System.IEquatable<DrinkMix>
 {
     public const float Threshold = .4f - .00001f; // tolerate float rounding at exactly 40%
+    public const int MaxPowers = 8;
     int levels;
+    uint powers;   // house powers you have collected, newest in the low 4 bits
     public DrinkMove Move { get; private set; }
     public Mixer Additive { get; private set; }
-    public bool Equals(DrinkMix other) => levels == other.levels && Move == other.Move && Additive == other.Additive;
+    public bool Equals(DrinkMix other) => levels == other.levels && powers == other.powers && Move == other.Move && Additive == other.Additive;
     public int this[Trait t] => (levels >> (3 * (int)t)) & 7;
     public bool Empty => levels == 0;
     public DrinkMix WithMove(DrinkMove move) { var next = this; next.Move = move; return next; }
+    static uint Code(DrinkMove move) => move >= DrinkMove.Eruption && move <= DrinkMove.LowGravity ? (uint)(move - DrinkMove.Eruption + 1) : 0;
+    /// <summary>House specials: they stay with you and stack, whatever you drink next.</summary>
+    public static bool IsPower(DrinkMove move) => Code(move) != 0;
+    public int PowerCount { get { int n = 0; for (uint p = powers; p != 0; p >>= 4) n++; return n; } }
+    /// <summary>Collected house powers, newest first.</summary>
+    public DrinkMove Power(int index) { uint c = powers >> (4 * index) & 15; return c == 0 ? DrinkMove.None : (DrinkMove)(c - 1 + (int)DrinkMove.Eruption); }
+    public bool Can(DrinkMove move)
+    {
+        if (Move == move) return true;
+        uint c = Code(move);
+        if (c != 0) for (uint p = powers; p != 0; p >>= 4) if ((p & 15) == c) return true;
+        return false;
+    }
+    public DrinkMix Without(DrinkMove power)
+    {
+        var next = this;
+        next.powers = 0;
+        int at = 0;
+        for (int i = 0; i < MaxPowers; i++)
+            if (Power(i) is var held && held != DrinkMove.None && held != power) next.powers |= Code(held) << (4 * at++);
+        return next;
+    }
+    public DrinkMix WithPower(DrinkMove power)
+    {
+        var next = Without(power);
+        next.powers = next.powers << 4 | Code(power);
+        return next;
+    }
+    /// <summary>What is left in the morning: only the newest few powers.</summary>
+    public DrinkMix Morning(int keep) => new() { powers = keep >= MaxPowers ? powers : powers & ((1u << (4 * keep)) - 1) };
     public DrinkMix WithMixer(Mixer additive)
     {
         var next = this;
@@ -145,7 +177,15 @@ public struct DrinkMix : Unity.Netcode.INetworkSerializeByMemcpy, System.IEquata
     public DrinkMix Pour(Drinks.Info d, Mixer additive = Mixer.Plain)
     {
         var next = this;
-        next.Move = d.Move;
+        if (CoreMode.On)
+        {
+            // One effect per drink, no traits. Water only sobers you up.
+            if (IsPower(d.Move)) next = next.WithPower(d.Move);
+            else if (d.Move != DrinkMove.None) next.Move = d.Move;
+            return next;
+        }
+        if (IsPower(d.Move)) next = next.WithPower(d.Move);   // joins the others; your bottle move stays
+        else next.Move = d.Move;
         next.Additive = d.Alcoholic ? additive : Mixer.Plain;
         for (Trait t = Rowdy; t <= Wobbly; t++)
         {
@@ -174,8 +214,12 @@ public struct DrinkMix : Unity.Netcode.INetworkSerializeByMemcpy, System.IEquata
 
     public string Summary(float drunk)
     {
-        if (Empty) return "";
-        string text = Move == DrinkMove.None ? "" : Drinks.Hint(Move) + "\n";
+        string text = "";
+        for (int i = PowerCount - 1; i >= 0; i--) text += (PowerCount > 3 ? Drinks.Hint(Power(i)).Split(':')[0] + (i > 0 && i % 2 == 1 ? "\n" : "   ") : Drinks.Hint(Power(i)) + "\n");
+        if (PowerCount > 3) text = text.TrimEnd() + "\n";
+        if (CoreMode.On) return Move == DrinkMove.None ? text : text + Drinks.Hint(Move);
+        if (Empty) return text;
+        if (Move != DrinkMove.None) text += Drinks.Hint(Move) + "\n";
         if (Additive != Mixer.Plain) text += Drinks.MixName(Additive) + " · " + Drinks.Effect(Move,Additive) + "\n";
         for (Trait t = Rowdy; t <= Wobbly; t++)
             if (this[t] > 0) text += $"{t} {this[t]}   ";
@@ -191,6 +235,7 @@ public struct DrinkMix : Unity.Netcode.INetworkSerializeByMemcpy, System.IEquata
     {
         var next = Pour(info);
         float after = Mathf.Clamp01(drunk + info.Strength);
+        if (CoreMode.On) return $"{after*100f:0}% drunk   {info.Action}";
         string prefix = $"{after*100f:0}% drunk   {info.Blurb}";
         if (after >= Threshold)
         {

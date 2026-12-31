@@ -20,6 +20,7 @@ Shader "BarCrawl/RoomPaint"
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry" }
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "Power.hlsl"
         CBUFFER_START(UnityPerMaterial)
             float4 _LampA, _LampB, _Front;
             half4 _Lamp, _Fill, _Accent;
@@ -70,7 +71,9 @@ Shader "BarCrawl/RoomPaint"
                 #if defined(_SCREEN_SPACE_OCCLUSION)
                     light *= SampleAmbientOcclusion(GetNormalizedScreenSpaceUV(i.cs));
                 #endif
-                half3 col = lerp(paint * light, paint * (0.25 + 1.5 * saturate(_LampA.w)), _Glow);
+                half power = CityPower(i.ws);
+                light = light * power + (1 - power) * half3(0.028, 0.036, 0.055) * (1 - 0.97 * _Dark);      // what the moon sends through the windows
+                half3 col = lerp(paint * light, paint * (0.25 + 1.5 * saturate(_LampA.w)) * power, _Glow * step(0.01, power));
                 return half4(MixFog(col, i.fog), 1);
             }
             ENDHLSL

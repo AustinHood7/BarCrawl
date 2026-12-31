@@ -51,7 +51,31 @@ public class DrunkPhysics : MonoBehaviour
     [SerializeField] private float simpleDampingSober = 7f;
     [SerializeField] private float simpleDampingWasted = 3.5f;
     [Tooltip("Drunkenness where the wasted extras (bigger nudges, weaker correction) start to ramp in.")]
-    [SerializeField, Range(0f, 1f)] private float wastedStart = 0.6f;
+    [SerializeField, Range(0f, 1f)] private float wastedStart = 0.4f;
+
+    [Header("Properly wasted (all ramp in past Wasted Start)")]
+    [Tooltip("Extra nudge at full drunk (fraction).")]
+    [SerializeField] private float wastedNudge = 1f;
+    [Tooltip("Lurches: every few seconds the ground tips under a wasted player. A smooth shove on the lean, so you see it coming and can steer against it.")]
+    [SerializeField] private float lurchForce = 7f;
+    [SerializeField] private Vector2 lurchEvery = new Vector2(2.2f, 4.5f);
+    [SerializeField] private float lurchTime = 0.7f;
+    [Tooltip("Largest lean while idle, wasted.")]
+    [SerializeField, Range(0f, 0.6f)] private float idleLeanWasted = 0.46f;
+
+    [Header("Drugs (the mixers; felt sober, worse with drink)")]
+    [Tooltip("Seconds until it's all the way up.")]
+    [SerializeField] private float comeUp = 6f;
+    [Tooltip("After that it rolls in waves this long (s).")]
+    [SerializeField] private float waveTime = 24f;
+    [Tooltip("Added to Impaired while you're on something: walking, punching, blocking and every weapon.")]
+    [SerializeField, Range(0f, 0.5f)] private float drugImpairment = 0.18f;
+    [Tooltip("Spark Dust: how hard your muscles twitch (lean speed), and how often (s).")]
+    [SerializeField] private float twitch = 1.5f;
+    [SerializeField] private Vector2 twitchEvery = new Vector2(0.45f, 1.3f);
+    [Tooltip("Jellybeans: the street rolls like a deck. How far it leans you, and how long one roll takes (s).")]
+    [SerializeField, Range(0f, 0.6f)] private float rollLean = 0.34f;
+    [SerializeField] private float rollTime = 5.5f;
 
     [Header("Momentum")]
     [Tooltip("How much your body's acceleration throws your balance (turns, stops, starts).")]
@@ -126,7 +150,24 @@ public class DrunkPhysics : MonoBehaviour
     public float Drunk => 1f - sobriety;
     /// <summary>0..1: how much worse you are at everything (walking, punching, every weapon). Nothing from the taxi,
     /// then it comes on early: about 0.4 after two drinks, 0.6 at half drunk, 1 wasted. Synced through sobriety.</summary>
-    public float Impaired => Mathf.Pow(Mathf.InverseLerp(0.1f, 1f, Drunk), 0.6f);
+    public float Impaired => Mathf.Min(1f, Mathf.Pow(Mathf.InverseLerp(0.1f, 1f, Drunk), 0.6f) + (Mix.Additive == Mixer.Plain ? 0f : drugImpairment));
+    /// <summary>0..1: how hard Spark Dust is hitting right now (jumpy eyes and muscles, no brakes). Comes up, then rolls in
+    /// waves, stronger the more you've drunk. Each machine counts its own waves: only the owner's move anything.</summary>
+    public float Dust { get; private set; }
+    /// <summary>0..1: how hard Jellybeans are hitting right now (the street rolls, the colours swim).</summary>
+    public float Trip { get; private set; }
+    Mixer _on;
+    float _doseT, _twitchIn;
+    void FeelDrugs(float dt)
+    {
+        var on = Mix.Additive;
+        if (on != _on) { _on = on; _doseT = 0f; }
+        _doseT += dt;
+        float wave = 0.5f - 0.5f * Mathf.Cos(_doseT / waveTime * Mathf.PI * 2f);
+        float want = Mathf.Lerp(0.6f, 1f, wave) * Mathf.Lerp(0.8f, 1f, Drunk), rate = dt / Mathf.Max(0.1f, comeUp);
+        Dust = Mathf.MoveTowards(Dust, on == Mixer.SparkDust ? want : 0f, rate);
+        Trip = Mathf.MoveTowards(Trip, on == Mixer.Jellybeans ? want : 0f, rate);
+    }
     /// <summary>Where a drunk hand really points when you aim along <paramref name="aim"/>: a slow sway you can see
     /// on the weapon and time, up to <paramref name="degrees"/> to the side. Same on every machine (synced phase).</summary>
     public Vector3 SwayAim(Vector3 aim, float degrees = 9f) => aim.sqrMagnitude < 1e-6f ? aim : SwayTurn(aim, degrees) * aim;
@@ -140,7 +181,19 @@ public class DrunkPhysics : MonoBehaviour
     }
     NetworkPlayer _player;
     public DrinkMix Mix => _player && _player.IsSpawned ? _player.Mix : default;
+    /// <summary>Is this move yours right now: the last bottle, or a house power you've collected?</summary>
+    public bool Can(DrinkMove move) => Mix.Can(move);
+    /// <summary>What Dodge does in the air. A bottle move comes first. With both house powers, steering flies you and letting go drops you.</summary>
+    public DrinkMove AirDodge(bool steering)
+    {
+        var mix = Mix;
+        if (mix.Move is DrinkMove.Dash or DrinkMove.HeavyDrop) return mix.Move;
+        bool slam = mix.Can(DrinkMove.Eruption), fly = mix.Can(DrinkMove.FlyingPress);
+        return fly && (steering || !slam) ? DrinkMove.FlyingPress : slam ? DrinkMove.Eruption : DrinkMove.None;
+    }
     public bool Wears(BarGood good) => _player && _player.IsSpawned && _player.Has(good);
+    public bool Wears(Ware ware) => _player && _player.Wears(ware);
+    public int Level(Perk perk) => _player ? _player.Level(perk) : 0;
     public float Level(Trait trait) => Mix[trait] * (.1f + .15f * Drunk);
     public bool Combo(Trait a, Trait b) => Drunk >= DrinkMix.Threshold && Mix.Pair(a,b);
     public bool Liability => Drunk >= DrinkMix.Threshold && Mix.Liability;
@@ -206,6 +259,8 @@ public class DrunkPhysics : MonoBehaviour
     private float _idleTimer, _idleBlend;
     private float _staggerTime, _staggerLimit;
     private float _hardHitTimer, _impactTimer;
+    private float _lurchIn = 2f, _lurchLeft;
+    private Vector2 _lurchDir;
     private PlayerInputReader _input;
 
     void Awake()
@@ -217,6 +272,7 @@ public class DrunkPhysics : MonoBehaviour
 
     void Update()
     {
+        FeelDrugs(Time.deltaTime);
         if (!debugSobrietyKeys) return;
         if (_input == null) _input = GetComponent<PlayerInputReader>();
         if (_input == null) return;
@@ -259,8 +315,41 @@ public class DrunkPhysics : MonoBehaviour
                                  Mathf.PerlinNoise(_seed + 37.1f, _noiseT) * 2f - 1f);
         Vector2 n2 = new Vector2(Mathf.PerlinNoise(_noiseT * 2.7f, _seed + 19.3f) * 2f - 1f,
                                  Mathf.PerlinNoise(_seed + 53.7f, _noiseT * 2.7f) * 2f - 1f);
-        Vector2 force = (n1 + 0.5f * n2) * (nudgeStrength * (1f + .5f * Level(Trait.Social) + (Liability ? .6f : 0f)) * Impaired * (1f + nudgeWastedBoost * wasted)
+        Vector2 force = (n1 + 0.5f * n2) * (nudgeStrength * (1f + .5f * Level(Trait.Social) + (Liability ? .6f : 0f)) * Impaired * (1f + (nudgeWastedBoost + wastedNudge) * wasted)
                                             * Mathf.Lerp(1f, idleNudgeScale, _idleBlend));
+
+        // Lurches: one long heave across your path, never a snap.
+        if (wasted > 0.05f && !hit && _graceTimer <= 0f)
+        {
+            _lurchIn -= dt;
+            if (_lurchIn <= 0f)
+            {
+                _lurchIn = Mathf.Lerp(lurchEvery.y, lurchEvery.x, wasted) * UnityEngine.Random.Range(0.8f, 1.3f);
+                _lurchLeft = lurchTime;
+                Vector2 across = moving ? new Vector2(-intent.y, intent.x).normalized : UnityEngine.Random.insideUnitCircle.normalized;
+                _lurchDir = (UnityEngine.Random.value < 0.5f ? -across : across) + UnityEngine.Random.insideUnitCircle * 0.35f;
+            }
+        }
+        if (_lurchLeft > 0f)
+        {
+            force += _lurchDir * (lurchForce * wasted * Mathf.Sin(Mathf.Clamp01(_lurchLeft / lurchTime) * Mathf.PI));
+            _lurchLeft -= dt;
+        }
+
+        // Spark Dust: muscles that won't sit still. Small jerks, never enough to put you over.
+        if (Dust > 0.05f && !hit && _graceTimer <= 0f && (_twitchIn -= dt) <= 0f)
+        {
+            _twitchIn = UnityEngine.Random.Range(twitchEvery.x, twitchEvery.y);
+            _leanVel += UnityEngine.Random.insideUnitCircle.normalized * (twitch * Dust);
+        }
+        // Jellybeans: one long roll from side to side, slowly turning. You can feel the next one coming.
+        if (Trip > 0.01f)
+        {
+            float heading = _doseT * 0.13f;
+            Vector2 axis = new Vector2(Mathf.Cos(heading), Mathf.Sin(heading));
+            if (moving) axis = new Vector2(-intent.y, intent.x).normalized;
+            force += axis * (Mathf.Sin(_doseT / rollTime * Mathf.PI * 2f) * rollLean * Trip * Mathf.Max(Settle(d), 5f));
+        }
 
         // 2. Settle back upright (weak when drunk); off your feet only steps save you.
         float settle = Settle(d);
@@ -287,7 +376,7 @@ public class DrunkPhysics : MonoBehaviour
         {
             Vector2 off = new Vector2(IdleOffset.x, IdleOffset.z);
             Vector2 want = Vector2.ClampMagnitude(-off * idleTetherGain, idleLeanMax * 0.8f);
-            force += (want - _lean) * (idleTetherStiffness * _idleBlend);
+            force += (want - _lean) * (idleTetherStiffness * _idleBlend * (1f - 0.65f * wasted));
         }
 
         // 7. Hits: only an impact can tip you past the point of no return.
@@ -319,7 +408,7 @@ public class DrunkPhysics : MonoBehaviour
         if (_impactTimer > 0f) _impactTimer -= dt;
 
         // Idle: a hard cap (eased in by the idle blend) so the shuffle stays a shuffle.
-        float cap = hit ? 1.05f : Mathf.Lerp(freeLeanLimit + 0.15f, idleLeanMax, _idleBlend);
+        float cap = hit ? 1.05f : Mathf.Lerp(freeLeanLimit + 0.15f, Mathf.Lerp(idleLeanMax, idleLeanWasted, wasted), _idleBlend);
         if (_lean.magnitude > cap)
         {
             Vector2 dir = _lean.normalized;
@@ -433,6 +522,7 @@ public class DrunkPhysics : MonoBehaviour
     {
         _lean = Vector2.zero;
         _leanVel = Vector2.zero;
+        _lurchLeft = 0f;
         _staggerTime = 0f;
         if (IsStaggering)
         {

@@ -31,7 +31,7 @@ public partial class NightManager
     NetworkList<Gear> _gear;
     readonly WeaponModel[] models = new WeaponModel[Slots];
     readonly Vector3[] lastPosition = new Vector3[Slots];
-    public bool CanUseGear => CurrentPhase == NightPhase.Run || CurrentPhase == NightPhase.Briefing;
+    public bool CanUseGear => CurrentPhase is NightPhase.Run or NightPhase.Briefing or NightPhase.FirstBar;
     public Gear Equipped(ulong id)
     {
         if (IsSpawned)
@@ -44,7 +44,7 @@ public partial class NightManager
         _gear.Clear();
         _takenAmmo.Value = 0;
         _sold.Value = 0;
-        if (!city.MeetingDoor) return;
+        if (Core || !city.MeetingDoor) return;
         for (int i = 0; i < 2; i++)
         {
             Vector3 at = city.MeetingDoor.TransformPoint(i == 0 ? -1.03f : 1.03f, -.54f, -.47f);
@@ -86,6 +86,7 @@ public partial class NightManager
             if (prop && prop.IsHeld && prop.HolderId == player.OwnerClientId) return;
         var item = Nearby(player);
         if (item.Kind != requested) return;
+        if (Core && player.Kit.Hand != Loot.None) return;   // one hand, and it's full
         item.Owner = player.OwnerClientId;
         int slot = item.Slot;
         lastPosition[slot] = player.transform.position;
@@ -151,6 +152,7 @@ public partial class NightManager
 
     void IssueGear(NetworkPlayer player)
     {
+        if (Core) return;   // the locker keeps what's in it
         if (player.Armed || player.Grappling || player.FistUp || _gear.Count >= Slots)
         {
             player.ClearLoadout();
@@ -189,7 +191,7 @@ public partial class NightManager
 
     void UpdateAmmo()
     {
-        bool running = CurrentPhase == NightPhase.Run && city;
+        bool running = CurrentPhase == NightPhase.Run && city && !Core;
         for (int i=0; i<boxes.Length; i+=2)
         {
             if (!running || i >= city.Bars.Count || (_takenAmmo.Value & (1<<i)) != 0)

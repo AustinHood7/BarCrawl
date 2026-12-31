@@ -22,7 +22,7 @@ public partial class NightManager
 
     void TickChaos()
     {
-        if (CurrentPhase!=NightPhase.Run || ClockMinutes>=SunriseMinutes) return;
+        if (Core || CurrentPhase!=NightPhase.Run || ClockMinutes>=SunriseMinutes) return;
         // Keep the pressure steady even when the displayed clock speeds up at last call.
         int total=Mathf.Min(80,_trouble+Mathf.FloorToInt(RunSeconds/10f));
         if (total>Chaos) _chaos.Value=total;
@@ -30,7 +30,7 @@ public partial class NightManager
 
     internal void ReportTrouble(ulong id,int points,bool fight=false)
     {
-        if (!IsServer || CurrentPhase!=NightPhase.Run || ClockMinutes>=SunriseMinutes ||
+        if (!IsServer || Core || CurrentPhase!=NightPhase.Run || ClockMinutes>=SunriseMinutes ||
             Chaos>=80 || IsHome(id) || !NetworkManager.ConnectedClients.ContainsKey(id)) return;
         if (fight)
         {

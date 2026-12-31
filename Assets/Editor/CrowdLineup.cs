@@ -38,6 +38,9 @@ public static class CrowdLineup
             Lamp(new Vector3(20, 20, 0), 1.2f, new Color(1, .85f, .7f));
 
             Sheet("native", 4, i => (Models[i], null, 0));
+            // Bodies in their own clothes next to the two they are measured against, then each one as the street dresses it.
+            Sheet("cast", 5, i => (i < 3 ? NewCastSetup.Names[i] : i == 3 ? "Regular" : "Bartender", null, 0));
+            foreach (string body in NewCastSetup.Names) Sheet("cast_" + body, 8, i => (body, null, 2000 + i * 977));
             for (int s = 0; s < 3; s++)
             {
                 int k = s * 8;
@@ -61,7 +64,7 @@ public static class CrowdLineup
     }
 
     // The same choice as PedestrianSystem.Spawn, roughly.
-    static string Pick(int i) => i % 5 == 4 ? "Regular" : i % 2 == 0 ? "Denim" : "Bomber";
+    static string Pick(int i) => i % 5 == 4 ? "Regular" : NewCastSetup.Names[i % 3];
 
     static GameObject Node(string label)
     {
@@ -117,7 +120,7 @@ public static class CrowdLineup
         {
             var mesh = new Mesh();
             trash.Add(mesh);
-            layer.BakeMesh(mesh);
+            layer.BakeMesh(mesh, true);
             var copy = Node("Baked");
             copy.transform.SetParent(layer.transform, false);
             copy.AddComponent<MeshFilter>().sharedMesh = mesh;

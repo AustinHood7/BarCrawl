@@ -18,7 +18,7 @@ public class CityLightCuller : MonoBehaviour
     [SerializeField] private float fadeTime = 0.45f;
     [SerializeField] private float interval = 0.2f;
 
-    class Entry { public Light light; public float baseIntensity, weight; public bool want; public float key; }
+    class Entry { public Light light; public float baseIntensity, weight, scale = 1f, power = 1f; public bool want, dirty, mains; public float key; }
 
     static CityLightCuller _instance;
     readonly List<Entry> _entries = new();
@@ -29,17 +29,29 @@ public class CityLightCuller : MonoBehaviour
     public static int Count => _instance != null ? _instance._entries.Count : 0;
     public static int Active { get; private set; }
 
-    public static void Register(Light l)
+    /// <param name="mains">On the town's electricity (<see cref="CityPower"/>). Car lights and things that shine by themselves aren't: they follow <see cref="CityPower.Battery"/>.</param>
+    public static void Register(Light l, bool mains = true)
     {
         if (l == null || !Application.isPlaying) return;
         if (_instance == null) _instance = new GameObject("CityLightCuller").AddComponent<CityLightCuller>();
         if (_instance._byLight.ContainsKey(l)) return;
-        var e = new Entry { light = l, baseIntensity = l.intensity, weight = 0f, want = false };
+        var e = new Entry { light = l, baseIntensity = l.intensity, weight = 0f, want = false, mains = mains };
         l.intensity = 0f;
         l.enabled = false;
         _instance._entries.Add(e);
         _instance._byLight[l] = e;
         _instance._next = 0f;   // pick on the next frame, so new lights don't sit dark
+    }
+
+    /// <summary>Not on the town's electricity: headlights and such (tests).</summary>
+    internal static bool OnBattery(Light l) => l != null && _instance != null && _instance._byLight.TryGetValue(l, out var e) && !e.mains;
+
+    /// <summary>A lamp that flickers (any factor) or has died (0) since the city was built.</summary>
+    public static void Scale(Light l, float factor)
+    {
+        if (l == null || _instance == null || !_instance._byLight.TryGetValue(l, out var e)) return;
+        e.scale = factor;
+        e.dirty = true;
     }
 
     public static void RegisterAll(Transform root)
@@ -64,11 +76,18 @@ public class CityLightCuller : MonoBehaviour
         {
             var e = _entries[i];
             float target = e.want ? 1f : 0f;
-            if (Mathf.Approximately(e.weight, target)) continue;
+            if (e.mains && e.light != null && (e.power < 1f || !CityPower.Off))
+            {
+                float power = CityPower.At(e.light.transform.position);
+                if (power != e.power) { e.power = power; e.dirty = true; }
+            }
+            else if (!e.mains && e.power != CityPower.Battery) { e.power = CityPower.Battery; e.dirty = true; }
+            if (Mathf.Approximately(e.weight, target) && !e.dirty) continue;
+            e.dirty = false;
             e.weight = Mathf.MoveTowards(e.weight, target, step);
             if (e.light == null) continue;
-            e.light.intensity = e.baseIntensity * e.weight;
-            e.light.enabled = e.weight > 0.001f;
+            e.light.intensity = e.baseIntensity * e.weight * e.scale * e.power;
+            e.light.enabled = e.weight * e.scale * e.power > 0.001f;
         }
     }
 
@@ -86,7 +105,7 @@ public class CityLightCuller : MonoBehaviour
             if (Vector3.Dot(d, fwd) < 0f) k *= behindPenalty;
             e.key = k;
             e.want = false;
-            if (k < max2 && e.light.gameObject.activeInHierarchy) _sorted.Add(e);
+            if (k < max2 && e.scale > 0f && e.power > 0f && e.light.gameObject.activeInHierarchy) _sorted.Add(e);
         }
         if (_byLight.Count != _entries.Count)
         {

@@ -119,6 +119,7 @@ public class PedestrianNet : MonoBehaviour
         _nextHeavy.Clear();
         _boots.Clear();
         _spared.Clear();
+        _nextHeard.Clear();
     }
 
     void Unregister()
@@ -189,6 +190,7 @@ public class PedestrianNet : MonoBehaviour
     /// <summary>Host: the nearest idle people around <paramref name="point"/> react by personality.</summary>
     void Bystanders(Vector3 point, float radius, ulong culprit, int exclude)
     {
+        if (NightManager.Instance != null) NightManager.Instance.Racket(point, radius);
         if (_peds == null) return;
         _near.Clear();
         float r2 = radius * radius;
@@ -292,6 +294,12 @@ public class PedestrianNet : MonoBehaviour
         Decide(sender, id, impulse, (PedHitKind)kind, (GuardDirection)incoming);
     }
 
+    /// <summary>Host: something nobody wants to be near just happened here (a skin suit came apart). Not their own doing: <paramref name="notThem"/> stays as they are.</summary>
+    internal void Fright(Vector3 point, ulong near, int notThem)
+    {
+        if (NetworkManager.Singleton.IsServer) Bystanders(point, 16f, near, notThem);
+    }
+
     internal void ShotNoise(ulong shooter,Vector3 point)
     {
         if (NetworkManager.Singleton.IsServer) Bystanders(point,23f,shooter,-1);
@@ -330,6 +338,15 @@ public class PedestrianNet : MonoBehaviour
         }
     }
 
+    bool _runOver;
+    /// <summary>Host: a car did that, and nobody stays up for a car. It's nobody's fight either, so no friends come.</summary>
+    internal void RunOver(ulong culprit, int id, Vector3 impulse)
+    {
+        if (!NetworkManager.Singleton.IsServer) return;
+        _runOver = true;
+        try { Decide(culprit, id, impulse, PedHitKind.Throw, GuardDirection.None); } finally { _runOver = false; }
+    }
+
     void Decide(ulong sender, int id, Vector3 impulse, PedHitKind kind, GuardDirection incoming)
     {
         var body = _peds != null ? _peds.Find(id) : null;
@@ -360,14 +377,15 @@ public class PedestrianNet : MonoBehaviour
             if (reporter == null || (reporter.transform.position - body.transform.position).sqrMagnitude > maxReportDistance * maxReportDistance) return;
             guarded = kind == PedHitKind.Punch && incoming != GuardDirection.None &&
                 body.GuardSide != GuardDirection.None && body.Facing(reporter.transform.position);
-            if (guarded && body.GuardSide == incoming)
+            bool walled = kind == PedHitKind.Punch && body.Walled && body.Facing(reporter.transform.position);
+            if (walled || guarded && body.GuardSide == incoming)
             {
                 body.Combat?.Provoke(sender, 0f, Time.time);
                 Broadcast(new Event { id = id, reaction = PedReaction.Block, point = reporter.transform.position,
                     target = sender, time = NetworkManager.Singleton.ServerTime.Time });
                 if (body.Combat != null && body.Combat.Profile.pressesAfterBlock &&
                     body.Combat.Ready(Time.time) && body.CanRiposte(reporter))
-                    TryCounter(body, reporter, PedestrianBody.MirrorSide(incoming), true);
+                    TryCounter(body, reporter, PedestrianBody.MirrorSide(incoming == GuardDirection.None ? GuardDirection.Left : incoming), true);
                 return;
             }
         }
@@ -396,7 +414,7 @@ public class PedestrianNet : MonoBehaviour
                 if (reaction == PedReaction.Down) body.Combat.Floor();
             }
             // Taken low in the middle of a charge, or tackled with the money: nobody stays up for that.
-            if (body.Rushing && kind is PedHitKind.Kick or PedHitKind.Throw or PedHitKind.Prop || body.Loot > 0 && force >= 2.5f)
+            if (body.Rushing && kind is PedHitKind.Kick or PedHitKind.Throw or PedHitKind.Prop || body.Loot > 0 && force >= 2.5f || _runOver)
             {
                 reaction = PedReaction.Down;
                 body.Combat.Floor();
@@ -438,12 +456,27 @@ public class PedestrianNet : MonoBehaviour
                               health = Pack(health), stun = Pack(stun), damage = (byte)Mathf.Clamp(Mathf.RoundToInt(damage), 0, 255),
                               time = NetworkManager.Singleton.ServerTime.Time });
         if (body.Loot > 0 && reaction == PedReaction.Down) Recover(body);
-        else if (kind != PedHitKind.Body && (reaction == PedReaction.Down || body.Combat != null && started)) Rally(body, sender);
+        else if (!_runOver && kind != PedHitKind.Body && (reaction == PedReaction.Down || body.Combat != null && started)) Rally(body, sender);
         if (reaction == PedReaction.Down)
         {
             if (body.Combat != null) Unnerve(body, sender);
+            NightManager.Instance?.ServerRivalDown(body);
+            NightManager.Instance?.ServerFoeDown(body, sender);
+            if (culprit != null) culprit.ServerFloored(at);
             Bystanders(at, knockdownRadius, sender, id);
         }
+    }
+
+    /// <summary>Host: a camera flash full in the face. Nobody goes down from it, everybody loses the thread.</summary>
+    internal void Dazzle(PedestrianBody body, NetworkPlayer by)
+    {
+        if (body.Current is PedestrianBody.State.Down or PedestrianBody.State.GettingUp) return;
+        float seconds = body.StaggerTime(true) * 1.4f;
+        body.LastEventTime = Time.time;
+        if (body.Combat != null) { body.Combat.OpenUntil = Time.time + seconds + .2f; EndTurn(body.Id, 1.2f); }
+        Vector3 away = Vector3.ProjectOnPlane(body.transform.position - by.transform.position, Vector3.up).normalized;
+        Broadcast(new Event { id = body.Id, reaction = PedReaction.Stagger, point = by.transform.position, target = by.OwnerClientId, impulse = away * 2.5f, duration = seconds,
+            health = Pack(body.Combat != null ? body.Combat.Health(Time.time) : 1f), stun = Pack(body.Combat != null ? body.Combat.Stun : 0f), time = NetworkManager.Singleton.ServerTime.Time });
     }
 
     // Only the host commits a fighter. Give a player room to respond in a crowd.
@@ -570,6 +603,7 @@ public class PedestrianNet : MonoBehaviour
     {
         var s = _boots[player.OwnerClientId];
         s.next = Time.time + 1.7f;
+        s.seen = Time.time + 1.5f;   // nobody asks while the only one there is busy kicking: still the same fall
         s.count++;
         _boots[player.OwnerClientId] = s;
         SendCombatAction(body, PedReaction.Stomp, player.OwnerClientId, player.transform.position);
@@ -594,7 +628,25 @@ public class PedestrianNet : MonoBehaviour
         EndTurn(body.Id, hit ? .9f : .5f);
         if (trip) Trip(body, player.OwnerClientId, direction);
         else SendCombatAction(body, PedReaction.StopCombo, player.OwnerClientId, player.transform.position);
+        if (hit && body.Combat != null && body.Combat.Profile.mugs) Snatch(body, player);
         if (hit) Bystanders(player.transform.position, punchRadius, player.OwnerClientId, body.Id);
+    }
+
+    // He ran you down for your money, and that's all he came for.
+    void Snatch(PedestrianBody body, NetworkPlayer player)
+    {
+        var night = NightManager.Instance;
+        if (Calm || night == null || night.CurrentPhase != NightPhase.Run || body.Loot > 0 || body.Hurt || player.Cash < 1 && night.Carried(player.OwnerClientId) < 1 || player.Has(BarGood.MoneyBelt)) return;
+        body.Combat.Disengage();
+        Steal(body, player);
+    }
+
+    /// <summary>Host: this one isn't a person any more.</summary>
+    internal void Forget(PedestrianBody body)
+    {
+        EndTurn(body.Id, .5f);
+        body.Combat?.Disengage();
+        body.DropWeapon();
     }
 
     internal void Trip(PedestrianBody body, ulong target, Vector3 direction) =>
@@ -632,6 +684,69 @@ public class PedestrianNet : MonoBehaviour
         }
     }
 
+    /// <summary>Host: somebody took something off the wall. Whoever is in there and can walk comes after them.</summary>
+    internal void Robbed(ulong thief, Vector3 at)
+    {
+        var player = PlayerOf(thief);
+        if (Calm || _peds == null || player == null || player.KnockedOut) return;
+        _crew.Clear();
+        foreach (var b in _peds.Bodies)
+            if (b != null && b.Id < 20000 && !b.Hurt && b.CanJoin && (b.Combat == null || !b.Combat.Engaged && !b.Combat.Scared(Time.time)) &&
+                (b.transform.position - at).sqrMagnitude < 18f * 18f) _crew.Add(b);
+        _crew.Sort((a, b) => (a.transform.position - at).sqrMagnitude.CompareTo((b.transform.position - at).sqrMagnitude));
+        int most = NetworkPlayer.All.Count >= 3 ? 3 : 2;
+        for (int i = 0; i < _crew.Count && i < most; i++)
+        {
+            var b = _crew[i];
+            b.Recruit();
+            b.Combat.Provoke(thief, 0f, Time.time);
+            b.LastEventTime = Time.time;
+            SendCombatAction(b, PedReaction.Pursue, thief, player.transform.position, CombatShouts.Robbed);
+        }
+    }
+
+    readonly Dictionary<ulong, float> _nextHeard = new();
+    /// <summary>Host: somebody is walking off with something loud. Now and then one more person comes to have a word.</summary>
+    internal void Overheard(ulong thief, Vector3 at)
+    {
+        if (Calm || _peds == null || Twists.Now == Twist.Storm || _nextHeard.TryGetValue(thief, out float next) && Time.time < next) return;
+        var player = PlayerOf(thief);
+        if (player == null || player.KnockedOut) return;
+        PedestrianBody nearest = null;
+        float best = 15f * 15f;
+        int busy = 0;
+        foreach (var b in _peds.Bodies)
+        {
+            if (b == null) continue;
+            if (b.Combat != null && b.Combat.Engaged && b.Combat.Target == thief) busy++;
+            if (b.Id >= 20000 || b.Hurt || !b.CanJoin || b.Combat != null && (b.Combat.Engaged || b.Combat.Scared(Time.time))) continue;
+            float d = (b.transform.position - at).sqrMagnitude;
+            if (d < best) { best = d; nearest = b; }
+        }
+        if (nearest == null || busy >= 3) return;
+        _nextHeard[thief] = Time.time + 14f;
+        nearest.Recruit();
+        nearest.Combat.Provoke(thief, 0f, Time.time);
+        nearest.LastEventTime = Time.time;
+        SendCombatAction(nearest, PedReaction.Pursue, thief, player.transform.position, CombatShouts.Loud);
+    }
+
+    /// <summary>Host: they can't see you any more. Whoever was after this player gives up looking.</summary>
+    internal int LoseTrack(ulong player, Vector3 at, float range)
+    {
+        if (_peds == null) return 0;
+        int lost = 0;
+        foreach (var b in _peds.Bodies)
+        {
+            if (b == null || b.Hurt || b.Combat == null || !b.Combat.Engaged || b.Combat.Target != player || (b.transform.position - at).sqrMagnitude > range * range) continue;
+            EndTurn(b.Id, .4f);
+            b.Combat.Disengage();
+            SendCombatAction(b, PedReaction.Disengage, player, at, 4f);
+            lost++;
+        }
+        return lost;
+    }
+
     /// <summary>One of theirs just hit the pavement. Somebody may decide it isn't worth it.</summary>
     void Unnerve(PedestrianBody down, ulong culprit)
     {
@@ -642,6 +757,7 @@ public class PedestrianNet : MonoBehaviour
             if ((b.transform.position - down.transform.position).sqrMagnitude > 144f) continue;
             if (Hash01(b.Id, ++_eventCount) >= b.Combat.Profile.panic * (1.4f - b.Combat.Health(Time.time))) continue;
             b.Combat.Break(Time.time);
+            NightManager.Instance?.ServerFoeDown(b, culprit);   // ran for it: that counts
             SendCombatAction(b, PedReaction.Retreat, culprit, down.transform.position);
             return;
         }
@@ -668,7 +784,8 @@ public class PedestrianNet : MonoBehaviour
 
     internal void Steal(PedestrianBody thief, NetworkPlayer player)
     {
-        int cash = Mathf.Min(player.Cash, Mathf.Clamp(Mathf.RoundToInt(player.Cash * 0.4f), 5, 40)), bar = 0;
+        int cash = Mathf.Min(player.Cash, player.Wears(Ware.FannyPack) ? player.Cash : Mathf.Clamp(Mathf.RoundToInt(player.Cash * 0.4f), 5, 40)), bar = 0;
+        if (player.Level(Perk.Sock) > 0) cash = Mathf.RoundToInt(cash * PerkTable.SockShare);
         int haul = NightManager.Instance != null ? NightManager.Instance.ServerTakeHaul(player.OwnerClientId, out bar) : 0;
         int amount = cash + haul;
         if (amount <= 0)

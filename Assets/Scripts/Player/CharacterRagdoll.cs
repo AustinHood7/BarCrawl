@@ -9,8 +9,8 @@ using UnityEngine;
 /// When the player falls (<see cref="PlayerController.IsFallen"/>) the Animator stops, the hips are
 /// detached from the player root (so the root can chase the body without dragging it) and the body
 /// goes limp with the player's velocity plus a shove in the fall direction. When getting up starts,
-/// the pose is captured, the skeleton re-attached, the Animator resumes (the get-up clip) and the
-/// bones blend from the ragdoll pose into it.
+/// the skeleton is re-attached and <see cref="GetUpMotion"/> carries the body from the pose it's really lying in,
+/// through hands and knees or a sit-up, onto its feet. Falls that played a clip get up the same way.
 ///
 /// Runs on every machine: owners from their own fall, remote copies from the synced fallen /
 /// getting-up flags. The limp body itself is local (not synced); the player root follows the
@@ -52,13 +52,20 @@ public class CharacterRagdoll : MonoBehaviour
     Vector3 _hipsLocalPos; Quaternion _hipsLocalRot;
     Transform[] _bones;                  // every transform under the hips (for capture / blend)
     Vector3[] _capPos; Quaternion[] _capRot;
-    bool _built, _active, _wasFallen, _wasGettingUp;
+    bool _built, _active, _wasGettingUp;
     float _blend = -1f;
+    GetUpMotion _getUp;
 
     /// <summary>True while the body is limp (physics-driven).</summary>
     public bool Active => _active;
     /// <summary>True while limp or blending back into animation (the animator layer should keep its hands off).</summary>
-    public bool Busy => _active || _blend >= 0f;
+    public bool Busy => _active || _blend >= 0f || Rising;
+    /// <summary>True while <see cref="GetUpMotion"/> is putting the body back on its feet.</summary>
+    public bool Rising => _getUp != null && _getUp.Playing;
+    /// <summary>The way the body getting up right now is going to face.</summary>
+    public Vector3 RiseDirection => _getUp.Direction;
+    /// <summary>The way this body will face once it stands up from how it's lying now.</summary>
+    public Vector3 StandDirection => _getUp != null && _getUp.Ready ? _getUp.StandDirection : transform.forward;
     public Vector3 HipsPosition => _hips != null ? _hips.position : transform.position;
     public Vector3 HeadPosition => _head != null ? _head.position : transform.position + Vector3.up;
     public Vector3 HipsVelocity => _parts.Count > 0 && _parts[0].rb != null ? _parts[0].rb.linearVelocity : Vector3.zero;
@@ -162,6 +169,7 @@ public class CharacterRagdoll : MonoBehaviour
         _bones = _hips.GetComponentsInChildren<Transform>(true);
         _capPos = new Vector3[_bones.Length];
         _capRot = new Quaternion[_bones.Length];
+        _getUp = new GetUpMotion(_animator);
         _built = true;
     }
 
@@ -258,9 +266,12 @@ public class CharacterRagdoll : MonoBehaviour
     {
         if (!_built || _pc == null) return;
         bool fallen = _pc.IsFallen, gettingUp = _pc.IsGettingUp;
-        if (fallen && !_wasFallen && !gettingUp && _pc.FallRagdolls) GoLimp();
-        if (_active && (gettingUp && !_wasGettingUp || !fallen)) Recover();
-        _wasFallen = fallen;
+        // By state, not by the moment of falling: a knockout can turn a clip fall limp, and late joiners arrive after it.
+        if (fallen && !gettingUp && !_active && _pc.FallRagdolls) GoLimp();
+        // Halfway up and down again: the limp body takes over from the pose it got to.
+        if (Rising && fallen && !gettingUp) _getUp.Stop();
+        if (gettingUp && !_wasGettingUp) GetUp(_pc.GetUpTime, _pc.Drunkness.Impaired);
+        else if (_active && !fallen) Recover();
         _wasGettingUp = gettingUp;
     }
 
@@ -278,6 +289,7 @@ public class CharacterRagdoll : MonoBehaviour
         dir = dir.sqrMagnitude > 0.0001f ? dir.normalized : transform.forward;
         _active = true;
         _blend = -1f;
+        _getUp.Stop();
 
         _animator.enabled = false;
         _hips.SetParent(null, true);   // the player root may now move without dragging the body
@@ -316,11 +328,115 @@ public class CharacterRagdoll : MonoBehaviour
         }
     }
 
+    // ─────────────────────────── being dragged ───────────────────────────
+
+    // Somebody has you by a wrist or an ankle. Every machine pulls its own copy of the body toward that player's
+    // hand; the owner's copy is the real one (the player root follows its hips).
+    class Tow { public ulong who; public int limb; public Rigidbody hand; public ConfigurableJoint joint; public float seen; }
+    readonly List<Tow> _tows = new();
+    static PhysicsMaterial _slick;
+    public const int Limbs = 4;
+    public bool Towed => _tows.Count > 0;
+    public IEnumerable<Collider> Colliders { get { foreach (var p in _parts) yield return p.col; } }
+
+    static HumanBodyBones TowBone(int limb) => limb switch
+    {
+        0 => HumanBodyBones.LeftLowerArm, 1 => HumanBodyBones.RightLowerArm,
+        2 => HumanBodyBones.LeftLowerLeg, _ => HumanBodyBones.RightLowerLeg,
+    };
+
+    /// <summary>Where you'd take hold: wrists 0 and 1, ankles 2 and 3 (world).</summary>
+    public Vector3 LimbEnd(int limb)
+    {
+        if (!_built) return transform.position;
+        return _animator.GetBoneTransform(limb switch
+        {
+            0 => HumanBodyBones.LeftHand, 1 => HumanBodyBones.RightHand,
+            2 => HumanBodyBones.LeftFoot, _ => HumanBodyBones.RightFoot,
+        }).position;
+    }
+
+    /// <summary>Call every physics step while <paramref name="who"/> holds on; stops by itself when the calls stop.</summary>
+    public void Pull(ulong who, int limb, Vector3 hand, float strength)
+    {
+        if (!_active) return;
+        var tow = _tows.Find(t => t.who == who);
+        if (tow != null && tow.limb != limb) { Release(tow); tow = null; }
+        if (tow == null)
+        {
+            var part = _parts.Find(p => p.bone == TowBone(limb));
+            var holder = new GameObject("Tow hand").AddComponent<Rigidbody>();
+            holder.isKinematic = true;
+            holder.position = holder.transform.position = LimbEnd(limb);   // take up the slack from where it lies
+            var joint = part.t.gameObject.AddComponent<ConfigurableJoint>();
+            joint.autoConfigureConnectedAnchor = false;
+            joint.connectedBody = holder;
+            joint.anchor = part.t.InverseTransformPoint(LimbEnd(limb));
+            joint.connectedAnchor = Vector3.zero;
+            tow = new Tow { who = who, limb = limb, hand = holder, joint = joint };
+            _tows.Add(tow);
+            if (_slick == null) _slick = new PhysicsMaterial("Dragged") { dynamicFriction = 0.3f, staticFriction = 0.35f, frictionCombine = PhysicsMaterialCombine.Minimum };
+            foreach (var p in _parts) p.col.sharedMaterial = _slick;
+            SetStiff(false);
+        }
+        var drive = new JointDrive { positionSpring = 2600f, positionDamper = 260f, maximumForce = strength };
+        tow.joint.xDrive = tow.joint.yDrive = tow.joint.zDrive = drive;
+        tow.hand.MovePosition(Vector3.MoveTowards(tow.hand.position, hand, 9f * Time.fixedDeltaTime));
+        tow.seen = Time.fixedTime;
+        // Pulled taut, the body rides up over whatever it caught on (curbs mostly).
+        float lift = 7f * Mathf.InverseLerp(0.45f, 0.9f, Vector3.Distance(tow.hand.position, LimbEnd(limb)));
+        foreach (var p in _parts) { p.rb.WakeUp(); if (lift > 0f) p.rb.AddForce(Vector3.up * lift, ForceMode.Acceleration); }
+    }
+
+    void Release(Tow tow)
+    {
+        if (tow.joint != null) Destroy(tow.joint);
+        if (tow.hand != null) Destroy(tow.hand.gameObject);
+        _tows.Remove(tow);
+        if (_tows.Count == 0) foreach (var p in _parts) p.col.sharedMaterial = null;
+    }
+
+    void ReleaseAll() { for (int i = _tows.Count - 1; i >= 0; i--) Release(_tows[i]); }
+
+    /// <summary>Remote copies: keep the local limp body with the owner's (its hips are where the player root is).</summary>
+    public void Follow(Vector3 root)
+    {
+        if (!_active) return;
+        Vector3 off = root - _hips.position;
+        off.y = Mathf.Abs(off.y) > 1.8f ? off.y : 0f;
+        float far = off.magnitude;
+        if (far < 0.4f) return;   // the owner's body trails a little behind this machine's: that much is just the network
+        foreach (var p in _parts)
+            if (far > 3f) p.rb.position += off;
+            else p.rb.linearVelocity += off * ((1f - 0.4f / far) * 16f * Time.fixedDeltaTime);
+    }
+
     void FixedUpdate()
     {
+        for (int i = _tows.Count - 1; i >= 0; i--) if (Time.fixedTime - _tows[i].seen > 0.1f) Release(_tows[i]);
         if (!_active || !_stiffOn) return;
         _limpTime += Time.fixedDeltaTime;
         if (_limpTime >= stiffTime) SetStiff(false);
+    }
+
+    /// <summary>Get up off the floor from the pose the body is in, limp or animated. The Animator should be heading for its standing pose.</summary>
+    public void GetUp(float seconds, float drunk)
+    {
+        if (!_built) return;
+        bool limp = _active;
+        if (limp) Recover();
+        // Recover put the skeleton back in its bind pose: start from the one it was lying in.
+        if (limp) for (int i = 0; i < _bones.Length; i++) _bones[i].SetPositionAndRotation(_capPos[i], _capRot[i]);
+        if (_getUp.Begin(seconds, drunk)) _blend = -1f;
+    }
+
+    /// <summary>Back into the Animator's hands at once, without getting up: the player is somewhere else now.</summary>
+    public void Snap()
+    {
+        if (!_built) return;
+        _getUp.Stop();
+        Recover();
+        _blend = -1f;
     }
 
     /// <summary>Re-attach the skeleton and blend from the limp pose into whatever the Animator plays next.</summary>
@@ -330,6 +446,7 @@ public class CharacterRagdoll : MonoBehaviour
     {
         if (!_active) return;
         _active = false;
+        ReleaseAll();
         if (_stiffOn) SetStiff(false);
         for (int i = 0; i < _bones.Length; i++) { _capPos[i] = _bones[i].position; _capRot[i] = _bones[i].rotation; }
         foreach (var p in _parts)
@@ -347,8 +464,10 @@ public class CharacterRagdoll : MonoBehaviour
 
     void LateUpdate()
     {
+        if (Rising) { _getUp.Step(Time.deltaTime, _pc != null && !_pc.IsFallen); return; }
         if (_blend < 0f) return;
-        // The Animator has posed the get-up clip; ease from the captured ragdoll pose into it.
+        // The Animator has posed the body; ease from the captured ragdoll pose into it.
+        if ((_capPos[0] - _bones[0].position).sqrMagnitude > 25f) { _blend = -1f; return; }   // taken somewhere else meanwhile
         _blend += Time.deltaTime / Mathf.Max(0.01f, blendTime);
         float k = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_blend));
         for (int i = 0; i < _bones.Length; i++)
@@ -363,6 +482,7 @@ public class CharacterRagdoll : MonoBehaviour
 
     void OnDestroy()
     {
+        ReleaseAll();
         // A detached skeleton would outlive the player.
         if (_active && _hips != null && _hipsParent == null) Destroy(_hips.gameObject);
         else if (_active && _hips != null && _hips.parent == null) Destroy(_hips.gameObject);

@@ -90,7 +90,13 @@ public partial class PedestrianBody : MonoBehaviour
 
     /// <summary>Would this punch land on a raised guard? Same rule the host applies.</summary>
     public bool Guards(GuardDirection incoming, Vector3 from) =>
-        incoming != GuardDirection.None && GuardSide == incoming && Facing(from);
+        incoming != GuardDirection.None && (GuardSide == incoming || Walled) && Facing(from);
+
+    float _openUntil = -99f;
+    /// <summary>A bouncer with his arms up: no punch from the front gets through. A shove, a throw, something heavy or a hit from
+    /// behind staggers him, and that opens him up for <see cref="OpenFor"/> seconds, on every machine.</summary>
+    internal bool Walled => Combat != null && Combat.Profile.blocks && !Hurt && Time.time >= _openUntil && !Combat.Scared(Time.time) && !Exposed && !Committed && !_panic;
+    internal const float OpenFor = 2.6f;
 
     float _bruise, _bruisedAt = -99f;
     /// <summary>Host: punishment an ordinary person has taken in this flurry. A second and a half off clears it.</summary>
@@ -205,6 +211,7 @@ public partial class PedestrianBody : MonoBehaviour
     // Use the shared clock so a remote player's view and the host's block agree.
     GuardDirection ChooseGuard(double now)
     {
+        if (Combat.Profile.blocks) return Time.time < _openUntil ? GuardDirection.None : GuardDirection.High;
         if (Covering(now)) return _cover;
         double beat = now / (1.45 + 0.75 * Hash01(Id, 7)) + Hash01(Id, 12);
         int phase = (int)beat;
@@ -348,6 +355,7 @@ public partial class PedestrianBody : MonoBehaviour
     Animator _anim;
     CapsuleCollider _col;
     CharacterRagdoll _rag;
+    const float GetUpSeconds = 1.3f;
     PedestrianIK _ik;
     float _t, _downTime, _staggerDur, _hold, _delay;
     Vector3 _from, _to, _source;
@@ -461,6 +469,7 @@ public partial class PedestrianBody : MonoBehaviour
             {
                 if (Current == State.Down || Current == State.GettingUp) return;
                 Begin(State.Stagger, point, target);
+                if (Time.time >= _openUntil) _openUntil = Time.time + OpenFor;
                 bool rocked = duration > StaggerTime(false) * 1.4f;
                 _film = false;
                 _delay = force > 4.5f ? 0.09f : 0.05f;   // hang on the impact before sliding back
@@ -491,7 +500,7 @@ public partial class PedestrianBody : MonoBehaviour
                 _downTime = duration;
                 if (_col != null) _col.enabled = false;
                 _limp = false;
-                if (_limpCount < MaxLimp && Ragdoll() != null)
+                if (Ragdoll() != null && _limpCount < MaxLimp)   // built while still upright, limp or not: it also does the getting up
                 {
                     _rag.Limp(dir * (thrown ? Mathf.Clamp(force * 0.8f, 4f, 8.5f) : Mathf.Clamp(force * 0.62f, 2.6f, 7.5f)), dir);
                     _limp = _rag.Active;
@@ -706,7 +715,7 @@ public partial class PedestrianBody : MonoBehaviour
         UpdatePursuit();
         UpdateEquipment();
         UpdateGuard();
-        if (Current == State.Scenery) return;
+        if (Current == State.Scenery) { TickScrap(); return; }
         float dt = Time.deltaTime;
         if (_delay > 0f) { _delay -= dt; return; }
         float phaseStep = Current == State.Shove ? dt * Pace : dt;
@@ -720,7 +729,8 @@ public partial class PedestrianBody : MonoBehaviour
     /// <summary>Client: the host's position for this person (while they're off their loop).</summary>
     public void NetPose(Vector3 pos, Vector3 vel, float age, ulong pursuit, double time, int loot = 0)
     {
-        if (time < _lastEvent) return;
+        // Poses and events travel separately: one from the same tick may be from just before the event.
+        if (time <= _lastEvent) return;
         Carry(loot);
         if (pursuit != NoTarget) Recruit();
         // Repair a missed pursuit event after joining or a locally longer ragdoll.
@@ -761,27 +771,27 @@ public partial class PedestrianBody : MonoBehaviour
             {
                 bool settled = !_limp || _rag.HipsVelocity.sqrMagnitude < 0.16f;
                 if (_t < _downTime || (!settled && _t < _downTime + 3f)) break;
-                if (_limp)
+                bool rising = false;
+                if (_rag != null && _rag.enabled)
                 {
-                    // Stand up where the body ended up, facing hips → head (as players do).
-                    Vector3 hips = _rag.HipsPosition, head = _rag.HeadPosition;
-                    Vector3 at = hips;
-                    at.y = Ground(hips, transform.position.y);
-                    transform.position = at;
-                    Vector3 f = Flat(head - hips);
-                    if (f.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(f.normalized);
-                    _rag.GetUp();
-                    _limpCount = Mathf.Max(0, _limpCount - 1);
-                    _limp = false;
+                    // Stand up where the body ended up, from the way it's lying (as players do). Pose first: the root moves under it.
+                    Vector3 at = _rag.HipsPosition, f = Flat(_rag.StandDirection);
+                    at.y = Ground(at, transform.position.y);
+                    _rag.GetUp(GetUpSeconds, Personality == PedPersonality.Drunk ? 0.5f : 0.15f);
+                    rising = _rag.Rising;
+                    if (rising || _limp) transform.position = at;
+                    if ((rising || _limp) && f.sqrMagnitude > 0.01f) transform.rotation = Quaternion.LookRotation(f.normalized);
                 }
-                if (_anim != null) _anim.CrossFade("GetUp", 0.2f, 0, 1f);   // the clip runs backwards from its end
+                if (_limp) { _limpCount = Mathf.Max(0, _limpCount - 1); _limp = false; }
+                if (_anim != null && rising) { SetSpeed(0f); _anim.CrossFadeInFixedTime("Locomotion", 0.1f); }
+                else if (_anim != null) _anim.CrossFade("GetUp", 0.2f, 0, 1f);   // the clip runs backwards from its end
                 Current = State.GettingUp;
                 _t = 0f;
                 break;
             }
             case State.GettingUp:
-                if (_t < 1.3f) break;
-                if (_anim != null) _anim.CrossFadeInFixedTime("Locomotion", 0.25f);
+                if (_t < GetUpSeconds) break;
+                if (_anim != null && !_anim.GetCurrentAnimatorStateInfo(0).IsName("Locomotion")) _anim.CrossFadeInFixedTime("Locomotion", 0.25f);
                 if (_col != null) _col.enabled = true;
                 FollowUp(knocked: true);
                 break;

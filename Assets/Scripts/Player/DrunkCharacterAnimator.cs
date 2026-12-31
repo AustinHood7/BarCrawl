@@ -106,7 +106,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
     private static readonly int DrunkId = Animator.StringToHash("Drunk");
     private static readonly int AnimSpeedId = Animator.StringToHash("AnimSpeed");
 
-    private bool _wasFallen, _wasGettingUp;
+    private bool _wasFallen, _wasGettingUp, _standing;
     private CharacterRagdoll _ragdoll;
     bool Ragdolled => _ragdoll != null && _ragdoll.enabled && _ragdoll.Active;
     /// <summary>Set by GrabHandIK while the hands hold a prop: the procedural balance arms stand down.</summary>
@@ -364,7 +364,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
         if (stopped != _wasHitStopped) { animator.speed = stopped ? 0.03f : 1f; _wasHitStopped = stopped; }
         float d = _drunk.Drunk;
         if (_eyes == null) _eyes = animator.GetComponent<PaintedOutfit>();
-        if (_eyes != null) _eyes.Droop = _pc.IsFallen ? 1f : 0.55f * Mathf.InverseLerp(0.3f, 1f, d);
+        if (_eyes != null) _eyes.Droop = _pc.IsFallen && !_pc.IsGettingUp ? 1f : 0.55f * Mathf.InverseLerp(0.3f, 1f, d);
         bool fallen = _pc.IsFallen;
         bool gettingUp = _pc.IsGettingUp;
 
@@ -407,17 +407,21 @@ public class DrunkCharacterAnimator : MonoBehaviour
         _pc.StridePaceMultiplier = pace;
 
         // Falls / get-up are driven directly (no transition spaghetti in the controller).
+        if (fallen && !_wasFallen) _standing = false;
         if (fallen && !_wasFallen && !Ragdolled)
         {
             string state = fallStates[Random.Range(0, fallStates.Length)];
             animator.CrossFadeInFixedTime(state, 0.12f);
         }
+        // CharacterRagdoll works the body up from wherever it's lying (GetUpMotion); the clips only have to be standing by then.
+        bool rising = _ragdoll != null && _ragdoll.Rising;
         if (gettingUp && !_wasGettingUp)
         {
-            // GetUp state has negative speed: start at the end and play backwards.
-            animator.CrossFade(getUpState, 0.2f, 0, 1f);
+            if (rising) animator.CrossFadeInFixedTime("Locomotion", 0.1f);
+            else animator.CrossFade(getUpState, 0.2f, 0, 1f);   // negative speed: start at the end and play backwards
+            _standing = rising;
         }
-        if (!fallen && _wasFallen)
+        if (!fallen && _wasFallen && !_standing)
         {
             animator.CrossFadeInFixedTime("Locomotion", 0.25f);
         }
@@ -527,10 +531,12 @@ public class DrunkCharacterAnimator : MonoBehaviour
         Vector3 up = transform.up, right = transform.right, fwd = transform.forward;
         Vector3 leanLocal = transform.InverseTransformDirection(_drunk.LeanWorld);
         _lean = Vector2.Lerp(_lean, new Vector2(leanLocal.z, leanLocal.x), 1f - Mathf.Exp(-12f * dt));
-        float rock = Mathf.Sin(_drunk.SwayPhase) * drunkRock * d;
+        float rock = Mathf.Sin(_drunk.SwayPhase) * (drunkRock * d + 9f * _drunk.Wasted + 8f * _drunk.Trip);
 
         // ── Whole body tilts from the feet ──
-        float bl = simpleBodyLean;
+        // Past hammered everything gets bigger: the tilt, the rock, the loll.
+        float gone = _drunk.Wasted;
+        float bl = simpleBodyLean + 12f * gone;
         // Run-up: lean into it past a normal sprint (from real speed, so remote copies show it too).
         float planarSpeed = new Vector2(_pc.Velocity.x, _pc.Velocity.z).magnitude;
         float runTarget = Mathf.Clamp01((planarSpeed - _pc.SprintSpeed) / (_pc.SprintSpeed * 0.6f)) * runUpLean;
@@ -598,8 +604,11 @@ public class DrunkCharacterAnimator : MonoBehaviour
             _headPoint = target + Vector3.ClampMagnitude(_headPoint - target, 0.25f);
 
             Quaternion loll = Quaternion.FromToRotation(_head.up, _headPoint.normalized);
-            loll = Quaternion.RotateTowards(Quaternion.identity, loll, Mathf.Lerp(5f, maxHeadLoll, d));
-            Quaternion droop = Quaternion.AngleAxis(headDroop * d + Mathf.Sin(_drunk.SwayPhase + 0.7f) * 6f * d, right);
+            loll = Quaternion.RotateTowards(Quaternion.identity, loll, Mathf.Lerp(5f, maxHeadLoll, d) + 14f * gone);
+            // On Spark Dust the head never sits still. Everybody can see who's on what.
+            float jitter = _drunk.Dust * 5f;
+            loll = Quaternion.Euler((Mathf.PerlinNoise(Time.time * 9f, 1.7f) - 0.5f) * jitter, (Mathf.PerlinNoise(2.3f, Time.time * 7f) - 0.5f) * 3f * jitter, 0f) * loll;
+            Quaternion droop = Quaternion.AngleAxis(headDroop * d + 9f * gone + Mathf.Sin(_drunk.SwayPhase + 0.7f) * 6f * d, right);
             // Fighting to stay up: the head pulls back toward level against the body's lean.
             float counterDeg = (bl + spineLean) * headCounterTilt;
             Quaternion counter = Quaternion.AngleAxis(-_lean.x * counterDeg, right) * Quaternion.AngleAxis(_lean.y * counterDeg, fwd);
@@ -608,7 +617,7 @@ public class DrunkCharacterAnimator : MonoBehaviour
 
         // ── Arms reach out for balance, flail when staggering ──
         _staggerWeight = Mathf.MoveTowards(_staggerWeight, _drunk.IsStaggering ? 1f : 0f, dt * 7f);
-        float target01 = _drunk.LeanAmount * balanceArms + _staggerWeight * staggerArmFlail;
+        float target01 = _drunk.LeanAmount * (balanceArms + 35f * gone) + _staggerWeight * staggerArmFlail;
         _armOut = Mathf.Lerp(_armOut, target01, 1f - Mathf.Exp(-10f * dt));
         float flail = _staggerWeight * Mathf.Sin(Time.time * 14f) * 22f;
         float aw = w * (1f - _actionFade) * (ArmsBusy ? 0f : 1f); // punches / jumps / held props own the arms
