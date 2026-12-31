@@ -59,7 +59,9 @@ A switch for the host, in the house behind Tab (off by default). **Get as drunk 
 |---|---|---|
 | Drinks | 24, with traits, mixes and mixers | A strong one, an easy one, the bar's own special and water. One effect each. |
 | House powers | 8 | 8, each poured in one kind of bar |
-| Out of the front door | To the taxi and the meeting bar | Straight into the run |
+| Out of the front door | To the taxi and the meeting bar | Into the first bar, all together. The clock starts when the first of you steps outside |
+| Finding your way | Compass, and the map lists every bar | No arrow and no list: lights, music, barkeeps, and the bars you have found |
+| Things behind the bar | Two from a list per kind | Two that no other kind sells |
 | Before the crawl | As much as you like | One drink |
 | Fighting | Whips, finishers, moves, slide kick, block, haymaker, bat, pistol | Click to punch, F to shove (nobody blocks a shove), grab and click to throw, dodge |
 | Streets | Food, rivals, dice, dealers, mystery cans; crew chaos | Food and rivals; muggers stay |
@@ -68,7 +70,16 @@ A switch for the host, in the house behind Tab (off by default). **Get as drunk 
 | After last call | Bars close | Bars close and the lamps go out street by street, the far side of town first, home last |
 | Dragged home knocked out | Plain pay, no powers kept | Full pay for how drunk you are, powers kept. The HUD shows what a friend on the ground is worth. |
 
-**The crew's house.** A living room and a garage. Both modes live here; the garage, the shelf and the hats only do something in Core Mode. It is one big room with a place for each thing: a kitchen with the keg and the fridge, chairs round the fire, the city board and the pool table, a dressing corner, the machine's corner, and the front door with the phone. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick one of three cities. The map lists every bar with its special, items and house night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
+**The crew's house.** A living room and a garage. Both modes live here; the garage, the shelf and the hats only do something in Core Mode. It is one big room with a place for each thing: a kitchen with the keg and the fridge, chairs round the fire, the city board and the pool table, a dressing corner, the machine's corner, and the front door with the phone. Everybody wakes up there, sets out through the front door and ends up back there, whichever city it was. The host uses the front door to start and the map to pick one of three cities. In the full game the map lists every bar with its special, items and house night; in Core Mode it shows the streets, home, the first bar and the bars the crew has walked into that night. The keg pours the one drink you get before you go. Whoever comes in early can walk around until the others are back.
+
+**Finding your way (Core Mode).** The night starts inside the first bar, with one drink on the house each (shared with the keg). Then the door shuts behind you and nothing on screen says where to go.
+
+- **Every kind of bar has one colour and one tune.** Its glow stands over the rooftops, its music carries about a block and is muffled until you reach the door. A blackout takes both.
+- **There is a next lead at every bar's door.** Where no glow would reach, the nearest bar's glow stands taller. Between towers, where that doesn't help either, a lit board on the pavement names the next bar and says roughly where it is.
+- **Barkeeps tell you the way by landmarks, and they are always right.** Drunks in the street tell you too, and sometimes they are wrong.
+- **Home** has a tall lit sign and a beam of light into the sky. In a blackout the dark closes in on home, so its street is the last to go.
+- **Each city card has one rumour**: a kind of bar that is in town for certain, but not where.
+- **Between bars** there are sixteen places to search. The better ones are down the alleys, where the muggers wait. Some places have what belongs there: a camera on a park bench, a flare at the petrol station, pipes at the scrapyard.
 
 **What the house is for.** Money that gets home goes to your bank and to the crew's money. The crew's money pays for things in the garage. The first chain:
 
@@ -212,7 +223,7 @@ The rest is for show: nine hats (15 to 120), five faces (10 to 35), five colours
 
 Planned, not built: hot nights with small aliens, the nest at the end of a case, a copycat, spitters, a street parade as a twist, a finale on night 5, voice chat that fades with distance, combining two of the same tool in the garage, a buddy rope, upgrades for each tool, more rooms and trophies. The bigger change of direction, with the monsters and the trolley, is the next section.
 
-Shops still sell knuckles, jackets, shoes, salts, money belts and sandwiches. The locker keeps its contents but stays shut. The numbers are first guesses and need playtests.
+Every kind of bar sells its own things (see *Bars*). The locker keeps its contents but stays shut. The numbers are first guesses and need playtests.
 
 ### The blackout
 
@@ -222,7 +233,7 @@ Once a night in Core Mode, in every city, the lights go out and something looks 
 |---|---|
 | Early on | Small wrong things, funny first. Missing-person posters with the faces of people who are walking about ("STILL OWES ME $20"), and later the same posters say something else ("THAT ISN'T HIS WALK"). Claw marks on the skips. An empty skin by the bins. Somebody who stands too still behind you, and isn't there when you look again. A barkeep's remark. |
 | 4¼–6½ min in, a different time each night | **Omens**, 20 s. The lamps dip in slow waves, the music sags, everybody stops and looks up at a roof. Something walks along it and stops to look at you. |
-| +20 s | **The cut.** The power dies block by block toward you, a thud for each: lamps, neon, windows, traffic lights, bars, the glow in the sky. The cars have left or stand dark at the kerb. Your compass goes too. |
+| +20 s | **The cut.** The power dies block by block toward home, a thud for each: lamps, neon, windows, traffic lights, bars, the glow in the sky. The cars have left or stand dark at the kerb. The glows over the bars, their music and the sign over home go too. |
 | +30 s | **The last lamp.** One comes back on near you with somebody under it. The skin comes apart. You keep the camera and the controls all the way through. Then that lamp dies as well. |
 | 90 s | **The hunt.** |
 | After | The power comes back block by block and it runs off into the dark. Back home the TV shows only static. |
@@ -356,6 +367,19 @@ A special is only poured in its own kind of bar. It is a **house power**: it sta
 | Box of Rounds | $9 | 12 spare pistol rounds |
 | Baseball Bat | $16 | Goes in your hands, and home with you |
 | Pistol | $26 | Six rounds |
+
+**What each kind sells in Core Mode.** Nothing is sold in two kinds, so finding a certain bar means something.
+
+| Kind | Sells |
+|---|---|
+| Biker bar | Brass Knuckles $14. Baseball Bat $16, breaks after 8 solid hits |
+| Old pub | Leather Jacket $14. Hot Pie $7, +60 health |
+| Nightclub | Running Shoes $12. Glow Sticks $9, six to drop as a trail that lies there all night |
+| Tiki bar | Tiki Torch $14 (two of them). A light that needs no power. The alien sees it from further off, and backs away from it once when it's close |
+| Cantina | Firecrackers $12, three to throw; whatever is listening goes to look. Wrestling Mask $16, gets you out of one grab |
+| Laboratory | Smelling Salts $10. Scent Spray $12, twice 40 seconds without leaving a trail |
+| Arcade | Prize Machine $13 (two goes): one tool from any city |
+| Lounge | Money Belt $8. The Buyer pays double for the find in your hand: $24 for a tool, $18 for a hat, $50 for a rare one |
 
 Your first drink at each new bar also puts a $12 tip in your wallet, so there is something to spend at the next one.
 

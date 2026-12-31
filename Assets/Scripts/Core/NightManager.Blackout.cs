@@ -162,8 +162,9 @@ public partial class NightManager
         if (_blackoutStep == 1 && t >= CutAt - .6f)
         {
             _blackoutStep = 2;
+            // It closes in on home: the lamps in that street go last, so whoever looks up sees which way it is.
             var p = Somebody();
-            b.Centre = p != null ? p.transform.position : city.SpawnPoints[0].position;
+            b.Centre = city.Home != null ? city.Home.position + city.Home.forward * 4f : p != null ? p.transform.position : city.SpawnPoints[0].position;
             _blackout.Value = b;
         }
         if (_blackoutStep == 2 && t >= DarkAt)

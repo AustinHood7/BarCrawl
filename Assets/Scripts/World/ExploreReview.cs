@@ -109,7 +109,35 @@ public sealed class ExploreReview : ReviewStage
 {
     protected override string LogName => "explore";
     [MenuItem("BarCrawl/Test/Explore Review")]
-    static void Menu() => Begin<ExploreReview>();
+    static void Menu() { SessionState.SetBool("Explore.cost", false); Begin<ExploreReview>(); }
+    [MenuItem("BarCrawl/Test/Explore Review (what it costs)")]
+    static void MenuCost() { SessionState.SetBool("Explore.cost", true); Begin<ExploreReview>(); }
+
+    // The same views with and without the lights and tunes that lead you, back and forth, so a slow moment hits both.
+    IEnumerator Cost()
+    {
+        yield return Go(ThemeOf(t => t.displayName == "Midtown"), 5593);
+        yield return Until(() => _leads.Reached, 6f);
+        yield return Wait(2f);
+        var with = new List<float>(); var without = new List<float>();
+        foreach (var bar in _night.City.Bars)
+        {
+            CityNavMesh.Sample(bar.transform.position + bar.transform.forward * 4f, 3f, out var at);
+            Stand(at, at + bar.transform.right);
+            for (int k = 0; k < 4; k++)
+            {
+                bool on = k is 0 or 3;
+                _leads.enabled = on;
+                yield return Wait(.6f);
+                float end = Time.realtimeSinceStartup + 1.3f;
+                while (Time.realtimeSinceStartup < end) { yield return null; (on ? with : without).Add(Time.unscaledDeltaTime * 1000f); }
+            }
+        }
+        _leads.enabled = true;
+        with.Sort(); without.Sort();
+        float a = with[with.Count / 2], b = without[without.Count / 2];
+        Expect(a - b < 1f, $"a frame: {a:0.00} ms with the leads, {b:0.00} without; the slowest 5%: {with[with.Count * 95 / 100]:0.0} and {without[without.Count * 95 / 100]:0.0} ({with.Count} + {without.Count} frames)");
+    }
 
     const float Pace = 4.2f, Step = 4f, EyeHeight = 1.65f;
     CityLeads _leads;
@@ -156,6 +184,7 @@ public sealed class ExploreReview : ReviewStage
         yield return Until(() => _night.House && CityNavMesh.Ready, 15f);
         _path = new NavMeshPath();
         _leads = _night.GetComponent<CityLeads>();
+        if (SessionState.GetBool("Explore.cost", false)) { yield return Cost(); yield break; }
         var lostAll = new List<float>(); var legs = new List<float>();
         for (int run = 0; run < _night.City.ThemeCount * 2; run++)
         {

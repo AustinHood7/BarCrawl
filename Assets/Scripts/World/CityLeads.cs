@@ -29,6 +29,7 @@ public sealed class CityLeads : MonoBehaviour
     Transform _root;
     int _seed;
     float _nextTalk;
+    NightPhase _phase;
 
     internal const float GlowReach = 125f, TallReach = 220f, BeamReach = 260f;
     /// <summary>How far a bar's glow was drawn up into the sky so the next door along can see it (0: it needn't).</summary>
@@ -65,6 +66,9 @@ public sealed class CityLeads : MonoBehaviour
         if (city == null || !city.HasCity || layout == null || layout.root == null || layout.seed != city.Seed) { if (_seed != 0) Clear(); return; }
         if (_seed != city.Seed || _root == null) Build(city, layout);
         if (!Reached && CityNavMesh.Ready) { Reached = true; Reach(); }
+        // The door of the first bar falls shut behind whoever goes first.
+        if (_phase == NightPhase.FirstBar && night.CurrentPhase == NightPhase.Run && city.MeetingDoor != null) CombatFX.Thunk(city.MeetingDoor.position);
+        _phase = night.CurrentPhase;
         Play();
         if (Time.time >= _nextTalk) { _nextTalk = Time.time + .3f; Talk(night); }
     }
