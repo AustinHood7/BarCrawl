@@ -86,6 +86,7 @@ public partial class NightManager
             if (prop && prop.IsHeld && prop.HolderId == player.OwnerClientId) return;
         var item = Nearby(player);
         if (item.Kind != requested) return;
+        if (Core && player.Kit.Hand != Loot.None) return;   // one hand, and it's full
         item.Owner = player.OwnerClientId;
         int slot = item.Slot;
         lastPosition[slot] = player.transform.position;

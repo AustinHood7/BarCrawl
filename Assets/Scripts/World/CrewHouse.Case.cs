@@ -91,11 +91,15 @@ public sealed partial class CrewHouse
         }
         Text(card, new Vector3(-.02f, -.073f, -.004f), new Vector2(.94f, .045f), .036f, quiet, TextAlignmentOptions.Left, Small).text =
             $"<color=#6BFF9E>{(clues >= NightPlan.CaseSize ? $"+{NightPlan.LateGoalCaps} CAPS" : $"+{NightPlan.GoalClues} CLUES")}   ·   BARS PAY x{NightPlan.Pay(offer.Kind, _night.Danger):0.##}</color>";
+        // What people say about the place. True, but not where.
+        var rumour = Text(card, new Vector3(-.02f, offer.Twist != Twist.None ? -.143f : -.116f, -.004f), new Vector2(.94f, .04f), .032f, new Color(.62f, .86f, 1f), TextAlignmentOptions.Left, Small);
+        rumour.textWrappingMode = TextWrappingModes.NoWrap;
+        rumour.text = $"Word is there's {BarConcept.A(BarConcept.Heard(offer.Seed, _night.Night.Bars))} in town tonight";
         var finds = LootTable.Of(theme);
         for (int k = 0; k < finds.Length; k++)
         {
-            var at = new Vector3(-.415f + .14f * k, -.207f, 0f);
-            Print(card, at + Vector3.back * .002f, new Vector2(.128f, .128f), Card(k == finds.Length - 1 ? "rare" : "slot", k == finds.Length - 1 ? new Color(.42f, .30f, .10f) : new Color(.24f, .24f, .33f)));
+            var at = new Vector3(-.415f + .14f * k, -.219f, 0f);
+            Print(card, at + Vector3.back * .002f, new Vector2(.112f, .112f), Card(k == finds.Length - 1 ? "rare" : "slot", k == finds.Length - 1 ? new Color(.42f, .30f, .10f) : new Color(.24f, .24f, .33f)));
             var item = Model(LootTable.Get(finds[k]).Model, card);
             if (!_night.HouseNow.HasFound(finds[k])) Hide(item);
             item.localRotation = Quaternion.Euler(0f, 180f, 0f) * Quaternion.Euler(finds[k] is Loot.Finger ? -80f : 12f, finds[k] is Loot.Finger ? 0f : 24f, 0f);

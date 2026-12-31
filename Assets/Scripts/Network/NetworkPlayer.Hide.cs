@@ -30,7 +30,7 @@ public partial class NetworkPlayer
     internal float HiccupIn { set => _hiccupAt = Time.time + value; }
 
     /// <summary>Holding something that lights them up.</summary>
-    public bool LightOn => false;
+    public bool LightOn => TorchLit;
 
     float _gaspUntil, _hiccupAt = -1f, _askedAt = -9f, _nextVeil;
     int _was = -1;

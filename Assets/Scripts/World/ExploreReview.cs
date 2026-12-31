@@ -126,15 +126,16 @@ public sealed class ExploreReview : ReviewStage
         Vector3 sign = bar.transform.position + bar.transform.forward * .2f + Vector3.up * 5f;
         if ((sign - eye).magnitude < 75f && Open(eye, sign)) return true;
         what = "glow";
-        if ((glow - eye).magnitude > 130f) return false;
+        float lift = _leads.LiftOf(bar.Index);
+        if ((glow - eye).magnitude > (lift > 0f ? CityLeads.TallReach : 130f)) return false;
         Vector3 side = Vector3.Cross(Vector3.up, glow - eye).normalized;
-        foreach (var off in new[] { Vector3.up * 1f, Vector3.up * 4f, side * 5f + Vector3.up * 2f, side * -5f + Vector3.up * 2f }) if (Open(eye, glow + off)) return true;
+        foreach (var off in new[] { Vector3.up * lift, Vector3.zero, Vector3.up * 6f, side * 5f + Vector3.up * 3f, side * -5f + Vector3.up * 3f }) if (Open(eye, glow + off)) return true;
         return false;
     }
     bool SeesHome(Vector3 ground)
     {
         Vector3 eye = ground + Vector3.up * EyeHeight, top = _leads.HomeSign;
-        return Open(eye, top) || Open(eye, top + Vector3.up * 3.5f) || Open(eye, top + Vector3.down * 3f);
+        return Open(eye, top) || Open(eye, top + Vector3.up * 3.5f) || Open(eye, top + Vector3.down * 3f) || (top - eye).magnitude < CityLeads.BeamReach && (Open(eye, new Vector3(top.x, _leads.BeamTop, top.z)) || Open(eye, new Vector3(top.x, (_leads.BeamTop + top.y) * .5f, top.z)));
     }
     static bool Hears(Vector3 ground, BarVenue bar) => CityLeads.Heard(Flat(bar.transform.position - ground).magnitude) > .06f;
 
@@ -160,7 +161,7 @@ public sealed class ExploreReview : ReviewStage
         {
             int theme = run / 2;
             yield return Go(theme, 5200 + run * 131);
-            yield return Until(() => _leads.HomeSign != default && _leads.GlowOf(0) != default, 4f);
+            yield return Until(() => _leads.HomeSign != default && _leads.GlowOf(0) != default && _leads.Reached, 4f);
             var city = _night.City; var layout = PedestrianSystem.Instance.Layout;
             string town = $"{_night.Theme.displayName} {_night.Night.Seed}";
             Note($"── {town}: {string.Join(", ", Enumerable.Range(0, city.Bars.Count).Select(i => _night.Concept(i).Kind))}; landmarks {string.Join(", ", Directions.Places.Select(p => p.Name))}");
@@ -187,6 +188,12 @@ public sealed class ExploreReview : ReviewStage
                         if (Hears(p, b)) { best = d; lead = $"music of {_night.Concept(b.Index).Kind} at {(b.transform.position - p).magnitude:0} m"; }
                     }
                 }
+                var board = _leads.BoardAt(at);
+                if (best > 34f && board != null)
+                {
+                    best = 0f; lead = $"a board: {board.GetComponentInChildren<TMPro.TextMeshPro>().text.Replace("\n", " / ")}";
+                    View($"explore_board_{run}_{index}", at.position + at.forward * .3f + Vector3.up * .6f, board.transform.position + Vector3.up * .75f, 62f);
+                }
                 Expect(best <= 34f, $"{name}: {(best == 0f ? "at the door" : $"after {best:0} m")}, {lead}{(home ? "; home's sign in reach" : "")}   |  \"{Directions.Barkeep(_night, index)}\"");
             }
 
@@ -196,7 +203,7 @@ public sealed class ExploreReview : ReviewStage
             var been = new HashSet<Vector3>();
             CityNavMesh.Sample(city.MeetingDoor.position, 2f, out var here);
             Vector3 heading = city.MeetingDoor.forward; float walked = 0f, lost = 0f, spell = 0f, longest = 0f, leg = 0f; int got = 0, spells = 0; var story = new List<string>();
-            Vector3? wander = null;
+            Vector3? wander = null, last = null; float memory = 0f;   // a light that slips behind a house isn't forgotten at once
             while (walked < 2400f)
             {
                 foreach (var c in crossings) if (Flat(c - here).magnitude < 9f) been.Add(c);
@@ -211,7 +218,7 @@ public sealed class ExploreReview : ReviewStage
                         if (Flat(target.transform.position - here).magnitude < 4f)
                         {
                             seen.Add(target.Index); got++; legs.Add(leg / Pace);
-                            story.Add($"{_night.Concept(target.Index).Kind} {leg / Pace:0} s"); leg = 0f; wander = null; continue;
+                            story.Add($"{_night.Concept(target.Index).Kind} {leg / Pace:0} s"); leg = 0f; wander = last = null; continue;
                         }
                     }
                 }
@@ -220,6 +227,8 @@ public sealed class ExploreReview : ReviewStage
                     go = city.Home.position;
                     if (Flat(city.Home.position - here).magnitude < 5f) { story.Add($"home {leg / Pace:0} s"); break; }
                 }
+                if (go != null) { last = go; memory = 48f; }
+                else if (last != null && memory > 0f) { go = last; memory -= Step; }
                 if (go == null)
                 {
                     if (spell == 0f) spells++;

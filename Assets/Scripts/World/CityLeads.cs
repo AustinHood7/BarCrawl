@@ -13,7 +13,7 @@ using UnityEngine;
 /// </summary>
 public sealed class CityLeads : MonoBehaviour
 {
-    sealed class Lead { public BarVenue bar; public Transform door; public int kind; public AudioSource music; public AudioLowPassFilter wall; public Vector3 glow; }
+    sealed class Lead { public BarVenue bar; public Transform door; public int kind; public AudioSource music; public AudioLowPassFilter wall; public Vector3 glow; public float lift; public GameObject board; }
 
     /// <summary>How far off you can still hear a bar (m).</summary>
     public const float Earshot = 68f;
@@ -30,6 +30,13 @@ public sealed class CityLeads : MonoBehaviour
     int _seed;
     float _nextTalk;
 
+    internal const float GlowReach = 125f, TallReach = 220f, BeamReach = 260f;
+    /// <summary>How far a bar's glow was drawn up into the sky so the next door along can see it (0: it needn't).</summary>
+    internal float LiftOf(int bar) { foreach (var l in _leads) if (l.bar != null && l.bar.Index == bar) return l.lift; return 0f; }
+    internal bool Reached { get; private set; }
+    const float BeamHeight = 110f;
+    /// <summary>How high up the beam over home is still easy to see (tests).</summary>
+    internal float BeamTop { get; private set; }
     /// <summary>The top of the sign over home (tests).</summary>
     internal Vector3 HomeSign { get; private set; }
     internal Vector3 GlowOf(int bar) { foreach (var l in _leads) if (l.bar != null && l.bar.Index == bar) return l.glow; return default; }
@@ -47,7 +54,7 @@ public sealed class CityLeads : MonoBehaviour
         if (_root != null) Destroy(_root.gameObject);
         foreach (var o in _made) if (o != null) Destroy(o);
         _made.Clear(); _leads.Clear(); _told.Clear();
-        _root = null; _seed = 0;
+        _root = null; _seed = 0; Reached = false;
     }
 
     void Update()
@@ -57,6 +64,7 @@ public sealed class CityLeads : MonoBehaviour
         var layout = PedestrianSystem.Instance != null ? PedestrianSystem.Instance.Layout : null;
         if (city == null || !city.HasCity || layout == null || layout.root == null || layout.seed != city.Seed) { if (_seed != 0) Clear(); return; }
         if (_seed != city.Seed || _root == null) Build(city, layout);
+        if (!Reached && CityNavMesh.Ready) { Reached = true; Reach(); }
         Play();
         if (Time.time >= _nextTalk) { _nextTalk = Time.time + .3f; Talk(night); }
     }
@@ -75,8 +83,8 @@ public sealed class CityLeads : MonoBehaviour
             float height = 12f;
             foreach (var f in layout.frontages) if (f.isBar && f.barIndex == bar.Index) height = f.height;
             var lead = new Lead { bar = bar, door = bar.transform, kind = (int)BarConcept.At(city.Seed, bar.Index).Kind };
-            lead.glow = bar.transform.position - bar.transform.forward * 5f + Vector3.up * (height + 2.5f);
-            Halo(lead.glow, bar.NeonColor, new Vector2(13f, 10f), .55f);
+            lead.glow = bar.transform.position - bar.transform.forward * 5f + Vector3.up * (height + 5f);
+            Halo(lead.glow, bar.NeonColor, new Vector2(15f, 17f), .6f);
             _leads.Add(lead);
         }
         if (city.MeetingDoor != null) _leads.Add(new Lead { door = city.MeetingDoor, kind = BarMusic.First });
@@ -88,7 +96,7 @@ public sealed class CityLeads : MonoBehaviour
         }
     }
 
-    void Halo(Vector3 at, Color color, Vector2 size, float strength)
+    void Halo(Vector3 at, Color color, Vector2 size, float strength, float far = 170f)
     {
         var shader = Resources.Load<Shader>("CityProps/Halo");
         if (shader == null || !shader.isSupported) return;
@@ -98,7 +106,7 @@ public sealed class CityLeads : MonoBehaviour
             _quad.bounds = new Bounds(Vector3.zero, Vector3.one * 30f);   // the shader turns and sizes it
         }
         var m = new Material(shader) { name = "Halo" };
-        m.SetColor("_Color", color); m.SetFloat("_Intensity", strength); m.SetVector("_Size", size);
+        m.SetColor("_Color", color); m.SetFloat("_Intensity", strength); m.SetVector("_Size", size); m.SetFloat("_FadeFar", far);
         _made.Add(m);
         var go = new GameObject("Halo");
         go.transform.SetParent(_root, false);
@@ -155,7 +163,105 @@ public sealed class CityLeads : MonoBehaviour
         }
         HomeSign = at.position + Vector3.up * (legs + tall * .6f);
         Halo(HomeSign, HomeLight, new Vector2(14f, 14f), .3f);
+        // And a beam straight up out of it, over every roof in town.
+        BeamTop = HomeSign.y + BeamHeight * .9f;
+        Halo(HomeSign + Vector3.up * (BeamHeight * .5f), HomeLight, new Vector2(3f, BeamHeight), 1f, BeamReach * 1.3f);
     }
+
+    // No door without a next lead: where you can neither see nor hear another bar on coming out, the nearest one's glow is
+    // drawn up into the sky until you can. Rays against the finished city, the same on every machine.
+    void Reach()
+    {
+        Physics.SyncTransforms();
+        var eyes = new List<Vector3>();
+        foreach (var from in _leads)
+        {
+            if (from.door == null) continue;
+            eyes.Clear();
+            Vector3 front = from.door.position + from.door.forward * 2.5f, along = from.door.right;
+            foreach (float x in new[] { 0f, -10f, 10f, -22f, 22f })
+            {
+                Vector3 want = front + along * x;
+                if (CityNavMesh.Sample(want, 2.5f, out var ground)) eyes.Add(ground + Vector3.up * 1.65f);
+            }
+            bool led = false;
+            Lead best = null; float lift = float.MaxValue;
+            foreach (var to in _leads)
+            {
+                if (to.bar == null || to == from) continue;
+                foreach (var eye in eyes)
+                {
+                    float d = (to.glow - eye).magnitude;
+                    if (Heard((to.door.position - eye).magnitude) > .06f) { led = true; break; }
+                    if (d > TallReach) continue;
+                    for (float up = d > GlowReach && to.lift <= 0f ? 6f : 0f; up <= 96f; up += 6f)
+                    {
+                        if (up >= lift || !Clear(eye, to.glow + Vector3.up * up)) continue;
+                        if (up <= to.lift) led = true; else { lift = up; best = to; }
+                        break;
+                    }
+                    if (led) break;
+                }
+                if (led) break;
+            }
+            if (led) continue;
+            if (best != null) { best.lift = Mathf.Max(best.lift, lift); continue; }
+            // Towers all round: no light gets in here. The bar next along has put a board out.
+            Lead next = null; float near = float.MaxValue;
+            foreach (var to in _leads) if (to.bar != null && to != from && (to.door.position - from.door.position).sqrMagnitude < near) { near = (to.door.position - from.door.position).sqrMagnitude; next = to; }
+            if (next != null) Board(from, next);
+        }
+        foreach (var l in _leads)
+            if (l.lift > 0f) Halo(l.glow + Vector3.up * (l.lift * .6f), l.bar.NeonColor, new Vector2(7f, l.lift * .8f + 8f), .6f, TallReach * 1.33f);
+    }
+    /// <summary>The pavement board outside a door that no glow reaches, if it has one (tests).</summary>
+    internal GameObject BoardAt(Transform door) { foreach (var l in _leads) if (l.door == door) return l.board; return null; }
+
+    // A lit board by the door in the next bar's colour: which bar, and roughly where.
+    void Board(Lead from, Lead to)
+    {
+        Transform door = from.door;
+        Vector3 at = door.position + door.forward * 2.6f + door.right * 1.9f;
+        foreach (float side in new[] { 1.9f, -1.9f, 2.7f, -2.7f })
+        {
+            Vector3 want = door.position + door.forward * 2.6f + door.right * side;
+            if (CityNavMesh.Sample(want, .4f, out var ground) && !Physics.CheckSphere(ground + Vector3.up * .8f, .45f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) { at = ground; break; }
+        }
+        Vector3 face = door.position - at; face.y = 0f;
+        var go = new GameObject("Bar board");
+        go.transform.SetParent(_root, false);
+        go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(face));
+        from.board = go;
+        Color c = to.bar.NeonColor;
+        Material slab = PaintedLook.Make("Bar board", new Color(.05f, .05f, .06f), .3f), tube = PaintedLook.Make("Bar board tube", c * .5f, .5f, c * 3f);
+        _made.Add(slab); _made.Add(tube);
+        void Box(Vector3 mid, Vector3 size, Material m)
+        {
+            var b = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Destroy(b.GetComponent<Collider>());
+            b.transform.SetParent(go.transform, false);
+            b.transform.localPosition = mid; b.transform.localScale = size;
+            b.GetComponent<Renderer>().sharedMaterial = m;
+        }
+        Box(new Vector3(0f, .75f, 0f), new Vector3(1.1f, 1.3f, .07f), slab);
+        foreach (int x in new[] { -1, 1 }) { Box(new Vector3(x * .55f, .75f, 0f), new Vector3(.05f, 1.3f, .1f), tube); Box(new Vector3(x * .45f, .06f, 0f), new Vector3(.08f, .12f, .4f), slab); }
+        Box(new Vector3(0f, 1.4f, 0f), new Vector3(1.15f, .05f, .1f), tube);
+        string way = Directions.Way(door, to.door.position, null);
+        if (way.Length > 0) way = char.ToUpperInvariant(way[0]) + way.Substring(1);
+        for (int i = 0; i < 2; i++)
+        {
+            var t = new GameObject("SignText").AddComponent<TextMeshPro>();
+            t.transform.SetParent(go.transform, false);
+            Vector3 outward = i == 0 ? Vector3.forward : Vector3.back;
+            t.transform.localPosition = new Vector3(0f, .75f, 0f) + outward * .045f;
+            t.transform.localRotation = Quaternion.LookRotation(-outward);
+            t.text = $"<b>{to.bar.BarName}</b>\n<size=55%>{way}</size>"; t.color = Color.Lerp(c, Color.white, .35f);
+            t.alignment = TextAlignmentOptions.Center; t.enableAutoSizing = true; t.fontSizeMin = .4f; t.fontSizeMax = 2.4f;
+            t.rectTransform.sizeDelta = new Vector2(.98f, 1.15f);
+        }
+    }
+
+    static bool Clear(Vector3 a, Vector3 b) => !Physics.Linecast(a, b, out var hit, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || hit.rigidbody != null;
 
     // ── sound ──
 

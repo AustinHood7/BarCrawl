@@ -8,7 +8,7 @@ public enum BarKind : byte { Tiki, Pub, Lounge, Club, Biker, Arcade, Cantina, La
 public enum HouseNight : byte { None, HappyHour, BigTipper, Doubles, OnTheHouse }
 
 /// <summary>Things sold over the bar. Kept until the night ends unless used up. Append only (wire IDs and flag bits).</summary>
-public enum BarGood : byte { Knuckles, Jacket, Shoes, Salts, MoneyBelt, Dice, Sandwich, Ammo, Bat, Pistol }
+public enum BarGood : byte { Knuckles, Jacket, Shoes, Salts, MoneyBelt, Dice, Sandwich, Ammo, Bat, Pistol, Pie, GlowSticks, Torch, Firecrackers, Mask, Spray, Prize, Buyer }
 
 /// <summary>
 /// One bar tonight: a pure function of (city seed, bar index), so every machine and every late joiner agrees without
@@ -76,6 +76,14 @@ public sealed class BarConcept
         (new[] { "SPECIMEN 9", "THE BASEMENT LAB", "DOCTOR'S ORDERS" }, new[] { DrinkType.Fireball, DrinkType.IPA }, new[] { DrinkType.Absinthe, DrinkType.Gin }, DrinkType.MoonJuice, new[] { BarGood.Salts, BarGood.Pistol, BarGood.Ammo, BarGood.Dice }),
     };
 
+    // Core Mode: every kind has things nobody else in town sells, so finding one means something. Twice the same = two of them.
+    static readonly BarGood[][] CoreGoods =
+    {
+        new[] { BarGood.Torch, BarGood.Torch }, new[] { BarGood.Jacket, BarGood.Pie }, new[] { BarGood.MoneyBelt, BarGood.Buyer }, new[] { BarGood.Shoes, BarGood.GlowSticks },
+        new[] { BarGood.Knuckles, BarGood.Bat }, new[] { BarGood.Prize, BarGood.Prize }, new[] { BarGood.Firecrackers, BarGood.Mask }, new[] { BarGood.Salts, BarGood.Spray },
+    };
+    internal static BarGood[] GoodsOf(BarKind kind) => CoreGoods[(int)kind];
+
     static readonly Dictionary<int, BarConcept> Cache = new();
     static int _cached;
     static bool _cachedCore;
@@ -99,6 +107,9 @@ public sealed class BarConcept
         return (BarKind)deck[venue % n];
     }
 
+    /// <summary>One kind that is in town for certain: what people have heard about a city before anybody goes. Not where.</summary>
+    public static BarKind Heard(int seed, int bars) => KindAt(seed, (int)((uint)(seed * 13 + 5) % (uint)Math.Max(1, bars)));
+
     /// <summary>Is there one of these among a city's first <paramref name="bars"/> bars?</summary>
     public static bool Any(int seed, int bars, BarKind kind)
     {
@@ -121,12 +132,8 @@ public sealed class BarConcept
         var k = Kinds[(int)Kind];
         Name = k.names[(int)((uint)seed % 3 + (uint)(venue / n)) % 3];
         Menu = core ? CoreMode.Menu(k.special, r) : new[] { k.strong[r.Next(k.strong.Length)], k.easy[r.Next(k.easy.Length)], k.special, DrinkType.Water };
+        if (core) { Goods = (BarGood[])CoreGoods[(int)Kind].Clone(); return; }
         var pool = new List<BarGood>(k.goods);
-        if (core)
-        {
-            pool.RemoveAll(g => !CoreMode.Sells(g));
-            if (pool.Count < GoodSlots) pool.Add(BarGood.Sandwich);
-        }
         Goods = new BarGood[GoodSlots];
         for (int i = 0; i < GoodSlots; i++) { int j = r.Next(pool.Count); Goods[i] = pool[j]; pool.RemoveAt(j); }
     }
@@ -141,8 +148,12 @@ public static class BarGoods
         public readonly bool Kept;
         /// <summary>Only one behind the bar, for the whole crew.</summary>
         public readonly bool Single;
-        public Info(string name, string label, int price, string effect, bool kept = true, bool single = true)
-        { Name = name; Label = label; Price = price; Effect = effect; Kept = kept; Single = single; Model = null; }
+        /// <summary>Goes in your hand or your pocket, like a find.</summary>
+        public readonly Loot Tool;
+        /// <summary>"Belt  $8", for the shelf.</summary>
+        public string Tag => Price > 0 ? $"{Label}  ${Price}" : Label;
+        public Info(string name, string label, int price, string effect, bool kept = true, bool single = true, Loot tool = Loot.None)
+        { Name = name; Label = label; Price = price; Effect = effect; Kept = kept; Single = single; Model = null; Tool = tool; }
     }
 
     static readonly Info[] All =
@@ -157,11 +168,19 @@ public static class BarGoods
         new("Box of Rounds", "12 rounds", 9, "12 spare pistol rounds", kept: false, single: false),
         new("Baseball Bat", "Bat", 16, "Yours to swing, and to take home", kept: false),
         new("Pistol", "Pistol", 26, "Six rounds. Under the counter", kept: false),
+        new("Hot Pie", "Hot pie", 7, "Eat now: +60 health, sober up a bit", kept: false, single: false),
+        new("Glow Sticks", "Glow sticks", 9, "Drop them behind you: a trail the whole crew can follow", kept: false, single: false, tool: Loot.GlowSticks),
+        new("Tiki Torch", "Torch", 14, "Burns when the lights go out. It sees you coming, and it hates fire", kept: false, tool: Loot.Torch),
+        new("Firecrackers", "Crackers", 12, "Throw them: whatever is listening goes to look", kept: false, single: false, tool: Loot.Firecrackers),
+        new("Wrestling Mask", "Mask", 16, "Slip out of one grab"),
+        new("Scent Spray", "No-scent", 12, "You leave no smell to follow for a while", kept: false, single: false, tool: Loot.Spray),
+        new("Prize Machine", "Prize", 13, "Something useful from anywhere. You never know what", kept: false),
+        new("The Buyer", "BUYS FINDS x2", 0, "Pays double for the find in your hand", kept: false, single: false),
     };
 
     public static int Count => All.Length;
     public static Info Get(BarGood good) => All[(int)good];
-    public static string Model(BarGood good) => "Int_PItem" + (good == BarGood.MoneyBelt ? "Belt" : good.ToString());
+    public static string Model(BarGood good) => "Int_PItem" + (good == BarGood.MoneyBelt ? "Belt" : good == BarGood.Pie ? "Sandwich" : good.ToString());
 
     /// <summary>What a player is carrying, for the HUD.</summary>
     public static string List(int flags)

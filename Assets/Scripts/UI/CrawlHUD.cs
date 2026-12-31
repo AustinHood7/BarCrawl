@@ -291,8 +291,8 @@ public class CrawlHUD : MonoBehaviour
         {
             // Nobody draws you a map: they tell you the way.
             if (Directions.Barkeep(_night, venue) is not string way) return;
-            _feed.Add(new FeedLine { text = $"<b>Barkeep:</b> {way}", color = UIKit.Text, time = Time.time + 9f });
-            if (_feed.Count > 6) _feed.RemoveAt(0);
+            Toast($"\"{char.ToUpperInvariant(way[0])}{way.Substring(1)}.\"", UIKit.Text);   // the feed cuts long lines short
+            _toastTime += 4.5f;
             return;
         }
         BarVenue near = null;
@@ -769,7 +769,7 @@ public class CrawlHUD : MonoBehaviour
             else if (local.Armed && venue == NoVenue)
             {
                 var gear = local.Gear;
-                string action = gear.Kind == WeaponKind.Bat ? "Bat   ·   Tap or hold + drag" :
+                string action = gear.Kind == WeaponKind.Bat ? _night.Core ? $"Bat   ·   {gear.Rounds} hits left in it" : "Bat   ·   Tap or hold + drag" :
                     gear.Rounds == 0 ? "Pistol empty" : $"Pistol   ·   {gear.Rounds}/6   ·   Fire";
                 bool pad = local.GetComponent<PlayerInputReader>().LookFromGamepad;
                 _view.SetPrompt(action + (pad ? "    D-pad right to drop" : "    3 to drop"),UIKit.Amber,pad ? "RT" : "LMB");
@@ -785,7 +785,8 @@ public class CrawlHUD : MonoBehaviour
                     if (slot.good >= 0)
                     {
                         var good = BarGoods.Get(_night.Concept(venue).Goods[slot.good]);
-                        line = $"{good.Name}  ${good.Price}    {_night.WhyNot(venue, slot.good, local) ?? good.Effect}";
+                        string deal = _night.Concept(venue).Goods[slot.good] == BarGood.Buyer ? _night.Offer(local, out var find2) is > 0 and var pays ? $"${pays} for your {LootTable.Get(find2).Name.ToLowerInvariant()}" : null : null;
+                        line = $"{good.Name}{(good.Price > 0 ? $"  ${good.Price}" : "")}    {deal ?? _night.WhyNot(venue, slot.good, local) ?? good.Effect}";
                     }
                     else
                     {
@@ -816,11 +817,12 @@ public class CrawlHUD : MonoBehaviour
         if (kit.Hand == Loot.None && kit.Pocket == Loot.None) return goods;
         bool pad = local.GetComponent<PlayerInputReader>().LookFromGamepad;
         float wait = local.HandWait;
-        string hand = kit.Hand == Loot.None ? "" : wait > 0f ? $"{LootTable.Get(kit.Hand).Name} {wait:0.0}s"
-            : kit.Hand == Loot.Leash && local.Leashed != null ? $"[{(pad ? "LB" : "Q")}] YANK" : $"[{(pad ? "LB" : "Q")}] {LootTable.Get(kit.Hand).Name}";
-        string text = kit.Pocket == Loot.None ? hand : $"{hand}  ·  [{(pad ? "D-pad right" : "3")}] {LootTable.Get(kit.Pocket).Name}";
+        string hand = kit.Hand == Loot.None ? "" : wait > 0f ? $"{Named(kit.Hand, kit.HandLeft)} {wait:0.0}s"
+            : kit.Hand == Loot.Leash && local.Leashed != null ? $"[{(pad ? "LB" : "Q")}] YANK" : kit.Hand == Loot.Torch ? "Tiki torch" : $"[{(pad ? "LB" : "Q")}] {Named(kit.Hand, kit.HandLeft)}";
+        string text = kit.Pocket == Loot.None ? hand : $"{hand}  ·  [{(pad ? "D-pad right" : "3")}] {Named(kit.Pocket, kit.PocketLeft)}";
         return goods == "" ? text : $"{text}  ·  {goods}";
     }
+    static string Named(Loot item, byte left) => left > 0 ? $"{LootTable.Get(item).Name} x{left}" : LootTable.Get(item).Name;
 
     /// <summary>The nearest bar you haven't drunk at (or home after last call).</summary>
     void Compass(bool open, ulong me)

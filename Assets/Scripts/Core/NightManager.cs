@@ -120,6 +120,7 @@ public partial class NightManager : NetworkBehaviour
         _gear = new NetworkList<Gear>();
         _encounters = new NetworkList<StreetStop>();
         _loot = new NetworkList<LootSpot>();
+        _glows = new NetworkList<Glow>();
         _skins = new NetworkList<SkinState>();
         _hides = new NetworkList<HideSpot>();
         _drinks = new NetworkList<DrinkRecord>();
@@ -190,7 +191,7 @@ public partial class NightManager : NetworkBehaviour
         for (int i=0; i<boxes.Length; i++) { boxes[i]?.Dispose(); boxes[i] = null; }
         for (int i=0; i<models.Length; i++) { models[i]?.Dispose(); models[i] = null; }
         ClearStops();
-        ClearLoot();
+        ClearLoot(); ClearGoods();
         ClearHunter();
         ClearSkins();
         ClearBlackout();
@@ -236,7 +237,7 @@ public partial class NightManager : NetworkBehaviour
         if (n.Seed == 0 || n.Equals(_generatedFor)) return;
         _generatedFor = n;
         ClearStops();
-        ClearLoot();
+        ClearLoot(); ClearGoods();
         ClearHunter();
         ClearSkins();
         ClearBlackout();
@@ -446,7 +447,7 @@ public partial class NightManager : NetworkBehaviour
     void Update()
     {
         if (IsSpawned && IsServer) { TickCrew(); TickChaos(); TickMorning(); TickFirstBar(); }
-        if (IsSpawned) { TickEncounters(); TickDares(); TickLoot(); TickHunter(); TickBlackout(); TickSkins(); TickPhotos(); TickProgress(); }
+        if (IsSpawned) { TickEncounters(); TickDares(); TickLoot(); TickGoods(); TickHunter(); TickBlackout(); TickSkins(); TickPhotos(); TickProgress(); }
         if (!IsServer || _phase.Value != NightPhase.Run) return;
         if (ClockMinutes >= SunriseMinutes)
         {
@@ -572,6 +573,7 @@ public partial class NightManager : NetworkBehaviour
         player.ServerResetHealth();
         player.ServerSetMix(player.ServerWake());   // last night's house powers, if you got home sloshed enough
         player.ServerClearGoods();
+        player.ServerClearBarTools();
         player.Pregamed = false;
         // Core Mode: a night's money is the night's. What lasts is bottle caps.
         player.Cash = StartingCash + (Core ? _house.Value.Has(Trophy.Jukebox) ? JukeboxCash : 0 : player.WalletBonus);

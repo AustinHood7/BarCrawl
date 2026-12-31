@@ -22,13 +22,13 @@ public partial class NetworkPlayer
     /// <summary>When each of them works again (server time).</summary>
     struct Waits : INetworkSerializeByMemcpy, IEquatable<Waits>
     {
-        public double Hail, Slap, Horn, Foam;
+        public double Hail, Slap, Horn, Foam, Bought;
         public double this[Loot item]
         {
-            readonly get => item switch { Loot.Whistle => Hail, Loot.Finger => Slap, Loot.Horn => Horn, Loot.Extinguisher => Foam, _ => 0 };
-            set { switch (item) { case Loot.Whistle: Hail = value; break; case Loot.Finger: Slap = value; break; case Loot.Horn: Horn = value; break; case Loot.Extinguisher: Foam = value; break; } }
+            readonly get => item switch { Loot.Whistle => Hail, Loot.Finger => Slap, Loot.Horn => Horn, Loot.Extinguisher => Foam, _ => LootTable.Spent(item) ? Bought : 0 };
+            set { switch (item) { case Loot.Whistle: Hail = value; break; case Loot.Finger: Slap = value; break; case Loot.Horn: Horn = value; break; case Loot.Extinguisher: Foam = value; break; default: Bought = value; break; } }
         }
-        public readonly bool Equals(Waits o) => Hail == o.Hail && Slap == o.Slap && Horn == o.Horn && Foam == o.Foam;
+        public readonly bool Equals(Waits o) => Hail == o.Hail && Slap == o.Slap && Horn == o.Horn && Foam == o.Foam && Bought == o.Bought;
     }
     readonly NetworkVariable<Waits> _waits = new();
     /// <summary>Seconds until the thing in your hand works again (camera and plunger keep their own).</summary>

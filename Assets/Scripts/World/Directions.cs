@@ -32,6 +32,8 @@ public static class Directions
                 var all = layout.blocks.FindAll(b => b.kind == kind);
                 if (all.Count == 1) _places.Add(new Place(name, layout.World(all[0].center)));
             }
+            var once = _places.FindAll(p => _places.FindAll(o => o.Name == p.Name).Count == 1);
+            _places.Clear(); _places.AddRange(once);   // four back lots are no landmark
             return _places;
         }
     }
@@ -46,7 +48,7 @@ public static class Directions
     static float Off(Vector3 a, Vector3 b) { a.y = b.y = 0f; return (a - b).magnitude; }
 
     /// <summary>The way from a door in words. <paramref name="wrong"/>: the other way, with a straight face.</summary>
-    public static string Way(Transform door, Vector3 to, BarKind kind, bool wrong = false)
+    public static string Way(Transform door, Vector3 to, BarKind? kind, bool wrong = false)
     {
         _path ??= new NavMeshPath();
         int n = CityNavMesh.Path(door.position, to, _path, Corners, out float length);
@@ -80,7 +82,7 @@ public static class Directions
             }
         }
         string far = n == 0 ? "somewhere round here" : length < 60f ? "just round the corner" : length < 120f ? "a couple of streets away" : "a fair walk";
-        return by != null ? $"{by}. {turn}" : $"{far}. {turn}, then listen for {Sound(kind)}";
+        return by != null ? $"{by}. {turn}" : kind is BarKind k2 ? $"{far}. {turn}, then listen for {Sound(k2)}" : $"{far}. {turn}";
     }
 
     /// <summary>The nearest bar the crew hasn't been in, told by whoever stands at this door (null = they know them all).</summary>
@@ -93,6 +95,8 @@ public static class Directions
         return bars[Mathf.Min(skip, bars.Count - 1)];
     }
 
+    static int CountFound(NightManager night) { int n = 0; for (int i = 0; i < night.City.Bars.Count; i++) if (night.BarFound(i)) n++; return n; }
+
     /// <summary>What a barkeep says. Always true.</summary>
     public static string Barkeep(NightManager night, int venue)
     {
@@ -100,6 +104,8 @@ public static class Directions
         Transform door = venue == NightManager.MeetingVenue ? city.MeetingDoor : venue < city.Bars.Count ? city.Bars[venue].transform : null;
         if (door == null) return null;
         var next = Next(night, door.position, venue);
+        // Enough for one night, or nothing left: the way home.
+        if (city.Home != null && (next == null || CountFound(night) >= 3 && night.Night.Seed % 2 == venue % 2)) return $"home's {Way(door, city.Home.position, null)}. Look for the light in the sky";
         if (next == null) return "that's every bar in town. Go home";
         var bar = night.Concept(next.Index);
         string on = bar.Night == HouseNight.None ? "" : $", {bar.Rumour}";

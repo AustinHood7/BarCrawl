@@ -443,12 +443,13 @@ public partial class CityGenerator
             var good = bar.Goods[i];
             var info = BarGoods.Get(good);
             var rail = Ledge(up, x, 1.12f);
-            var label = Plaque(rail, x, 1.04f, $"{info.Label}  ${info.Price}", new Color(.55f, 1f, .8f), out var face);
+            var label = Plaque(rail, x, 1.04f, info.Tag, new Color(.55f, 1f, .8f), out var face);
             Box("Spot", rail, new(x, .52f, .02f), new(.7f, .02f, .05f), tube, false);
             var stock = new GameObject("Goods").transform;
             stock.SetParent(rail, false);
             stock.localPosition = new Vector3(x, -.07f, .05f);
-            KitAt(stock, BarGoods.Model(good), Vector3.zero, Quaternion.Euler(0f, i == 0 ? -14f : 14f, 0f), Vector3.one * 1.25f, _ => null);
+            if (GoodModels.Shelf(good, stock) is Transform own) { own.localRotation = Quaternion.Euler(0f, i == 0 ? -14f : 14f, 0f); own.localScale = Vector3.one * 1.3f; }
+            else KitAt(stock, BarGoods.Model(good), Vector3.zero, Quaternion.Euler(0f, i == 0 ? -14f : 14f, 0f), Vector3.one * 1.25f, _ => null);
             slots.Add(new DiveDrinkShelf.Slot { x = x, y = up + .06f, half = new Vector2(.54f, .36f), good = i, plaque = face, stock = stock.gameObject, label = label });
         }
         shelf.SetSlots(slots.ToArray(), normal, selected);

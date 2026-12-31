@@ -30,8 +30,8 @@ public partial class NightManager
         public int Found;         // every kind of find that ever got home, one bit per Loot (saved)
         public ulong Shelf;       // how many of each tool are at home, for this crawl: four bits per Loot
         public bool Equals(HouseState o) => Perks.Equals(o.Perks) && Fund == o.Fund && Trophies == o.Trophies && Garage == o.Garage && Plunger == o.Plunger && Found == o.Found && Shelf == o.Shelf;
-        public readonly int Count(Loot item) => (int)(Shelf >> ((int)item * 4) & 15UL);
-        public void Put(Loot item, int count) => Shelf = Shelf & ~(15UL << ((int)item * 4)) | (ulong)Mathf.Clamp(count, 0, 15) << ((int)item * 4);
+        public readonly int Count(Loot item) => LootTable.Spent(item) ? 0 : (int)(Shelf >> ((int)item * 4) & 15UL);
+        public void Put(Loot item, int count) { if (!LootTable.Spent(item)) Shelf = Shelf & ~(15UL << ((int)item * 4)) | (ulong)Mathf.Clamp(count, 0, 15) << ((int)item * 4); }
         public bool HasFound(Loot item) => (Found & (1 << (int)item)) != 0;
         public bool Has(Trophy t) => (Trophies & (1 << (int)t)) != 0;
     }
