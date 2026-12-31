@@ -225,12 +225,12 @@ public sealed class CityLeads : MonoBehaviour
     void Board(Lead from, Lead to)
     {
         Transform door = from.door;
-        // The marker of a bar's door hangs 1.25 m up: look for the pavement under it.
+        // The marker of a bar's door hangs 1.25 m up and 1.3 m outside the wall; the pavement is 3 m wide.
         static Vector3 Ground(Vector3 p) => Physics.Raycast(p + Vector3.up * .8f, Vector3.down, out var hit, 5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) ? hit.point : p;
-        Vector3 at = Ground(door.position + door.forward * 2.6f + door.right * 1.9f);
+        Vector3 at = Ground(door.position + door.forward * 1f + door.right * 1.9f);
         foreach (float side in new[] { 1.9f, -1.9f, 2.7f, -2.7f })
         {
-            Vector3 want = Ground(door.position + door.forward * 2.6f + door.right * side);
+            Vector3 want = Ground(door.position + door.forward * 1f + door.right * side);
             if (CityNavMesh.Sample(want, .4f, out var ground) && !Physics.CheckSphere(ground + Vector3.up * .8f, .45f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) { at = ground; break; }
         }
         Vector3 face = door.position - at; face.y = 0f;

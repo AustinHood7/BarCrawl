@@ -675,7 +675,7 @@ public sealed partial class CrewHouse : MonoBehaviour
         }
         for (int i = 0; i < city.Bars.Count; i++) if (!_night.Core || _night.BarFound(i)) Pin(city.Bars[i].transform.position, (i + 1).ToString(), i == _night.TrophyBar ? new Color(1f, .48f, .36f) : Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f), .17f);
         if (!_night.Core && _night.GooseHome is { } nest) Pin(_layout.World(nest.spot), "GOOSE", new Color(1f, .48f, .36f), .095f);
-        if (city.Home != null) Pin(city.Home.position, "HOME", UIKit.Good, .105f);
+        if (city.Home != null) Pin(city.Home.position, "HOME", UIKit.Good, .085f);
         if (city.SpawnPoints.Count > 0) Pin(city.SpawnPoints[0].position, _night.Core ? "FIRST BAR" : "TAXI", UIKit.Amber, .105f);
     }
 }
