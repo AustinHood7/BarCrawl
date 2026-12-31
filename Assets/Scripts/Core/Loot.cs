@@ -1,7 +1,7 @@
 using UnityEngine;
 
 /// <summary>Things you find, carry and wear in Core Mode. Wire and save values: append only.</summary>
-public enum Loot : byte { None, Plunger, Camera, Leash, StatueHead, Beret, Pigeon, Whistle, Finger, TaxiSign, Crown, Hotdog, Horn, Extinguisher, DogHead, Pot, Cone }
+public enum Loot : byte { None, Plunger, Camera, Leash, StatueHead, Beret, Pigeon, Whistle, Finger, TaxiSign, Crown, Hotdog, Horn, Extinguisher, DogHead, Pot, Cone, GlowSticks, Torch, Firecrackers, Spray, Flare }
 
 /// <summary>What the finds are and where they turn up. Every one does something useful and something terrible to a friend.</summary>
 public static class LootTable
@@ -33,10 +33,30 @@ public static class LootTable
         new("Dog head", "Nobody starts a fight with a dog. You bark, though", "Interior/Int_KDog", true),
         new("Cooking pot", "Dinner is cancelled", "Interior/Int_KPot", true),
         new("Traffic cone", "A classic", "Interior/Int_KCone", true),
+        // Bought over one kind of bar (the flare is found). Used up, never the crew's.
+        new("Glow sticks", "Drop them behind you. Everybody sees them, all night", null),
+        new("Tiki torch", "Light without electricity. It sees it from far off, and shies from it up close", null),
+        new("Firecrackers", "Throw them where you aren't", null),
+        new("Scent spray", "Nothing can follow your smell for a while", null),
+        new("Flare", "Drop it: a red light half the street can see", null),
     };
 
     public static int Count => All.Length;
     public static Info Get(Loot item) => All[(int)item < All.Length ? (int)item : 0];
+
+    /// <summary>Used up in a night: it isn't a find, the crew doesn't keep it.</summary>
+    public static bool Spent(Loot item) => item >= Loot.GlowSticks;
+    /// <summary>How often it works (0 = as often as you like).</summary>
+    public static byte Uses(Loot item) => item switch { Loot.GlowSticks => 6, Loot.Firecrackers => 3, Loot.Spray => 2, Loot.Flare => 1, _ => 0 };
+    /// <summary>What a find would fetch anywhere ($). Only the lounge's buyer has money on him, and he pays double.</summary>
+    public static int Worth(Loot item)
+    {
+        if (item is Loot.None or Loot.Plunger || Spent(item)) return 0;
+        if (item is Loot.StatueHead or Loot.TaxiSign or Loot.DogHead) return 25;   // the rare ones
+        return Get(item).Worn ? 9 : 12;
+    }
+    /// <summary>What the prize machine has in it.</summary>
+    public static readonly Loot[] Prizes = { Loot.Camera, Loot.Leash, Loot.Whistle, Loot.Finger, Loot.Horn, Loot.Extinguisher };
 
     static readonly Loot[] None = { }, Midtown = { Loot.Whistle, Loot.Finger, Loot.Crown, Loot.Hotdog, Loot.TaxiSign }, Brooklyn = { Loot.Horn, Loot.Extinguisher, Loot.Pot, Loot.Cone, Loot.DogHead },
         Village = { Loot.Camera, Loot.Leash, Loot.Beret, Loot.Pigeon, Loot.StatueHead };

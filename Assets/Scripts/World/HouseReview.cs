@@ -175,7 +175,10 @@ public sealed class HouseReview : MonoBehaviour
         yield return null;
         yield return Use();
         yield return Wait(.6f);
-        Expect(_night.CurrentPhase == NightPhase.Run && !house.Contains(_me.transform.position) && (_me.transform.position - _night.City.SpawnPoints[0].position).magnitude < 8f, "through the door to the taxi");
+        Expect(_night.CurrentPhase == NightPhase.FirstBar && !house.Contains(_me.transform.position) && !_night.OutsideFirstBar(_me.transform.position), "through the door into the first bar");
+        Expect(_night.WhyNot(DrinkType.Lager, NightManager.MeetingVenue, _me) != null, "had one from the keg, none on the house here");
+        yield return StepOut();
+        Expect(_night.CurrentPhase == NightPhase.Run, "stepping out starts the night");
         limit = Time.realtimeSinceStartup + 15f;
         while (!_night.Planned && Time.realtimeSinceStartup < limit) yield return null;
 
@@ -220,6 +223,7 @@ public sealed class HouseReview : MonoBehaviour
         yield return Go(HouseSpot.Door, Vector3.back);
         yield return Use();
         yield return Wait(.6f);
+        yield return StepOut();
         Expect(_night.CurrentPhase == NightPhase.Run && _me.CarriesPlunger, "out with the gun");
         Shot("house_street_gun");
         yield return null;
@@ -264,6 +268,13 @@ public sealed class HouseReview : MonoBehaviour
         yield return City(seed);
         yield return Wait(.5f);
         Expect(!CoreMode.On && _night.House == null && (_me.transform.position - _night.City.SpawnPoints[0].position).magnitude < 8f, "switched off: no house, back at the taxi");
+    }
+
+    IEnumerator StepOut()
+    {
+        var door = _night.City.MeetingDoor;
+        _me.Controller.Teleport(door.position + door.forward * .6f + Vector3.up * .05f, door.rotation);
+        yield return Wait(.6f);
     }
 
     IEnumerator Moose(CrewHouse house)

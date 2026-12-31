@@ -30,8 +30,8 @@ public partial class NightManager
         public int Found;         // every kind of find that ever got home, one bit per Loot (saved)
         public ulong Shelf;       // how many of each tool are at home, for this crawl: four bits per Loot
         public bool Equals(HouseState o) => Perks.Equals(o.Perks) && Fund == o.Fund && Trophies == o.Trophies && Garage == o.Garage && Plunger == o.Plunger && Found == o.Found && Shelf == o.Shelf;
-        public readonly int Count(Loot item) => (int)(Shelf >> ((int)item * 4) & 15UL);
-        public void Put(Loot item, int count) => Shelf = Shelf & ~(15UL << ((int)item * 4)) | (ulong)Mathf.Clamp(count, 0, 15) << ((int)item * 4);
+        public readonly int Count(Loot item) => LootTable.Spent(item) ? 0 : (int)(Shelf >> ((int)item * 4) & 15UL);
+        public void Put(Loot item, int count) { if (!LootTable.Spent(item)) Shelf = Shelf & ~(15UL << ((int)item * 4)) | (ulong)Mathf.Clamp(count, 0, 15) << ((int)item * 4); }
         public bool HasFound(Loot item) => (Found & (1 << (int)item)) != 0;
         public bool Has(Trophy t) => (Trophies & (1 << (int)t)) != 0;
     }
@@ -53,15 +53,15 @@ public partial class NightManager
     /// <summary>The night hasn't begun and everybody is at home.</summary>
     public bool InHouse => HasHouse && House != null && _phase.Value == (Core ? NightPhase.Briefing : NightPhase.House);
     /// <summary>On your feet: you can move and look around.</summary>
-    public static bool Walking(NightPhase phase) => phase is NightPhase.Briefing or NightPhase.Run or NightPhase.House;
+    public static bool Walking(NightPhase phase) => phase is NightPhase.Briefing or NightPhase.Run or NightPhase.House or NightPhase.FirstBar;
 
     /// <summary>The house on this machine (null when a test skips it).</summary>
     public CrewHouse House { get; private set; }
     public int GarageCost => garagePerPlayer * Crew;
     public int PlungerCost => _house.Value.Plunger ? plungerAgain : plungerFirst;
 
-    /// <summary>In the house or on the way there: everybody except players out on the run.</summary>
-    bool AtHouse => HasHouse && House != null && _phase.Value != NightPhase.Run && (Core || _phase.Value != NightPhase.Briefing);
+    /// <summary>In the house or on the way there: everybody except players out on the run or in the first bar.</summary>
+    bool AtHouse => HasHouse && House != null && _phase.Value is not (NightPhase.Run or NightPhase.FirstBar) && (Core || _phase.Value != NightPhase.Briefing);
 
     /// <summary>Raised on every machine: something happened to the house.</summary>
     public event Action<string> HouseNews;
@@ -89,7 +89,7 @@ public partial class NightManager
         get
         {
             var h = _house.Value;
-            string steal = !TrophyOut ? null : TrophyBar >= 0 ? $"Steal the {TrophyName(TonightsTrophy)} from {Concept(TrophyBar).Name}" :
+            string steal = !TrophyOut ? null : TrophyBar >= 0 ? $"Steal the {TrophyName(TonightsTrophy)}. It's in {Concept(TrophyBar).AKind}" :
                 GooseHome is { } home ? $"Steal the goose. It lives by the {home.name.ToLowerInvariant().Replace("the ", "")}" : null;
             if (!AnyTrophy) return steal ?? "Find something to steal";
             if (!h.Garage) return $"Repair the garage: ${GarageCost}";
@@ -140,7 +140,7 @@ public partial class NightManager
                 return $"Go to {city.GetTheme(other.Theme).displayName} instead" + (Core ? $"   ·   {NightPlan.Name(other.Kind)}" : "");
             case HouseSpot.Danger: return DangerOffer(host, before, out can);
             case HouseSpot.Keg:
-                can = before && player.Pregames < 1 + h.Perks[Perk.Keg];
+                can = before && player.Pregames < PregamesAllowed;
                 return !before ? "Tapped out" : !can ? h.Perks[Perk.Keg] == 0 ? "One before you go. That was it" : "That's the lot. Off you go" : player.Pregamed ? "Have another. It's a bigger keg" : "Have one on the house";
             case HouseSpot.Machine:   // your own caps, your own screen
                 can = true;
@@ -218,7 +218,7 @@ public partial class NightManager
         var h = _house.Value;
         switch (spot)
         {
-            case HouseSpot.Door: ServerSetPhase(Core ? NightPhase.Run : NightPhase.Briefing); break;
+            case HouseSpot.Door: ServerSetPhase(Core ? NightPhase.FirstBar : NightPhase.Briefing); break;
             case HouseSpot.Map:
                 ServerNextCity();
                 break;

@@ -1248,7 +1248,7 @@ public partial class CityGenerator : MonoBehaviour
     {
         float cx = lot.x0 + lot.w * 0.5f;
         var row = lot.row;
-        Color warm = new Color(1f, 0.75f, 0.45f), green = new Color(0.4f, 1f, 0.5f);
+        Color warm = new Color(1f, 0.75f, 0.45f), green = CoreMode.On ? CityLeads.HomeLight : new Color(0.4f, 1f, 0.5f);
         WindowGrid(row, Face.Front, lot.x0, cx - 1.2f, 0f, 0, 1, 1f, WinPlan.Only(lot.style), lot.trim);
         WindowGrid(row, Face.Front, cx + 1.2f, lot.x0 + lot.w, 0f, 0, 1, 1f, WinPlan.Only(lot.style), lot.trim);
         lot.doorX = cx;

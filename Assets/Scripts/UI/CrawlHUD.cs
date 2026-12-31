@@ -7,7 +7,7 @@ using UnityEngine;
 ///   • Briefing: tonight's city and where to meet (the meeting bar by the taxi); the host can
 ///     reroll the city or its layout; Start the crawl.
 ///   • Run: clock with last call / sunrise, crew haul, your drinks, a feed of who bought what
-///     where, and an arrow to the nearest bar you haven't drunk at.
+///     where, and in the full game an arrow to the nearest bar you haven't drunk at. Core Mode has no arrow.
 ///   • Always (briefing + run): your cash, the "E: order" prompt at a bar door or the bartender, and
 ///     the drinks menu (1–4 or click; E closes). Purchases go to the host, which validates them.
 ///   • Home / Score: how the night went, and the button to move on.
@@ -32,6 +32,7 @@ public class CrawlHUD : MonoBehaviour
     int _shelfSlot = -1;
     Mixer _mixer;
     bool _trackHome;
+    Transform _route;
     void CycleMixer()
     {
         if (_menuOpen && _menuVenue >= 0 && !_night.Core) _mixer = (Mixer)(((int)_mixer + 1) % 3);
@@ -203,7 +204,7 @@ public class CrawlHUD : MonoBehaviour
         {
             if (venue >= 0 && info.Alcoholic) _menuOpen = false;
             Toast(DrinkMix.IsPower(info.Move) ? "HOUSE POWER! " + info.Action : info.Action, UIKit.Good);
-            if (venue >= 0 && info.Alcoholic) Gossip(venue, client);
+            if (venue >= 0 && info.Alcoholic || _night.Core) Gossip(venue, client);
         }
     }
 
@@ -284,6 +285,14 @@ public class CrawlHUD : MonoBehaviour
         {
             _feed.Add(new FeedLine { text = $"<b>Barkeep:</b> {odd}", color = UIKit.Text, time = Time.time + 7f });
             if (_feed.Count > 6) _feed.RemoveAt(0);
+            return;
+        }
+        if (_night.Core)
+        {
+            // Nobody draws you a map: they tell you the way.
+            if (Directions.Barkeep(_night, venue) is not string way) return;
+            Toast($"\"{char.ToUpperInvariant(way[0])}{way.Substring(1)}.\"", UIKit.Text);   // the feed cuts long lines short
+            _toastTime += 4.5f;
             return;
         }
         BarVenue near = null;
@@ -517,12 +526,6 @@ public class CrawlHUD : MonoBehaviour
         return false;
     }
 
-    static bool CarriesTrophy(NetworkPlayer local)
-    {
-        foreach (var p in GrabbableProp.All) if (p != null && GrabbableProp.IsTrophy(p.Kind) && p.HolderId == local.OwnerClientId) return true;
-        return false;
-    }
-
     /// <summary>Clothes change at the wardrobe at home, or without a house before the crawl (briefing) or after it (results), never while down.</summary>
     bool WardrobeAllowed(NightPhase phase, NetworkPlayer local) =>
         local != null && (_night.HasHouse ? _spot == HouseSpot.Wardrobe : phase == NightPhase.Briefing || phase == NightPhase.Score)
@@ -618,7 +621,7 @@ public class CrawlHUD : MonoBehaviour
         _view.SetMode(phase switch
         {
             NightPhase.Briefing or NightPhase.House => HudMode.Briefing,
-            NightPhase.Run => HudMode.Run,
+            NightPhase.Run or NightPhase.FirstBar => HudMode.Run,
             _ => HudMode.Results,
         });
         // At home there's a room to walk around in: the card waits behind Tab.
@@ -639,10 +642,10 @@ public class CrawlHUD : MonoBehaviour
                 core = _night.Core, canSwitch = _night.CanSwitchCore, hasHouse = _night.HasHouse, inside = inside,
             });
         }
-        else if (phase == NightPhase.Run)
+        else if (phase is NightPhase.Run or NightPhase.FirstBar)
         {
             float clock = _night.ClockMinutes, lastCall = _night.LastCallMinutes, sunrise = Mathf.Max(1f, _night.SunriseMinutes);
-            bool open = _night.BarsOpen;
+            bool open = _night.BarsOpen || _night.InFirstBar;
             _view.SetRun(new HudView.RunData
             {
                 night = n.Number, city = cityName, bars = _night.DistinctBarsVisited, drinks = _night.DrinksFor(me),
@@ -652,7 +655,7 @@ public class CrawlHUD : MonoBehaviour
                 drunk = local != null ? local.Controller.Drunkness.Drunk : 0f,
                 clock = _night.FormatClock(clock),
                 chaos = _night.Chaos, chaosName = _night.ChaosName, chaosLevel = _night.ChaosLevel,
-                next = _night.LastOrders ? "LAST ORDERS!  DRINKS PAY DOUBLE" : open ? $"LAST CALL AT {_night.FormatClock(lastCall)}" : $"LAST CALL!  HOME BY {_night.FormatClock(sunrise)}",
+                next = _night.InFirstBar ? "THE NIGHT STARTS OUTSIDE" : _night.LastOrders ? "LAST ORDERS!  DRINKS PAY DOUBLE" : open ? $"LAST CALL AT {_night.FormatClock(lastCall)}" : $"LAST CALL!  HOME BY {_night.FormatClock(sunrise)}",
                 dare = local != null && _night.Core ? DareLine(local.Challenge) : null, dareDone = local != null && local.Challenge.Done,
                 lastCallPassed = !open, progress = _night.RunProgress, lastCallMark = _night.LastCallMark,
             });
@@ -768,7 +771,7 @@ public class CrawlHUD : MonoBehaviour
             else if (local.Armed && venue == NoVenue)
             {
                 var gear = local.Gear;
-                string action = gear.Kind == WeaponKind.Bat ? "Bat   ·   Tap or hold + drag" :
+                string action = gear.Kind == WeaponKind.Bat ? _night.Core ? $"Bat   ·   {gear.Rounds} hits left in it" : "Bat   ·   Tap or hold + drag" :
                     gear.Rounds == 0 ? "Pistol empty" : $"Pistol   ·   {gear.Rounds}/6   ·   Fire";
                 bool pad = local.GetComponent<PlayerInputReader>().LookFromGamepad;
                 _view.SetPrompt(action + (pad ? "    D-pad right to drop" : "    3 to drop"),UIKit.Amber,pad ? "RT" : "LMB");
@@ -784,7 +787,8 @@ public class CrawlHUD : MonoBehaviour
                     if (slot.good >= 0)
                     {
                         var good = BarGoods.Get(_night.Concept(venue).Goods[slot.good]);
-                        line = $"{good.Name}  ${good.Price}    {_night.WhyNot(venue, slot.good, local) ?? good.Effect}";
+                        string deal = _night.Concept(venue).Goods[slot.good] == BarGood.Buyer ? _night.Offer(local, out var find2) is > 0 and var pays ? $"${pays} for your {LootTable.Get(find2).Name.ToLowerInvariant()}" : null : null;
+                        line = $"{good.Name}{(good.Price > 0 ? $"  ${good.Price}" : "")}    {deal ?? _night.WhyNot(venue, slot.good, local) ?? good.Effect}";
                     }
                     else
                     {
@@ -800,9 +804,12 @@ public class CrawlHUD : MonoBehaviour
             else _view.SetPrompt(venue == NightManager.MeetingVenue ? "Order from the bartender" : $"Order at {VenueName(venue)}", VenueColor(venue));
         }
 
-        if (inside || local != null && CityPower.Grid(local.transform.position) <= 0f) _view.SetCompass(false, 0f, null, 0f, false);
+        if (_route == null) _route = _view.transform.Find("Root/Route");
+        if (_route != null && _route.gameObject.activeSelf == _night.Core) _route.gameObject.SetActive(!_night.Core);   // its button turns the arrow round
+        // Core Mode: no arrows. The city shows the way (CityLeads, Directions).
+        if (inside || _night.Core || local != null && CityPower.Grid(local.transform.position) <= 0f) _view.SetCompass(false, 0f, null, 0f, false);
         else if (phase == NightPhase.Briefing) CompassTo(_night.City != null ? _night.City.MeetingOrderPoint : null, VenueName(NightManager.MeetingVenue), 4f, false);
-        else Compass(_night.BarsOpen && !_trackHome && !(_night.Core && CarriesTrophy(local)), me);
+        else Compass(_night.BarsOpen && !_trackHome, me);
     }
 
     static string Carrying(NetworkPlayer local)
@@ -812,11 +819,12 @@ public class CrawlHUD : MonoBehaviour
         if (kit.Hand == Loot.None && kit.Pocket == Loot.None) return goods;
         bool pad = local.GetComponent<PlayerInputReader>().LookFromGamepad;
         float wait = local.HandWait;
-        string hand = kit.Hand == Loot.None ? "" : wait > 0f ? $"{LootTable.Get(kit.Hand).Name} {wait:0.0}s"
-            : kit.Hand == Loot.Leash && local.Leashed != null ? $"[{(pad ? "LB" : "Q")}] YANK" : $"[{(pad ? "LB" : "Q")}] {LootTable.Get(kit.Hand).Name}";
-        string text = kit.Pocket == Loot.None ? hand : $"{hand}  ·  [{(pad ? "D-pad right" : "3")}] {LootTable.Get(kit.Pocket).Name}";
+        string hand = kit.Hand == Loot.None ? "" : wait > 0f ? $"{Named(kit.Hand, kit.HandLeft)} {wait:0.0}s"
+            : kit.Hand == Loot.Leash && local.Leashed != null ? $"[{(pad ? "LB" : "Q")}] YANK" : kit.Hand == Loot.Torch ? "Tiki torch" : $"[{(pad ? "LB" : "Q")}] {Named(kit.Hand, kit.HandLeft)}";
+        string text = kit.Pocket == Loot.None ? hand : $"{hand}  ·  [{(pad ? "D-pad right" : "3")}] {Named(kit.Pocket, kit.PocketLeft)}";
         return goods == "" ? text : $"{text}  ·  {goods}";
     }
+    static string Named(Loot item, byte left) => left > 0 ? $"{LootTable.Get(item).Name} x{left}" : LootTable.Get(item).Name;
 
     /// <summary>The nearest bar you haven't drunk at (or home after last call).</summary>
     void Compass(bool open, ulong me)

@@ -15,7 +15,7 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 | Phase | State | What works | What is missing |
 |---|---|---|---|
 | **House** | Works | The game loads into it, solo, without a menu. Phone to invite or join (online by code, LAN), city board, wardrobe, weapon locker, keg, fridge with photos. Joining mid-run is allowed | Settings menu, a quit button, Steam invites. Furniture of your own |
-| **Briefing** | Works | Walk-in meeting bar by the taxi. Core Mode skips it and goes straight from the house into the run | Nothing that blocks the loop |
+| **Briefing** | Works | Walk-in meeting bar by the taxi. In Core Mode the night starts inside it, and the clock when somebody steps out | Nothing that blocks the loop |
 | **Run: earn** | Works | Bars with their own menus, 24 drinks, traits and mixes, items, rising payouts, house nights. No target | More to spend it on: upgrades and clothes are in, furniture isn't |
 | **Run: trouble** | Works | Street encounters, rival crews, chaos meter, brawls, muggings, weapons, traffic | Police |
 | **Run: get home** | Works | Last call at 12 minutes, sunrise at 15, unbanked money lost, friends help each other up or drag each other home. Whoever is in early waits in the house | Carrying a friend. More to do once you are home and others are not |
@@ -31,8 +31,8 @@ What we build next and why. The rules of each system live in [GDD.md](GDD.md), a
 | Generated cities, special areas, weather, traffic, pedestrians | Built for three New York themes |
 | Characters and wardrobe | Built: the Jock is everybody's body for now, two more new bodies walk the streets, four older painted bodies share clothes |
 | Multiplayer | Built. Scripted checks exist for up to four copies on one PC. The docs have no record of a full night played by people on separate machines |
-| Core Mode | Built: house with garage, stealing, tools and hats, dares, photos, bottle caps, three cities with twists, a hunting statue. Skin suits, and once a night a blackout in which one of them hunts you (hiding places, small hints beforehand). Stalker and turf nights, danger 1 to 5, a goal each night and a case of ten clues per city. Next: hot nights with small aliens, then the nest at the end of a case |
-| Sound | Generated in code for combat and weather. No audio files, no music |
+| Core Mode | Built: house with garage, stealing, tools and hats, dares, photos, bottle caps, three cities with twists, a hunting statue. Skin suits, and once a night a blackout in which one of them hunts you (hiding places, small hints beforehand). Stalker and turf nights, danger 1 to 5, a goal each night and a case of ten clues per city. No arrows: you find bars and home by light, music and what people tell you, and every kind of bar sells its own things. Next: hot nights with small aliens, then the nest at the end of a case |
+| Sound | Generated in code for combat and weather. No audio files. Each kind of bar has its own simple tune |
 | Police, scars, bedtime routine, carrying, Steam | Not started |
 
 ---

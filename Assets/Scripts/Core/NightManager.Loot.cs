@@ -23,12 +23,13 @@ public partial class NightManager
         public Vector3 Position;
         public float Yaw;
         public bool Used, Risky;   // risky: down an alley or somewhere worse, with better odds
-        public Loot Item;          // sacks only: what was dropped
-        public bool Equals(LootSpot o) => Seed == o.Seed && Kind == o.Kind && Position == o.Position && Yaw == o.Yaw && Used == o.Used && Risky == o.Risky && Item == o.Item;
+        public Loot Item;          // sacks: what was dropped. Anything else: what's sure to be in it
+        public byte Left;          // sacks: how many of it
+        public bool Equals(LootSpot o) => Seed == o.Seed && Kind == o.Kind && Position == o.Position && Yaw == o.Yaw && Used == o.Used && Risky == o.Risky && Item == o.Item && Left == o.Left;
     }
 
     public const float SearchSeconds = 3f, SackSeconds = .35f, SearchRange = 1.9f;
-    const int LootSpots = 9;
+    const int LootSpots = 16;   // a walk between two bars passes about two
     int SpotsTonight => _night.Value.Twist == Twist.BinDay ? LootSpots * 2 : LootSpots;
 
     NetworkList<LootSpot> _loot;
@@ -124,18 +125,40 @@ public partial class NightManager
         float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
         var path = new UnityEngine.AI.NavMeshPath();
         var corners = new Vector3[64];
-        bool Add(LootKind kind, Vector3 flat, Vector3 facing, bool risky)
+        bool Add(LootKind kind, Vector3 flat, Vector3 facing, bool risky, Loot sure = Loot.None)
         {
             flat.y = L.sidewalkHeight;
             if (!L.ClearAt(flat, .5f)) return false;
             Vector3 at = L.World(flat);
-            foreach (var s in _loot) if ((s.Position - at).sqrMagnitude < 15f * 15f) return false;
+            foreach (var s in _loot) if ((s.Position - at).sqrMagnitude < 11f * 11f) return false;
             for (int i = 0; i < _encounters.Count; i++) if ((_encounters[i].Position - at).sqrMagnitude < 16f) return false;
             if (!CityNavMesh.Sample(at, .6f, out var ground) || CityNavMesh.Path(city.MeetingDoor.position, ground, path, corners, out _) == 0) return false;
             foreach (var c in Physics.OverlapBox(ground + Vector3.up * .7f, new Vector3(.45f, .5f, .4f), Quaternion.identity, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 if (c.attachedRigidbody == null) return false;
-            _loot.Add(new LootSpot { Seed = L.seed, Kind = kind, Position = ground, Yaw = Quaternion.LookRotation(L.WorldDir(flat, facing)).eulerAngles.y + R(-14f, 14f), Risky = risky });
+            _loot.Add(new LootSpot { Seed = L.seed, Kind = kind, Position = ground, Yaw = Quaternion.LookRotation(L.WorldDir(flat, facing)).eulerAngles.y + R(-14f, 14f), Risky = risky, Item = sure });
             return true;
+        }
+
+        // Places that have what belongs there: a camera somebody left on a park bench, a flare at the petrol station, pipes on the scrap heap.
+        foreach (var b in L.blocks)
+        {
+            if (b.kind != CityLayout.BlockKind.Park) continue;
+            bool left = false;
+            for (int i = 0; i < 14 && !left; i++) { float turn = R(0f, Mathf.PI * 2f); Vector3 way = new(Mathf.Cos(turn), 0f, Mathf.Sin(turn)); left = Add(LootKind.Case, b.center + way * R(4f, 11f), -way, false, Loot.Camera); }
+            break;
+        }
+        foreach (var a in L.areas)
+        {
+            if (a.name == "Petrol station")
+                for (int i = 0; i < 10; i++) { float turn = R(0f, Mathf.PI * 2f); Vector3 way = new(Mathf.Cos(turn), 0f, Mathf.Sin(turn)); if (Add(LootKind.Box, a.spot + way * R(3f, 6f), -way, false, Loot.Flare)) break; }
+            if (a.name == "Scrapyard" && TryGetComponent<PropSpawner>(out var props))
+                for (int i = 0, n = 0; i < 12 && n < 3; i++)
+                {
+                    float turn = R(0f, Mathf.PI * 2f);
+                    Vector3 flat = a.spot + new Vector3(Mathf.Cos(turn), 0f, Mathf.Sin(turn)) * R(2.5f, 5f);
+                    flat.y = L.sidewalkHeight;
+                    if (L.ClearAt(flat, .7f) && CityNavMesh.Sample(L.World(flat), .6f, out var on) && !Physics.CheckSphere(on + Vector3.up * .8f, .5f) && props.SpawnWeapon(PropKind.Pipe, on + Vector3.up * .35f) != null) n++;
+                }
         }
 
         // Down the alleys and beside the odd places first: that's where the good stuff is.
@@ -200,7 +223,7 @@ public partial class NightManager
         if (s.Used || (s.Position + Vector3.up - player.transform.position).sqrMagnitude > (SearchRange + 1f) * (SearchRange + 1f)) return;
         if (s.Kind == LootKind.Sack)
         {
-            if (!player.ServerTake(s.Item)) { PurchaseRejectedRpc("Hands and pocket full", RpcTarget.Single(id, RpcTargetUse.Temp)); return; }
+            if (!player.ServerTake(s.Item, s.Left)) { PurchaseRejectedRpc("Hands and pocket full", RpcTarget.Single(id, RpcTargetUse.Temp)); return; }
             s.Used = true;
             _loot[index] = s;
             FoundRpc(id, LootTable.Get(s.Item).Name, true);
@@ -210,7 +233,7 @@ public partial class NightManager
         _loot[index] = s;
         if (!player.Wears(Ware.Slippers)) HearNoise(s.Position);
         Dared(id, Dare.Search);
-        Loot item = index == _freshSpot ? GoalFind() ?? Fresh() : Roll(s.Risky);
+        Loot item = s.Item != Loot.None ? s.Item : index == _freshSpot ? GoalFind() ?? Fresh() : Roll(s.Risky);
         if (item != Loot.None)
         {
             FoundRpc(id, LootTable.Get(item).Name, true);
@@ -221,14 +244,14 @@ public partial class NightManager
         double luck = _luck.NextDouble();
         var useful = new[] { BarGood.Salts, BarGood.Shoes, BarGood.Jacket, BarGood.Knuckles };
         var good = useful[_luck.Next(useful.Length)];
-        if (luck < (LootTable.Of(Theme).Length == 0 ? .4 : .12) && !player.Has(good))
+        if (s.Risky && luck < (LootTable.Of(Theme).Length == 0 ? .4 : .12) && !player.Has(good))
         {
             player.ServerGiveGood(good);
             FoundRpc(id, BarGoods.Get(good).Name, true);
         }
-        else if (luck < .72)
+        else if (luck < .9)
         {
-            int cash = _luck.Next(5, s.Risky ? 20 : 13);
+            int cash = _luck.Next(s.Risky ? 10 : 5, s.Risky ? 26 : 14);
             player.Cash += cash;
             FoundRpc(id, $"${cash}", false);
         }
@@ -259,12 +282,12 @@ public partial class NightManager
     }
 
     /// <summary>Host: it's lying in the street now, for whoever gets there first.</summary>
-    internal void ServerDropLoot(Loot item, Vector3 near)
+    internal void ServerDropLoot(Loot item, Vector3 near, byte left = 0)
     {
         if (!IsServer || !Core || item == Loot.None || _phase.Value != NightPhase.Run || _loot.Count >= 50) return;
         var at = near + new Vector3((float)_luck.NextDouble() - .5f, 0f, (float)_luck.NextDouble() - .5f);
         if (Physics.Raycast(at + Vector3.up * .3f, Vector3.down, out var floor, 5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) at = floor.point;
-        _loot.Add(new LootSpot { Seed = Night.Seed, Kind = LootKind.Sack, Position = at, Yaw = (float)_luck.NextDouble() * 360f, Item = item });
+        _loot.Add(new LootSpot { Seed = Night.Seed, Kind = LootKind.Sack, Position = at, Yaw = (float)_luck.NextDouble() * 360f, Item = item, Left = left });
     }
 
     /// <summary>Host: a rival hit the pavement for the first time. One in four had something on them.</summary>
@@ -285,7 +308,7 @@ public partial class NightManager
         var kit = player.Kit;
         foreach (var item in new[] { kit.Hand, kit.Pocket, kit.Hat })
         {
-            if (item is Loot.None or Loot.Plunger || h.HasFound(item)) continue;
+            if (item is Loot.None or Loot.Plunger || LootTable.Spent(item) || h.HasFound(item)) continue;
             h.Found |= 1 << (int)item;
             HouseNewsRpc($"NEW: {LootTable.Get(item).Name.ToUpperInvariant()}");
         }

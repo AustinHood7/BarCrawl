@@ -31,7 +31,7 @@ public partial class NightManager
     NetworkList<Gear> _gear;
     readonly WeaponModel[] models = new WeaponModel[Slots];
     readonly Vector3[] lastPosition = new Vector3[Slots];
-    public bool CanUseGear => CurrentPhase == NightPhase.Run || CurrentPhase == NightPhase.Briefing;
+    public bool CanUseGear => CurrentPhase is NightPhase.Run or NightPhase.Briefing or NightPhase.FirstBar;
     public Gear Equipped(ulong id)
     {
         if (IsSpawned)
@@ -86,6 +86,7 @@ public partial class NightManager
             if (prop && prop.IsHeld && prop.HolderId == player.OwnerClientId) return;
         var item = Nearby(player);
         if (item.Kind != requested) return;
+        if (Core && player.Kit.Hand != Loot.None) return;   // one hand, and it's full
         item.Owner = player.OwnerClientId;
         int slot = item.Slot;
         lastPosition[slot] = player.transform.position;

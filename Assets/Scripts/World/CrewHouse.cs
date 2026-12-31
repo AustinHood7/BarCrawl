@@ -455,7 +455,7 @@ public sealed partial class CrewHouse : MonoBehaviour
         foreach (var p in NetworkPlayer.All) if (p != null && p.PlungerAtHome) guns++;
         var h = _night.HouseNow;
         bool host = Unity.Netcode.NetworkManager.Singleton != null && Unity.Netcode.NetworkManager.Singleton.IsServer;
-        string now = $"{_night.Core}|{city.Seed}|{_night.Night.Number}|{h.Fund}|{h.Trophies}|{h.Garage}|{h.Plunger}|{guns}|{h.Found}|{h.Shelf}|{_night.Crew}|{_night.CurrentPhase}|{_night.TrophyBar}|{_night.Offers.A.Seed}|{_night.Offers.B.Seed}|{_night.Offers.C.Seed}|{_night.GooseHome.HasValue}|{PlanStamp()}";
+        string now = $"{_night.Core}|{city.Seed}|{_night.Night.Number}|{h.Fund}|{h.Trophies}|{h.Garage}|{h.Plunger}|{guns}|{h.Found}|{h.Shelf}|{_night.Crew}|{_night.CurrentPhase}|{_night.BarsFound}|{_night.TrophyBar}|{_night.Offers.A.Seed}|{_night.Offers.B.Seed}|{_night.Offers.C.Seed}|{_night.GooseHome.HasValue}|{PlanStamp()}";
         if (now == _shown) return;
         _shown = now;
 
@@ -476,8 +476,8 @@ public sealed partial class CrewHouse : MonoBehaviour
         _shelf.text = h.Shelf != 0 ? "TAKE WHAT YOU NEED" : System.Array.Exists(Tools, t => _night.HouseNow.HasFound(NightManager.OnShelf(t))) ? "SOMEBODY LOST IT ALL" : "FINDS GO HERE";
         _goal.text = !h.Garage
             ? $"THE GARAGE IS A WRECK\n<size=70%>{(_night.AnyTrophy ? "<color=#A8D661>SOMETHING STOLEN</color>" : "SOMETHING STOLEN")}   +   {(h.Fund >= _night.GarageCost ? "<color=#A8D661>" : "")}${_night.GarageCost}{(h.Fund >= _night.GarageCost ? "</color>" : "")}</size>"
-            : $"PLUNGER GUN   ${_night.PlungerCost}\n<size=70%><color=#F7F2FF>YANKS THINGS AND PEOPLE   ·   CREW HAS ${h.Fund}</color></size>";
-        _door.text = _night.CurrentPhase == NightPhase.Run ? "BACK FROM THE CRAWL" : host ? "OUT TO THE TAXI" : "THE HOST LEADS THE WAY";
+            : $"PLUNGER GUN   ${_night.PlungerCost}\n<size=70%><color=#FFF1D5>YANKS THINGS AND PEOPLE   ·   CREW HAS ${h.Fund}</color></size>";
+        _door.text = _night.CurrentPhase == NightPhase.Run ? "BACK FROM THE CRAWL" : host ? _night.Core ? "OUT TO THE FIRST BAR" : "OUT TO THE TAXI" : "THE HOST LEADS THE WAY";
         DrawMap(city);
         DealCards(city);
         DrawPlan();
@@ -616,14 +616,17 @@ public sealed partial class CrewHouse : MonoBehaviour
     {
         _title.text = $"{city.Theme.displayName.ToUpperInvariant()}\n<size=45%><color=#FFC45C>NIGHT {_night.Night.Number}{(_night.Night.Twist == Twist.None ? "" : "   ·   " + Twists.Name(_night.Night.Twist))}</color></size>";
         var text = new System.Text.StringBuilder();
+        // Core Mode: you find out by walking in. Bars the crew has been in tonight get written down, for the rest of that night.
+        if (_night.Core && _night.BarsFound == 0) text.Append(_night.InHouse ? "<b><color=#FFC45C>NOBODY'S WRITTEN ANY BARS DOWN YET</color></b>\n<color=#E0CCAE>Follow the lights and the music. Ask the barkeep</color>\n" : "<b>NO BARS FOUND</b>\n");
         for (int i = 0; i < city.Bars.Count; i++)
         {
+            if (_night.Core && !_night.BarFound(i)) continue;
             var bar = _night.Concept(i);
             var special = Drinks.Get(bar.Special);
             string hint = Drinks.Hint(special.Move);
             text.Append($"<b><color=#{ColorUtility.ToHtmlStringRGB(Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f))}>{i + 1}  {bar.Name}</color></b>");
             if (bar.Night != HouseNight.None) text.Append($"  <color=#FFC45C>{bar.NightRule}</color>");
-            text.Append($"\n<color=#D8D0E6>{special.Name}, {char.ToLowerInvariant(hint[0])}{hint.Substring(1)}");
+            text.Append($"\n<color=#E0CCAE>{special.Name}, {char.ToLowerInvariant(hint[0])}{hint.Substring(1)}");
             foreach (var good in bar.Goods) text.Append("  ·  " + BarGoods.Get(good).Name);
             text.Append("</color>\n");
             if (i == _night.TrophyBar) text.Append(_night.TonightsTrophy == Trophy.Moose ? "<b><color=#FF7A5C>MOOSE HEAD ON THE WALL</color></b>\n" : "<b><color=#FF7A5C>JUKEBOX BY THE DOOR. IT WON'T STOP PLAYING</color></b>\n");
@@ -667,9 +670,9 @@ public sealed partial class CrewHouse : MonoBehaviour
             var p = On(world);
             Text(_pins, new Vector3(p.x, p.y, -.01f), new Vector2(.6f, .16f), size, color, TextAlignmentOptions.Center).text = label;
         }
-        for (int i = 0; i < city.Bars.Count; i++) Pin(city.Bars[i].transform.position, (i + 1).ToString(), i == _night.TrophyBar ? new Color(1f, .48f, .36f) : Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f), .17f);
-        if (_night.GooseHome is { } nest) Pin(_layout.World(nest.spot), "GOOSE", new Color(1f, .48f, .36f), .095f);
+        for (int i = 0; i < city.Bars.Count; i++) if (!_night.Core || _night.BarFound(i)) Pin(city.Bars[i].transform.position, (i + 1).ToString(), i == _night.TrophyBar ? new Color(1f, .48f, .36f) : Color.Lerp(city.Bars[i].NeonColor, Color.white, .35f), .17f);
+        if (!_night.Core && _night.GooseHome is { } nest) Pin(_layout.World(nest.spot), "GOOSE", new Color(1f, .48f, .36f), .095f);
         if (city.Home != null) Pin(city.Home.position, "HOME", UIKit.Good, .105f);
-        if (city.SpawnPoints.Count > 0) Pin(city.SpawnPoints[0].position, "TAXI", UIKit.Amber, .105f);
+        if (city.SpawnPoints.Count > 0) Pin(city.SpawnPoints[0].position, _night.Core ? "FIRST BAR" : "TAXI", UIKit.Amber, .105f);
     }
 }

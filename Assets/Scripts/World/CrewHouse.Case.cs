@@ -74,21 +74,24 @@ public sealed partial class CrewHouse
         Color quiet = new(.88f, .80f, .68f);
         Print(card, new Vector3(0f, 0f, .004f), new Vector2(1.05f, .605f), on ? Slot("card lit", UIKit.Amber, .2f, UIKit.Amber * 1.1f) : Card("edge", new Color(.52f, .35f, .21f)));
         Print(card, Vector3.zero, new Vector2(1.01f, .565f), Board(on));
-        Text(card, new Vector3(-.02f, .215f, -.004f), new Vector2(.92f, .14f), .13f, on ? UIKit.Text : new Color(.82f, .72f, .60f), TextAlignmentOptions.Left, Letters).text = theme.displayName.ToUpperInvariant();
-        Text(card, new Vector3(.26f, .225f, -.004f), new Vector2(.40f, .10f), .055f, clues >= NightPlan.CaseSize ? UIKit.Good : quiet, TextAlignmentOptions.Right, Letters).text = clues >= NightPlan.CaseSize ? "CASE FULL" : $"CASE {clues}/{NightPlan.CaseSize}";
-        Text(card, new Vector3(-.10f, .135f, -.004f), new Vector2(.76f, .09f), .086f, NightPlan.Tint(offer.Kind), TextAlignmentOptions.Left, Letters).text = NightPlan.Name(offer.Kind);
-        Pips(card, new Vector3(.215f, .135f, -.004f), .058f, .042f, _night.Danger, c.Open);
-        Fitted(card, new Vector3(-.02f, .055f, -.004f), new Vector2(.94f, .100f), .034f, .046f, quiet).text = NightPlan.Threats(offer.Kind, _night.Danger);
+        Text(card, new Vector3(-.02f, .222f, -.004f), new Vector2(.92f, .14f), .12f, on ? UIKit.Text : new Color(.82f, .72f, .60f), TextAlignmentOptions.Left, Letters).text = theme.displayName.ToUpperInvariant();
+        Text(card, new Vector3(.26f, .230f, -.004f), new Vector2(.40f, .10f), .055f, clues >= NightPlan.CaseSize ? UIKit.Good : quiet, TextAlignmentOptions.Right, Letters).text = clues >= NightPlan.CaseSize ? "CASE FULL" : $"CASE {clues}/{NightPlan.CaseSize}";
+        Text(card, new Vector3(-.10f, .150f, -.004f), new Vector2(.76f, .09f), .080f, NightPlan.Tint(offer.Kind), TextAlignmentOptions.Left, Letters).text = NightPlan.Name(offer.Kind);
+        Pips(card, new Vector3(.215f, .150f, -.004f), .058f, .042f, _night.Danger, c.Open);
+        Fitted(card, new Vector3(-.02f, .079f, -.004f), new Vector2(.94f, .094f), .032f, .044f, quiet).text = NightPlan.Threats(offer.Kind, _night.Danger);
         string goal = _night.GoalText(offer.Goal, offer.GoalItem, offer.Theme, offer.Kind).ToUpperInvariant();
-        var line = Text(card, new Vector3(-.02f, -.028f, -.004f), new Vector2(.94f, .06f), .056f, UIKit.Amber, TextAlignmentOptions.Left, Letters);
+        var line = Text(card, new Vector3(-.02f, .009f, -.004f), new Vector2(.94f, .06f), .054f, UIKit.Amber, TextAlignmentOptions.Left, Letters);
         OneLine(line, goal);
         if (offer.Twist != Twist.None)
         {
-            var twist = Text(card, new Vector3(-.02f, -.125f, -.004f), new Vector2(.94f, .05f), .042f, quiet, TextAlignmentOptions.Left, Small);
+            var twist = Text(card, new Vector3(-.02f, -.083f, -.004f), new Vector2(.94f, .05f), .040f, quiet, TextAlignmentOptions.Left, Small);
             OneLine(twist, $"<color=#FFC45C>{Twists.Name(offer.Twist)}</color>: {Twists.Does(offer.Twist)}");
         }
-        Text(card, new Vector3(-.02f, -.080f, -.004f), new Vector2(.94f, .05f), .044f, quiet, TextAlignmentOptions.Left, Small).text =
+        Text(card, new Vector3(-.02f, -.039f, -.004f), new Vector2(.94f, .05f), .042f, quiet, TextAlignmentOptions.Left, Small).text =
             $"<color=#A8D661>{(clues >= NightPlan.CaseSize ? $"+{NightPlan.LateGoalCaps} CAPS" : $"+{NightPlan.GoalClues} CLUES")}   ·   BARS PAY x{NightPlan.Pay(offer.Kind, _night.Danger):0.##}</color>";
+        // What people say about the place. True, but not where.
+        OneLine(Text(card, new Vector3(-.02f, offer.Twist != Twist.None ? -.125f : -.085f, -.004f), new Vector2(.94f, .05f), .038f, new Color(.62f, .88f, .76f), TextAlignmentOptions.Left, Small),
+            $"Word is there's {BarConcept.A(BarConcept.Heard(offer.Seed, _night.Night.Bars))} in town tonight");
         var finds = LootTable.Of(theme);
         for (int k = 0; k < finds.Length; k++)
         {

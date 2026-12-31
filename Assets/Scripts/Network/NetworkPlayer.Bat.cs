@@ -244,6 +244,7 @@ public partial class NetworkPlayer
         {
             Vector3 push = (swing.normalized + _bat.Aim * .65f).normalized;
             ApplyImpact(target, point, push * power, power * 1.25f);
+            if (body) NightManager.Instance.ServerWearBat(OwnerClientId);
         }
         _bat.Angle = before;
         _bat.Speed *= solid && body && !body.isKinematic ? -.15f : -.36f;

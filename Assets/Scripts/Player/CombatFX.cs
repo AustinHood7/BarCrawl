@@ -192,6 +192,9 @@ public static class CombatFX
         Play(_thunk, at, .9f, 1f);
     }
 
+    /// <summary>One firecracker. You hear a string of them two streets off.</summary>
+    public static void Cracker(Vector3 at, float pitch) => PlayNamed("Cracker", .28f, 101, at, 1f, pitch, (t, n, low) => n * Mathf.Exp(-t * 55f) * 1.3f + low * 2f * Mathf.Exp(-t * 22f) + Tone(150f - 260f * t, t) * .5f * Mathf.Exp(-t * 30f), 7f);
+
     /// <summary>Hands in somebody else's rubbish.</summary>
     public static void Rustle(Vector3 at)
     {

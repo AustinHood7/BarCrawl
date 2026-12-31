@@ -1005,6 +1005,15 @@ public class FourPlayerCheck : MonoBehaviour
             yield return new WaitForSecondsRealtime(.6f);
             night.UseHouse(HouseSpot.Door);
         }
+        while (night.CurrentPhase != NightPhase.FirstBar && Time.realtimeSinceStartup < limit) yield return null;
+        yield return new WaitForSecondsRealtime(1.2f);
+        Expect(night.CurrentPhase == NightPhase.FirstBar && NetworkPlayer.All.TrueForAll(p => !night.OutsideFirstBar(p.transform.position)) &&
+            (NetworkPlayer.All[0].transform.position - NetworkPlayer.All[1].transform.position).magnitude > .7f, "both in the first bar, each on their own spot");
+        if (!host)   // whoever goes first starts it, guest or not; the other one can stay for a minute
+        {
+            var out_ = night.City.MeetingDoor;
+            me.Controller.Teleport(out_.position + out_.forward * .8f + Vector3.up * .05f, out_.rotation);
+        }
         while (night.CurrentPhase != NightPhase.Run && Time.realtimeSinceStartup < limit) yield return null;
         yield return new WaitForSecondsRealtime(.8f);
         Expect(NetworkPlayer.All.TrueForAll(p => !night.House.Contains(p.transform.position)) && !night.HouseNow.Has((Trophy)1), "both in the city");
@@ -1595,7 +1604,8 @@ public class FourPlayerCheck : MonoBehaviour
             night.Racket(spot.Stand, 30f);
             yield return Until(() => It().Mode == SkinMode.Searching, 7f);
             Expect(It().Mode == SkinMode.Searching, $"it is at the skip ({It().Mode})");
-            for (int i = 0; i < 24; i++) if (CityNavMesh.Sample(It().Position + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * (12f - i / 8 * 2f), 1f, out loud)) break;
+            for (int i = 0; i < 24; i++) if (CityNavMesh.Sample(It().Position + Quaternion.Euler(0f, i * 45f, 0f) * Vector3.forward * (12f - i / 8 * 2f), 1f, out loud)
+                && CityNavMesh.Path(It().Position, loud, new UnityEngine.AI.NavMeshPath(), new Vector3[64], out float round) is var turns && (turns == 0 || round < 22f)) break;   // not behind a wall it takes half a minute to walk round
             int legs = CityNavMesh.Path(It().Position, loud, new UnityEngine.AI.NavMeshPath(), new Vector3[64], out float way);
             // Where it can't walk to, as near as it gets will do, so long as it leaves the lid.
             bool Drawn() => Level(It().Position - loud).magnitude < (legs > 0 ? 4f : 10f) && Level(It().Position - spot.Stand).magnitude > 4f;
@@ -1820,6 +1830,11 @@ public class FourPlayerCheck : MonoBehaviour
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-nights")>=0)
         {
             yield return NightsCheck.Go(host,nm);
+            yield break;
+        }
+        if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-goods")>=0)
+        {
+            yield return GoodsCheck.Go(host,nm);
             yield break;
         }
         if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-skins")>=0)

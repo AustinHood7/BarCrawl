@@ -812,7 +812,7 @@ public class HudView : MonoBehaviour
             r.name.text = d.name.ToUpperInvariant();
             r.blurb.text = ok ? d.blurb : d.reason;
             r.blurb.color = ok ? UIKit.Muted : UIKit.Bad;
-            r.price.text = $"${d.price}";
+            r.price.text = d.price > 0 ? $"${d.price}" : d.icon == nameof(BarGood.Buyer) ? "SELL" : "FREE";
             r.btn.button.interactable = ok;
             r.group.alpha = ok ? 1f : 0.5f;
         }

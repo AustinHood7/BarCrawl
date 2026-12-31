@@ -241,9 +241,9 @@ public partial class NightManager
     void Catch(ref HunterState s, NetworkPlayer prey)
     {
         _hunterRepath = 0f;
-        if (!prey.ServerGoDown())
+        if (prey.ServerSlip() || !prey.ServerGoDown())
         {
-            // An extra life: it has to start over.
+            // A mask in its hand and nobody in it, or an extra life: it has to start over.
             _hunterStill = Time.time + hunterRests;
             s.Mode = HunterMode.Resting;
             return;

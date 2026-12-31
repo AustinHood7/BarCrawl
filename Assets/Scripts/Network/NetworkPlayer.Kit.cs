@@ -16,7 +16,8 @@ public partial class NetworkPlayer
     {
         public Loot Hand, Pocket, Hat;
         public bool NewHat;   // found tonight: only the crew's once it's home
-        public bool Equals(Pack o) => Hand == o.Hand && Pocket == o.Pocket && Hat == o.Hat && NewHat == o.NewHat;
+        public byte HandLeft, PocketLeft;   // how often it still works (0 = for ever)
+        public bool Equals(Pack o) => Hand == o.Hand && Pocket == o.Pocket && Hat == o.Hat && NewHat == o.NewHat && HandLeft == o.HandLeft && PocketLeft == o.PocketLeft;
         public bool Has(Loot item) => Hand == item || Pocket == item || Hat == item;
     }
 
@@ -38,8 +39,9 @@ public partial class NetworkPlayer
     // ── host ──
 
     /// <summary>Host: hands first, then the pocket. A hat goes straight on.</summary>
-    internal bool ServerTake(Loot item)
+    internal bool ServerTake(Loot item, byte left = 0)
     {
+        if (left == 0) left = LootTable.Uses(item);
         if (!IsServer || item == Loot.None) return false;
         var k = _kit.Value;
         if (LootTable.Get(item).Worn)
@@ -48,8 +50,8 @@ public partial class NetworkPlayer
             k.Hat = item;
             k.NewHat = !NightManager.Instance.HouseNow.HasFound(item);
         }
-        else if (k.Hand == Loot.None) k.Hand = item;
-        else if (k.Pocket == Loot.None) k.Pocket = item;
+        else if (k.Hand == Loot.None && !(CoreMode.On && Armed)) { k.Hand = item; k.HandLeft = left; }   // a bat is a handful
+        else if (k.Pocket == Loot.None) { k.Pocket = item; k.PocketLeft = left; }
         else return false;
         _kit.Value = k;
         return true;
@@ -58,8 +60,8 @@ public partial class NetworkPlayer
     internal bool ServerPutDown(Loot item)
     {
         var k = _kit.Value;
-        if (k.Hand == item) { k.Hand = k.Pocket; k.Pocket = Loot.None; }
-        else if (k.Pocket == item) k.Pocket = Loot.None;
+        if (k.Hand == item) { k.Hand = k.Pocket; k.HandLeft = k.PocketLeft; k.Pocket = Loot.None; k.PocketLeft = 0; }
+        else if (k.Pocket == item) { k.Pocket = Loot.None; k.PocketLeft = 0; }
         else return false;
         _kit.Value = k;
         return true;
@@ -74,6 +76,7 @@ public partial class NetworkPlayer
         if (!IsServer) return;
         var k = _kit.Value;
         k.Hand = k.Pocket = Loot.None;
+        k.HandLeft = k.PocketLeft = 0;
         if (k.NewHat) { k.Hat = Loot.None; k.NewHat = false; }
         _kit.Value = k;
         _leashed.Value = 0;
@@ -85,8 +88,8 @@ public partial class NetworkPlayer
         var night = NightManager.Instance;
         if (night == null || !night.Core || night.CurrentPhase != NightPhase.Run) return;
         var k = _kit.Value;
-        night.ServerDropLoot(k.Hand, transform.position);
-        night.ServerDropLoot(k.Pocket, transform.position);
+        night.ServerDropLoot(k.Hand, transform.position, k.HandLeft);
+        night.ServerDropLoot(k.Pocket, transform.position, k.PocketLeft);
         if (k.NewHat) night.ServerDropLoot(k.Hat, transform.position);
         ServerLoseKit();
     }
@@ -103,7 +106,7 @@ public partial class NetworkPlayer
 
     void TickKit()
     {
-        if ((_kit.Value.Hand != Loot.None || _kit.Value.Pocket != Loot.None || _kit.Value.Hat != Loot.None || _leashed.Value != 0) && _kitView == null) _kitView = KitView.Attach(this);
+        if ((_kit.Value.Hand != Loot.None || _kit.Value.Pocket != Loot.None || _kit.Value.Hat != Loot.None || _leashed.Value != 0 || Has(BarGood.Mask)) && _kitView == null) _kitView = KitView.Attach(this);
         if (_kit.Value.Hat != _dressedHat) { _dressedHat = _kit.Value.Hat; ApplyAppearance(); }
         if (IsServer) TickLeash();
         if (!IsOwner || _input == null) return;
@@ -115,9 +118,9 @@ public partial class NetworkPlayer
                 case Loot.Plunger: if (CanPlunge) Plunge(_drunk.SwayAim(ViewAim(Camera.main, PlungeRange), 9f)); break;
                 case Loot.Camera: if (FlashWait <= 0f) FlashRpc(Camera.main.transform.forward); break;
                 case Loot.Leash: UseLeash(); break;
-                default: UseFind(_kit.Value.Hand); break;
+                default: if (FindWait <= 0f && !UseBarTool(_kit.Value.Hand)) UseFind(_kit.Value.Hand); break;
             }
-        if (HandsFree && _input.WeaponSwapPressed && (_kit.Value.Hand != Loot.None || _kit.Value.Pocket != Loot.None)) SwapKitRpc();
+        if (HandsFree && _input.WeaponSwapPressed && !Armed && (_kit.Value.Hand != Loot.None || _kit.Value.Pocket != Loot.None)) SwapKitRpc();
         TickSearch();
         TickDog();
     }
@@ -128,8 +131,10 @@ public partial class NetworkPlayer
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
     void SwapKitRpc()
     {
+        if (Armed) return;
         var k = _kit.Value;
         (k.Hand, k.Pocket) = (k.Pocket, k.Hand);
+        (k.HandLeft, k.PocketLeft) = (k.PocketLeft, k.HandLeft);
         _kit.Value = k;
     }
 

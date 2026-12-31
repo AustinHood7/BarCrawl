@@ -133,7 +133,7 @@ public sealed class CoreReview : MonoBehaviour
                 foreach (var d in c.Menu) pours.Add(d);
                 foreach (var g in c.Goods) goods.Add(g);
                 if (c.Night == HouseNight.Doubles) doubles++;
-                if (c.Menu.Distinct().Count() != 4 || c.Goods.Distinct().Count() != c.Goods.Length || c.Goods.Length != 2 || c.Menu[3] != DrinkType.Water) bad++;
+                if (c.Menu.Distinct().Count() != 4 || c.Goods.Length != 2 || c.Goods.Any(g => !BarConcept.GoodsOf(c.Kind).Contains(g)) || c.Goods.Distinct().Count() != BarConcept.GoodsOf(c.Kind).Distinct().Count() || c.Menu[3] != DrinkType.Water) bad++;
             }
         foreach (var d in Drinks.MenuFor(night.Night.Seed, NightManager.MeetingVenue)) pours.Add(d);
         Expect(pours.Count == 15 && doubles == 0 && bad == 0 && !goods.Any(g => !CoreMode.Sells(g)), $"{pours.Count} drinks ({string.Join(", ", pours)}), goods {string.Join(", ", goods)}, {bad} odd shelves, {doubles} doubles nights");

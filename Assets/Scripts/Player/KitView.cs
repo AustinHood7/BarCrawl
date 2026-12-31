@@ -48,7 +48,7 @@ public sealed class KitView : MonoBehaviour
 
     void OnDestroy()
     {
-        foreach (var t in new[] { _camera, _leash, _collar, _hat, _tool, _sign != null ? _sign.transform : null, _bulb != null ? _bulb.transform : null, _line != null ? _line.transform : null }) if (t != null) Destroy(t.gameObject);
+        foreach (var t in new[] { _camera, _leash, _collar, _hat, _tool, _sign != null ? _sign.transform : null, _fire != null ? _fire.transform : null, _mask, _bulb != null ? _bulb.transform : null, _line != null ? _line.transform : null }) if (t != null) Destroy(t.gameObject);
     }
 
     Animator _body;
@@ -74,14 +74,15 @@ public sealed class KitView : MonoBehaviour
         float age = Time.time - _usedAt;
         bool up = age < _usedFor && _used != Loot.None;
         if (up) item = _used;
-        if (item is not (Loot.Whistle or Loot.Finger or Loot.Horn or Loot.Extinguisher)) item = Loot.None;
+        if (item is not (Loot.Whistle or Loot.Finger or Loot.Horn or Loot.Extinguisher) && !LootTable.Spent(item)) item = Loot.None;
         if (item != _held)
         {
             if (_tool != null) Destroy(_tool.gameObject);
             _held = item;
-            _tool = item == Loot.None ? null : CrewHouse.Model(LootTable.Get(item).Model, null);
+            _tool = item == Loot.None ? null : GoodModels.Find(item, null);
         }
         if (_tool == null) return;
+        if (item == Loot.Torch) { PoseTorch(eyes, root); return; }
         Show(_tool, up || !eyes);
         if (up)
         {
@@ -93,6 +94,7 @@ public sealed class KitView : MonoBehaviour
                     float swing = Mathf.Lerp(75f, -65f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(k * 2.6f)));
                     _tool.SetPositionAndRotation(_hand.position, aim * Quaternion.Euler(0f, swing, 0f) * Quaternion.Euler(0f, 0f, -80f));
                     break;
+                case Loot.GlowSticks: case Loot.Firecrackers: case Loot.Spray: case Loot.Flare: _tool.SetPositionAndRotation(_hand.position, root.rotation); break;
                 case Loot.Extinguisher: _tool.SetPositionAndRotation(_hand.position + Random.insideUnitSphere * .008f, aim); break;
                 case Loot.Horn: _tool.SetPositionAndRotation(_hand.position + Random.insideUnitSphere * .010f, aim); break;
                 default: _tool.SetPositionAndRotation(eyes ? _hand.position : _head.TransformPoint(_middle) + root.forward * (_wide * .62f) - root.up * (_wide * .28f), root.rotation * Quaternion.Euler(0f, 180f, 0f)); break;
@@ -103,10 +105,34 @@ public sealed class KitView : MonoBehaviour
         {
             case Loot.Finger: _tool.SetPositionAndRotation(_hand.position, _hand.rotation * Quaternion.Inverse(_hand.rotation) * Quaternion.LookRotation(root.forward * .35f - root.up, root.forward)); break;
             case Loot.Extinguisher: _tool.SetPositionAndRotation(_chest.position - root.forward * .24f + root.up * .22f, root.rotation * Quaternion.Euler(0f, 180f, 8f)); break;
+            case Loot.GlowSticks: case Loot.Firecrackers: case Loot.Spray: case Loot.Flare: _tool.SetPositionAndRotation(_hips.position + root.right * .20f - root.up * .08f, root.rotation * Quaternion.Euler(0f, 90f, 6f)); break;
             case Loot.Horn: _tool.SetPositionAndRotation(_hips.position + root.right * .21f + root.up * .06f, root.rotation * Quaternion.Euler(0f, 0f, -8f)); break;
             default: _tool.SetPositionAndRotation(_chest.position + root.forward * .19f - root.up * .02f, root.rotation); break;
         }
     }
+
+    // Held up in front of you, lit as long as you're on your feet. Needs no electricity.
+    void PoseTorch(bool eyes, Transform root)
+    {
+        bool lit = _net.TorchLit;
+        Show(_tool, true);
+        var cam = eyes ? Camera.main : null;
+        if (cam != null) _tool.SetPositionAndRotation(cam.transform.position + cam.transform.forward * .62f + cam.transform.right * .34f - cam.transform.up * .46f, Quaternion.LookRotation(Vector3.ProjectOnPlane(cam.transform.forward, Vector3.up) + Vector3.up * .001f) * Quaternion.Euler(6f, 0f, -7f));
+        else _tool.SetPositionAndRotation(_hand.position - root.up * .08f, root.rotation * Quaternion.Euler(8f, 0f, -6f));
+        if (_fire == null)
+        {
+            _fire = new GameObject("Torch light").AddComponent<Light>();
+            _fire.type = LightType.Point; _fire.color = new Color(1f, .58f, .22f); _fire.range = 8.5f; _fire.shadows = LightShadows.None;
+        }
+        float flicker = .8f + .4f * Mathf.PerlinNoise(Time.time * 7f, _net.OwnerClientId);
+        var flame = _tool.Find("Flame");
+        if (flame != null) { flame.localScale = new Vector3(.085f, .15f * flicker, .085f); if (flame.gameObject.activeSelf != lit) flame.gameObject.SetActive(lit); }
+        _fire.enabled = lit;
+        _fire.intensity = 4.5f * flicker;
+        _fire.transform.position = _tool.TransformPoint(new Vector3(0f, .55f, 0f)) + root.forward * .15f;
+    }
+    Light _fire;
+    Transform _mask;
 
     /// <summary>One picture from outside: what's on your head belongs in it.</summary>
     internal void ForPhoto(bool on) { if (_hat != null) { if (on) PoseHat(_net.transform); Show(_hat, on || !Eyes); } }
@@ -140,6 +166,11 @@ public sealed class KitView : MonoBehaviour
         }
 
         PoseTool(kit.Hand, eyes, root);
+        if (kit.Hand != Loot.Torch && _fire != null) _fire.enabled = false;
+        bool mask = _net.Has(BarGood.Mask) && _head != null;
+        if (mask && _mask == null) _mask = GoodModels.Mask(null, false);
+        Show(_mask, mask && !eyes);
+        if (mask) { _mask.SetPositionAndRotation(_head.TransformPoint(_middle), _head.rotation * _upright); _mask.localScale = Vector3.one * (_wide / .2f); }
 
         var friend = _net.Leashed;
         var limp = _net.Kit.Hand == Loot.Leash && friend == null ? _net.DragVictim : null;

@@ -386,9 +386,9 @@ public partial class NightManager
     void Seize(int i, SkinState s, SkinSim m, NetworkPlayer prey)
     {
         m.Grab = 0f; m.Speed = 0f; m.Repath = 0f;
-        if (!prey.KnockedOut && !prey.ServerGoDown())
+        if (!prey.KnockedOut && (prey.ServerSlip() || !prey.ServerGoDown()))
         {
-            // An extra life: it shrinks back from whatever that was.
+            // An empty mask in its claws, or an extra life: it shrinks back from whatever that was.
             _skinSpared[prey.OwnerClientId] = Time.time + skinCowed + 4f;
             Cow(i, s, m);
             return;

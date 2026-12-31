@@ -37,7 +37,7 @@ public partial class NightManager
     sealed class StalkMind
     {
         public Vector3 Known, Goal, Heard, From;
-        public float KnownAt = -99f, See, HeardAt = -99f, Answered = -99f, ModeAt, Pause, Follow, Lost = -99f, Bored = -99f, Nose, Breath, Next, Stare = -99f;
+        public float Shy = -99f, Burnt = -99f, KnownAt = -99f, See, HeardAt = -99f, Answered = -99f, ModeAt, Pause, Follow, Lost = -99f, Bored = -99f, Nose, Breath, Next, Stare = -99f;
         public bool Going, Saw, Roams;
         public ulong Prey, Trail;
         public int Spot = -1, Round;
@@ -144,12 +144,16 @@ public partial class NightManager
             if (Flat(at - w.at).sqrMagnitude > 1.44f)
             {
                 w.at = at;
+                if (!p.Scentless)
                 _scents.Add(new Scent { Who = p.OwnerClientId, At = at - Vector3.up, Time = Time.time, Until = Time.time + stalkTrail * (1f + .5f * drunk) * (wet ? .55f : 1f) });
             }
             _walked[p.OwnerClientId] = (w.at, down, w.step);
         }
         _scents.RemoveAll(s => Time.time > s.Until);
     }
+
+    /// <summary>Host: nothing of this one is left to follow.</summary>
+    internal void ServerForgetScent(ulong who) => _scents.RemoveAll(s => s.Who == who);
 
     // ── the hunt ──
 
@@ -467,6 +471,16 @@ public partial class NightManager
         // A drunk throws himself down the street faster than he can run, and it follows the smell of that better than anything.
         float pace = stalkRuns + (fair ? p.Controller.Drunkness.Drunk * stalkThirst : 0f);
         if (!runs && (far < 5f || Time.time - k.ModeAt > 4.5f || fair && Flat(p.SyncedVelocity).magnitude > 4.4f)) { Mood(ref s, SkinMode.Chasing, k.Known + Vector3.up); runs = true; k.Stare = Time.time + stalkWarns * .5f; }
+        // Fire in its face: once it backs off a few steps. Then it knows what a torch is, for a while.
+        if (sees && p.TorchLit && far < 3.6f && Time.time > k.Burnt) { k.Burnt = Time.time + 16f; k.Shy = Time.time + 2.6f; p.TorchShooedRpc(); }
+        if (Time.time < k.Shy)
+        {
+            Vector3 off = m.Position + Flat(m.Position - k.Known).normalized * (skinCloseSpeed * dt);
+            if (CityNavMesh.Sample(off, .4f, out off)) m.Position = off;
+            m.Speed = skinCloseSpeed; m.Grab = 0f; m.Repath = 0f;
+            m.Yaw = Mathf.MoveTowardsAngle(m.Yaw, Facing(m.Position, k.Known, m.Yaw), 300f * dt);
+            return false;
+        }
         if (Time.time < k.Stare)
         {
             m.Speed = 0f; m.Grab = 0f;

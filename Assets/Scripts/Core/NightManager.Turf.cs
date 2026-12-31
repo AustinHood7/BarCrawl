@@ -89,6 +89,13 @@ public partial class NightManager
                 var s = sites[i];
                 Vector3 along = Vector3.Cross(Vector3.up, s.facing).normalized;
                 byte size = (byte)NightPlan.Size(role, Danger);
+                // He waits where the good finds are and the light isn't.
+                if (role == CrewRole.Mugger && AlleyCorner(layout, out var dark, out var way))
+                {
+                    placed++;
+                    _encounters.Add(new StreetStop { Seed = Night.Seed, Tier = 1, Position = dark, Facing = way, Kind = StreetKind.Rivals, Role = role, Size = size });
+                    break;
+                }
                 if (role != CrewRole.War)
                 {
                     sites.RemoveAt(i); placed++;
@@ -106,6 +113,32 @@ public partial class NightManager
         while (food < 2 && sites.Count > 0) { Food(sites[0]); food++; }
         if (placed < crews.Length) Debug.LogWarning($"NightManager: room for only {placed} of {crews.Length} crews, seed {Night.Seed}");
         Debug.Log($"NightManager: {Kind} at danger {Danger}: {string.Join(", ", crews)} and {food} places to eat");
+    }
+
+    // Somewhere down an alley, well away from where the night starts, that he can walk out of.
+    bool AlleyCorner(CityLayout L, out Vector3 at, out Vector3 facing)
+    {
+        at = facing = default;
+        var rnd = new System.Random(L.seed ^ 0xA11E);
+        var path = new UnityEngine.AI.NavMeshPath();
+        var corners = new Vector3[64];
+        foreach (var b in Shuffle(L.blocks, rnd))
+        {
+            if (!b.hasAlley) continue;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 flat = b.center + b.alleyDir * (((float)rnd.NextDouble() - .5f) * b.HalfAlong(b.alleyDir));
+                flat.y = L.sidewalkHeight;
+                Vector3 world = L.World(flat);
+                if (!L.ClearAt(flat, .9f) || Flat(world - city.MeetingDoor.position).magnitude < 28f || !CityNavMesh.Sample(world, .7f, out var on)) continue;
+                bool taken = false;
+                for (int k = 0; k < _encounters.Count; k++) taken |= (_encounters[k].Position - on).sqrMagnitude < 144f;
+                if (taken || CityNavMesh.Path(city.MeetingDoor.position, on, path, corners, out _) == 0) continue;
+                at = on; facing = L.WorldDir(flat, b.alleyDir);
+                return true;
+            }
+        }
+        return false;
     }
 
     // Host: he came with something in his hand.

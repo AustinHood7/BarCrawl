@@ -23,6 +23,7 @@ public partial class NightManager
     public int Price(DrinkType drink, int venue, ulong client, Mixer additive = Mixer.Plain)
     {
         var info = Drinks.Get(drink);
+        if (Core && venue == MeetingVenue && info.Alcoholic) return 0;   // one each on the house, see PregamesAllowed
         int price = Price(info, additive);
         if (Core && _night.Value.Twist == Twist.DrunkTown && info.Alcoholic) price = Mathf.Max(1, price / 2);
         if (venue < 0) return price;
@@ -37,13 +38,17 @@ public partial class NightManager
     /// <summary>Why this player can't have what's in that slot (null = they can). Mirrors the host's checks.</summary>
     public string WhyNot(int venue, int slot, NetworkPlayer player)
     {
-        if (player == null || venue < 0 || city == null || venue >= city.Bars.Count || slot < 0 || slot >= BarConcept.GoodSlots) return "Not for sale";
+        if (player == null || venue < 0 || city == null || venue >= city.Bars.Count || slot < 0 || slot >= Concept(venue).Goods.Length) return "Not for sale";
         var good = Concept(venue).Goods[slot];
         var info = BarGoods.Get(good);
         if (!VenueOpen(venue, player.OwnerClientId)) return BarsOpen ? "Closed" : "Not until the crawl starts";
         if (Sold(venue, slot)) return "Sold out";
         if (info.Kept && player.Has(good)) return "You already have one";
+        if (good == BarGood.Buyer) return Offer(player, out _) > 0 ? null : player.Kit.Hand != Loot.None ? "He doesn't want that" : "Bring him a find in your hand";
         var held = Equipped(player.OwnerClientId);
+        bool full = player.Kit.Pocket != Loot.None && (player.Kit.Hand != Loot.None || held.Kind != WeaponKind.None);
+        if ((info.Tool != Loot.None || good == BarGood.Prize) && full) return "Hands and pocket full";
+        if (Core && good == BarGood.Bat && player.Kit.Hand != Loot.None) return "Hands full";
         if (good is BarGood.Bat or BarGood.Pistol && (held.Kind != WeaponKind.None || player.Grappling || player.FistUp)) return "Hands full";
         if (good is BarGood.Bat or BarGood.Pistol && !FreeGearSlot(out _)) return "Not tonight";
         if (good == BarGood.Ammo && held.Kind != WeaponKind.Pistol) return "You need a pistol in hand";
@@ -91,6 +96,7 @@ public partial class NightManager
         switch (good)
         {
             case BarGood.Sandwich:
+            case BarGood.Pie:
                 player.ServerHeal(60f);
                 player.EatStreetFoodRpc();
                 break;
@@ -102,9 +108,25 @@ public partial class NightManager
             case BarGood.Bat:
             case BarGood.Pistol:
                 FreeGearSlot(out int free);
-                var item = new Gear { Kind = good == BarGood.Bat ? WeaponKind.Bat : WeaponKind.Pistol, Owner = id, Slot = free, Rounds = good == BarGood.Pistol ? Magazine : 0 };
+                var item = new Gear { Kind = good == BarGood.Bat ? WeaponKind.Bat : WeaponKind.Pistol, Owner = id, Slot = free, Rounds = good == BarGood.Pistol ? Magazine : Core ? CoreMode.BatHits : 0 };
                 lastPosition[free] = player.transform.position;
                 if (free < _gear.Count) _gear[free] = item; else _gear.Add(item);
+                break;
+            case BarGood.Buyer:
+                int pays = Offer(player, out var sold);
+                if (pays <= 0) return;
+                if (LootTable.Get(sold).Worn) player.ServerWear(Loot.None); else player.ServerPutDown(sold);
+                player.Cash += pays;
+                FoundRpc(id, $"${pays} for the {LootTable.Get(sold).Name.ToLowerInvariant()}", true);
+                return;
+            case BarGood.Prize:
+                var prize = LootTable.Prizes[_luck.Next(LootTable.Prizes.Length)];
+                if (player.Kit.Has(prize)) prize = LootTable.Prizes[(Array.IndexOf(LootTable.Prizes, prize) + 1) % LootTable.Prizes.Length];
+                player.ServerTake(prize);
+                FoundRpc(id, LootTable.Get(prize).Name, true);
+                return;
+            case var _ when info.Tool != Loot.None:
+                player.ServerTake(info.Tool);
                 break;
             default:
                 player.ServerGiveGood(good);

@@ -278,7 +278,7 @@ public sealed class BrooklynReview : CityReviewBase
     {
         int brooklyn = ThemeOf(t => t.displayName == "Brooklyn");
         yield return Go(brooklyn, 4711 + 7919);
-        int plainSpots = _night.LootSpotsNow.Count, plainPrice = _night.Price(DrinkType.Lager, NightManager.MeetingVenue, _me.OwnerClientId);
+        int plainSpots = _night.LootSpotsNow.Count;
         float sober = Crowd.Bodies.Where(b => b && b.Id < 20000).Average(b => b.Drunk);
 
         // Hats, while it's quiet.
@@ -317,10 +317,14 @@ public sealed class BrooklynReview : CityReviewBase
         yield return Go(brooklyn, 4711 + 7919, Twist.BinDay);
         yield return Go(brooklyn, 4711 + 4 * 7919, Twist.BinDay);
         Expect(_night.LootSpotsNow.Count >= plainSpots + 4, $"bin day: {_night.LootSpotsNow.Count} places to search instead of {plainSpots}");
+        const int paying = 0;
+        yield return Go(brooklyn, 4711 + 7919);
+        DrinkType strong = _night.Concept(paying).Special;
+        int plainPrice = _night.Price(strong, paying, _me.OwnerClientId);
         yield return Go(brooklyn, 4711 + 7919, Twist.DrunkTown);
         float drunk = Crowd.Bodies.Where(b => b && b.Id < 20000).Average(b => b.Drunk);
-        int price = _night.Price(DrinkType.Lager, NightManager.MeetingVenue, _me.OwnerClientId);
-        Expect(drunk > sober + .2f && price < plainPrice, $"everyone's drunk: {drunk:0.00} instead of {sober:0.00}, a lager ${price} instead of ${plainPrice}");
+        int price = _night.Price(strong, paying, _me.OwnerClientId);
+        Expect(drunk > sober + .2f && price < plainPrice, $"everyone's drunk: {drunk:0.00} instead of {sober:0.00}, the special ${price} instead of ${plainPrice}");
         yield return Go(brooklyn, 4711 + 4 * 7919, Twist.Storm);
         float dry = 0f, wet = 0f;
         _night.StartRun();

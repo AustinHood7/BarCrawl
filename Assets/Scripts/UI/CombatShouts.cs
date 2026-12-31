@@ -83,6 +83,9 @@ public class CombatShouts : MonoBehaviour
         _instance.Show(body, lines[(roll & 0x7fffffff) % lines.Length], voice, urgent);
     }
 
+    /// <summary>Somebody in the street says this to you (this machine only).</summary>
+    public static void Tell(PedestrianBody body, string words) { if (body != null) Say(body, new[] { words }, 0, CombatFX.Voice.Hey, true); }
+
     void Show(PedestrianBody body, string words, CombatFX.Voice voice, bool urgent)
     {
         int slot = -1, crowded = 0;
